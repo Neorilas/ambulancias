@@ -856,6 +856,15 @@ y un botón «Revisar ahora» (`POST /facturas/buzon/revisar`). Reglas y trampas
   y los usan el controlador, el buzón y el lector. El controlador sigue
   cargando el buzón y el lector dentro de la función (`buzon()`, `lector()`)
   para no arrastrar imapflow/unpdf en cada arranque; ya no hay ciclo.
+  **Trampa en los tests:** esa carga trae `imapflow` y `mailparser` (~0,5 s
+  fuera de Jest), y la pagaba el primer test que entraba en
+  `/facturas/buzon`; con toda la batería en paralelo, a veces pasaba de los
+  5 s de Jest (`autorizacion-rutas.test.js`, «GET /facturas/buzon → entra»,
+  2026-10-10). Ese test simula esas dos librerías, no el servicio: sigue
+  corriendo el `estado()`/`configurado()` de verdad, sin red. Un test nuevo
+  que llegue al buzón con el router real, igual. Se descartó subirle el
+  timeout: solo esconde el coste, que crece con la carga de la máquina
+  (0,3 s en reposo, 1,9 s con la CPU saturada).
 
 **Subida a mano en dos pasos (2026-10-04, petición del usuario).** El popup
 `SubirFactura` ya no pide todo de golpe:

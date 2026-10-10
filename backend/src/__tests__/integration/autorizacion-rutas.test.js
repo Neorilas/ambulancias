@@ -34,6 +34,14 @@
  * Y un token de «Ver como» nunca abre lo del superadmin.
  */
 
+// imapflow y mailparser solo los usa el buzón de facturas, y son pesados: el
+// controlador carga el servicio al usarlo, así que los pagaba el primer
+// «GET /facturas/buzon → entra» y, con toda la batería en paralelo, a veces se
+// pasaba de los 5 s de Jest. Aquí solo cuenta la autorización: el servicio es
+// el real, sin sus dos dependencias de red (y así nunca conecta por IMAP).
+jest.mock('imapflow', () => ({ ImapFlow: jest.fn() }));
+jest.mock('mailparser', () => ({ simpleParser: jest.fn() }));
+
 const express = require('express');
 const request = require('supertest');
 const { query, transaction } = require('../../config/database');
