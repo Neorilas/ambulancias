@@ -222,14 +222,16 @@ function conPct(n, total) {
 
 export default function Informes() {
   const { notify } = useNotification();
-  const maxMes = useMemo(mesActual, []);
+  const mesHoy = useMemo(mesActual, []);
   // Mes y pestaña en la URL: al volver de la ficha de un vehículo del informe
   // se sigue en el mismo mes (en `useState` volvía al actual)
-  const [url, cambiarUrl] = useEstadoEnUrl({ mes: maxMes, tecnico: PESTANAS_TECNICO[0].key });
-  const mes = /^\d{4}-(0[1-9]|1[0-2])$/.test(url.mes) && url.mes <= maxMes ? url.mes : maxMes;
-  const setMes = (m) => cambiarUrl({ mes: m });
+  const [url, cambiarUrl] = useEstadoEnUrl({ mes: mesHoy, tecnico: PESTANAS_TECNICO[0].key });
   const [datos, setDatos]     = useState(null);
   const [loading, setLoading] = useState(true);
+  // El tope del selector sube al último mes con datos planificados
+  const maxMes = datos?.ultimo_mes && datos.ultimo_mes > mesHoy ? datos.ultimo_mes : mesHoy;
+  const mes = /^\d{4}-(0[1-9]|1[0-2])$/.test(url.mes) && url.mes <= maxMes ? url.mes : mesHoy;
+  const setMes = (m) => cambiarUrl({ mes: m });
   const pestanaTec = PESTANAS_TECNICO.find(p => p.key === url.tecnico) || PESTANAS_TECNICO[0];
   const tabTecnico = pestanaTec.key;
   const setTabTecnico = (k) => cambiarUrl({ tecnico: k });
@@ -273,6 +275,7 @@ export default function Informes() {
           <h1 className="text-[19px] font-semibold text-neutral-900">Informes</h1>
           <p className="text-neutral-500 text-sm">
             {actual ? <>Informe de {nombreMes(actual.mes)}</> : 'Informe mensual'}
+            {actual?.futuro && <span className="text-primary-600"> · mes futuro, solo previsiones</span>}
             {actual?.en_curso && <span className="text-warn-700"> · mes en curso, datos hasta hoy</span>}
             {actual?.fuente === 'archivado' && <span className="text-neutral-400"> · archivado</span>}
             {r && <span className="text-neutral-400"> · {fmt(r.servicios)} servicios</span>}

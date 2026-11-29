@@ -2,7 +2,7 @@
 
 jest.mock('../../../services/informes.service', () => {
   const real = jest.requireActual('../../../services/informes.service');
-  return { ...real, obtenerInforme: jest.fn(), detalleTecnico: jest.fn() };
+  return { ...real, obtenerInforme: jest.fn(), detalleTecnico: jest.fn(), ultimoMesConDatos: jest.fn().mockResolvedValue('2026-09') };
 });
 jest.mock('../../../utils/fecha.utils', () => ({
   ...jest.requireActual('../../../utils/fecha.utils'),
@@ -45,13 +45,23 @@ describe('informes.controller · getInformeMensual', () => {
     expect(res.json.mock.calls[0][0].data.comparativa).toEqual({ anterior: null, anio_anterior: null });
   });
 
-  it('400 con un mes mal escrito o futuro', async () => {
-    for (const mes of ['2026-9', 'hola', '2026-10']) {
+  it('400 con un mes mal escrito', async () => {
+    for (const mes of ['2026-9', 'hola']) {
       const res = mockRes();
       await getInformeMensual(mockReq({ query: { mes } }), res);
       expect(res.status).toHaveBeenCalledWith(400);
     }
     expect(informes.obtenerInforme).not.toHaveBeenCalled();
+  });
+
+  it('un mes futuro devuelve datos con ultimo_mes', async () => {
+    informes.ultimoMesConDatos.mockResolvedValue('2026-12');
+    const res = mockRes();
+    await getInformeMensual(mockReq({ query: { mes: '2026-10' } }), res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    const { data } = res.json.mock.calls[0][0];
+    expect(data.actual.mes).toBe('2026-10');
+    expect(data.ultimo_mes).toBe('2026-12');
   });
 
   it('500 si falla el cálculo', async () => {
@@ -83,7 +93,7 @@ describe('informes.controller · getDetalleTecnico', () => {
   });
 
   it('400 con mes o usuario malos; 404 si no existe', async () => {
-    for (const [userId, mes] of [['7', '2026-10'], ['7', 'x'], ['abc', '2026-08'], ['0', '2026-08']]) {
+    for (const [userId, mes] of [['7', 'x'], ['abc', '2026-08'], ['0', '2026-08']]) {
       const res = mockRes();
       await getDetalleTecnico(mockReq({ params: { userId }, query: { mes }, user: { id: 1 } }), res);
       expect(res.status).toHaveBeenCalledWith(400);
@@ -92,6 +102,13 @@ describe('informes.controller · getDetalleTecnico', () => {
     const res = mockRes();
     await getDetalleTecnico(mockReq({ params: { userId: '99' }, query: {}, user: { id: 1 } }), res);
     expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it('un mes futuro devuelve el detalle', async () => {
+    const res = mockRes();
+    await getDetalleTecnico(mockReq({ params: { userId: '7' }, query: { mes: '2026-10' }, user: { id: 1 } }), res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(informes.detalleTecnico).toHaveBeenCalledWith('2026-10', 7, 1, expect.any(Date));
   });
 
   it('500 si falla, y llega al panel', async () => {

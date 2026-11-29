@@ -448,16 +448,15 @@ async function leerArchivado(mes) {
 }
 
 /**
- * El informe de un mes: el archivado si lo hay, si no en vivo. Un mes futuro
- * da null. El mes en curso sale marcado `en_curso`.
+ * El informe de un mes: el archivado si lo hay, si no en vivo.
+ * El mes en curso sale marcado `en_curso`; un mes futuro, `futuro`.
  */
 async function obtenerInforme(mes, instante = ahora()) {
   const actual = mesDe(instante);
-  if (mes > actual) return null;
-  const archivado = await leerArchivado(mes);
+  const archivado = mes <= actual ? await leerArchivado(mes) : null;
   if (archivado) return archivado;
   const vivo = await calcularInforme(mes, instante);
-  return { ...vivo, fuente: 'en_vivo', en_curso: mes === actual };
+  return { ...vivo, fuente: 'en_vivo', en_curso: mes === actual, futuro: mes > actual };
 }
 
 // ── Detalle de un técnico ────────────────────────────────────
@@ -637,8 +636,31 @@ async function archivarMeses(instantes, instante = ahora()) {
   return nuevos;
 }
 
+/**
+ * El último mes (en hora española) que tiene al menos un servicio o trabajo
+ * planificado. Si no hay nada en el futuro, devuelve el mes actual.
+ */
+async function ultimoMesConDatos(instante = ahora()) {
+  const actual = mesDe(instante);
+  const [rows] = await query(`
+    SELECT MAX(fecha_inicio) AS ultima FROM (
+      SELECT fecha_inicio FROM asignaciones_libres
+       WHERE deleted_at IS NULL AND estado <> 'cancelada'
+      UNION ALL
+      SELECT fecha_inicio FROM trabajos
+       WHERE deleted_at IS NULL
+    ) sub
+  `);
+  if (rows[0]?.ultima) {
+    const m = mesDe(rows[0].ultima);
+    if (m > actual) return m;
+  }
+  return actual;
+}
+
 module.exports = {
   calcularInforme, obtenerInforme, archivarMeses, detalleTecnico,
+  ultimoMesConDatos,
   mesDe, esMes, mesDesplazado, limitesMes, mediana,
   VERSION_INFORME,
 };

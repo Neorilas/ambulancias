@@ -578,9 +578,12 @@ programado o activo: en uno ya cerrado no hay nada que poner) y la pestaña lo
 avisa en ámbar con enlace. Una ambulancia viva sin nadie en el Equipo tampoco
 suma a nadie y no se avisa. (2) La consulta lleva `asignaciones_libres al` dentro del
 `NOT EXISTS`: en el `bd()` falso de los tests va **antes** del caso de
-asignaciones o les devolvería las asignaciones. (3) El selector de mes no
-deja pasar del actual (`obtenerInforme` da null a un mes futuro): para ver
-el mes que viene hay que esperar a que empiece. El detalle del técnico lleva
+asignaciones o les devolvería las asignaciones. (3) ~~El selector de mes no
+deja pasar del actual~~ Desde la v8.3.0, el selector llega hasta el último
+mes con trabajo o asignación planificada (`ultimoMesConDatos` en
+`informes.service`; `GET /informes/mensual` devuelve `ultimo_mes`). Un mes
+futuro sale marcado `futuro: true` y la cabecera dice «mes futuro, solo
+previsiones». El detalle del técnico lleva
 columna «Previstas» y cifra arriba; el PDF, solo la cifra en el resumen.
 
 **El backend manda recuentos, no porcentajes**; los porcentajes, el «por cada

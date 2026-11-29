@@ -244,10 +244,13 @@ describe('informes.service · calcularInforme', () => {
 });
 
 describe('informes.service · obtenerInforme y archivarMeses', () => {
-  it('un mes futuro da null sin consultar', async () => {
+  it('un mes futuro se calcula en vivo y se marca como futuro', async () => {
     bd();
-    expect(await inf.obtenerInforme('2026-10', AHORA)).toBeNull();
-    expect(query).not.toHaveBeenCalled();
+    const r = await inf.obtenerInforme('2026-10', AHORA);
+    expect(r).not.toBeNull();
+    expect(r.futuro).toBe(true);
+    expect(r.en_curso).toBe(false);
+    expect(r.fuente).toBe('en_vivo');
   });
 
   it('el archivado manda sobre el cálculo en vivo', async () => {
