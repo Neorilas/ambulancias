@@ -21,13 +21,13 @@ async function getInformeMensual(req, res) {
   const instante = ahora();
   const mes = req.query.mes ? String(req.query.mes) : informes.mesDe(instante);
   if (!informes.esMes(mes)) return error(res, 'Mes no válido: se espera YYYY-MM', 400);
-  if (mes > informes.mesDe(instante)) return error(res, 'Ese mes todavía no ha empezado', 400);
 
   try {
-    const [actual, anterior, anioAnterior] = await Promise.all([
+    const [actual, anterior, anioAnterior, ultimoMes] = await Promise.all([
       informes.obtenerInforme(mes, instante),
       informes.obtenerInforme(informes.mesDesplazado(mes, -1), instante),
       informes.obtenerInforme(informes.mesDesplazado(mes, -12), instante),
+      informes.ultimoMesConDatos(instante),
     ]);
     const soloResumen = (inf) => (inf ? {
       mes: inf.mes, fuente: inf.fuente, en_curso: Boolean(inf.en_curso), resumen: inf.resumen,
@@ -36,6 +36,7 @@ async function getInformeMensual(req, res) {
     return success(res, {
       actual,
       comparativa: { anterior: soloResumen(anterior), anio_anterior: soloResumen(anioAnterior) },
+      ultimo_mes: ultimoMes,
     });
   } catch (err) {
     logger.error(`Informes: error calculando ${mes}: ${err.message}`);
@@ -54,7 +55,6 @@ async function getDetalleTecnico(req, res) {
   const instante = ahora();
   const mes = req.query.mes ? String(req.query.mes) : informes.mesDe(instante);
   if (!informes.esMes(mes)) return error(res, 'Mes no válido: se espera YYYY-MM', 400);
-  if (mes > informes.mesDe(instante)) return error(res, 'Ese mes todavía no ha empezado', 400);
   const userId = Number(req.params.userId);
   if (!Number.isInteger(userId) || userId < 1) return error(res, 'Usuario no válido', 400);
 
