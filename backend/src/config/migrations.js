@@ -1617,7 +1617,71 @@ const MIGRATIONS = [
       }
     },
   },
+
+  {
+    name: 'v48_reposicion_material',
+    description: 'Reposición del material gastado en las ambulancias: gasto por cierre + marca de repuesto + flag menu_reposicion',
+    async run() {
+      // Pantalla «Reposición» (MAPA_CODIGO.md §2.11): cada cierre que gastó
+      // material queda pendiente hasta que administración lo marca repuesto.
+      //   gasto_material: 1 gastó, 0 no gastó, NULL sin cerrar. Lo pone el
+      //     cierre (utils/gastoMaterial.js), no se calcula al leer: así el
+      //     contador del menú es un COUNT con índice.
+      //   material_repuesto_at/_por: quién y cuándo lo dio por repuesto.
+      await ensureColumn('asignaciones_libres', 'gasto_material',
+        `ALTER TABLE asignaciones_libres
+           ADD COLUMN gasto_material TINYINT(1) NULL DEFAULT NULL
+             COMMENT '1 gastó material de la ambulancia, 0 no; NULL sin cerrar'
+             AFTER material_usado`);
+      await ensureColumn('asignaciones_libres', 'material_repuesto_at',
+        `ALTER TABLE asignaciones_libres
+           ADD COLUMN material_repuesto_at DATETIME NULL DEFAULT NULL
+             COMMENT 'UTC. Cuándo se repuso el material gastado'
+             AFTER gasto_material`);
+      await ensureColumn('asignaciones_libres', 'material_repuesto_por',
+        `ALTER TABLE asignaciones_libres
+           ADD COLUMN material_repuesto_por INT UNSIGNED NULL DEFAULT NULL
+             AFTER material_repuesto_at`);
+      // El contador del menú se pide en cada navegación de administración
+      await ensureIndex('asignaciones_libres', 'idx_asig_reposicion',
+        `ALTER TABLE asignaciones_libres
+           ADD INDEX idx_asig_reposicion (gasto_material, material_repuesto_at)`);
+
+      // Los cierres que ya había: se clasifica su texto con el mismo criterio
+      // que el cierre. Solo los que aún no tienen valor (repetible).
+      const { huboGastoMaterial } = require('../utils/gastoMaterial');
+      const [filas] = await query(
+        `SELECT al.id, al.material_usado, al.finalizado_at,
+                (SELECT COUNT(*) FROM asignacion_material m WHERE m.asignacion_id = al.id) AS productos
+           FROM asignaciones_libres al
+          WHERE al.estado = 'finalizada' AND al.gasto_material IS NULL`);
+      const desde = new Date(REPOSICION_PENDIENTE_DESDE);
+      const ahoraMismo = new Date(); // el instante lo pone Node (contrato de fechas)
+      for (const f of filas) {
+        const gasto = huboGastoMaterial(f.material_usado, Number(f.productos)) ? 1 : 0;
+        // Lo cerrado antes de la pregunta «¿Has gastado material?» (v7.2.1,
+        // 19-nov) se da por repuesto: ese material se repuso hace tiempo y
+        // llenaría la pantalla de avisos viejos. Sin `_por`: la pantalla lo
+        // enseña como «anterior a esta pantalla».
+        const viejo = gasto && f.finalizado_at && new Date(f.finalizado_at) < desde;
+        await query(
+          `UPDATE asignaciones_libres SET gasto_material = ?, material_repuesto_at = ? WHERE id = ?`,
+          [gasto, viejo ? ahoraMismo : null, f.id]);
+      }
+
+      await query(`INSERT IGNORE INTO app_features
+                     (feature_key, label, description, category, enabled, display_order)
+                   VALUES
+                     ('menu_reposicion', 'Reposición de material',
+                      'Material gastado en las ambulancias pendiente de reponer (administradores y gestores)',
+                      'menu', 1, 98)`);
+    },
+  },
 ];
+
+// Corte de la v48: lo cerrado antes de esta fecha (UTC) se da por repuesto.
+// Es el día en que el cierre empezó a preguntar «¿Has gastado material?».
+const REPOSICION_PENDIENTE_DESDE = '2026-11-19T00:00:00Z';
 
 // ============================================================
 // Runner

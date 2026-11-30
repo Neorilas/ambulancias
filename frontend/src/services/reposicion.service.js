@@ -1,0 +1,41 @@
+import api from './api.js';
+
+/**
+ * services/reposicion.service.js
+ * Reposición del material gastado en las ambulancias (v48, MAPA_CODIGO.md §2.11).
+ * Administración, gestores y superadmin; para el resto el backend da 404
+ * (routes/reposicion.routes.js).
+ */
+
+/** Evento de ventana con el nuevo recuento: el menú lo escucha para no esperar a la siguiente consulta. */
+export const EVENTO_REPOSICION = 'reposicion:pendientes';
+
+function avisarMenu(pendientes) {
+  if (typeof pendientes === 'number') {
+    window.dispatchEvent(new CustomEvent(EVENTO_REPOSICION, { detail: { pendientes } }));
+  }
+}
+
+export const reposicionService = {
+  /** estado: 'pendiente' (los más antiguos arriba) | 'repuesto' (los últimos 100) */
+  list(estado = 'pendiente') {
+    return api.get('/reposicion', { params: { estado } }).then(r => r.data.data);
+  },
+
+  /** Cuántos cierres con gasto quedan sin reponer (contador del menú). */
+  pendientes() {
+    return api.get('/reposicion/pendientes').then(r => r.data.data.pendientes);
+  },
+
+  async marcarRepuesto(id) {
+    const data = (await api.post(`/reposicion/${id}/repuesto`)).data.data;
+    avisarMenu(data.pendientes);
+    return data;
+  },
+
+  async deshacer(id) {
+    const data = (await api.delete(`/reposicion/${id}/repuesto`)).data.data;
+    avisarMenu(data.pendientes);
+    return data;
+  },
+};

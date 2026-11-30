@@ -1,0 +1,175 @@
+/**
+ * controllers/reposicion.controller.js
+ * Reposición del material gastado en las ambulancias (v48, MAPA_CODIGO.md §2.11).
+ *
+ * Cada cierre de asignación que gastó material (`gasto_material = 1`, lo pone
+ * `finalizarAsignacion` con utils/gastoMaterial.js) queda pendiente hasta que
+ * administración o un gestor lo marca «Repuesto». El menú enseña cuántos hay
+ * pendientes.
+ *
+ * GET    /reposicion?estado=pendiente|repuesto   lista
+ * GET    /reposicion/pendientes                  { pendientes: n } (contador del menú)
+ * POST   /reposicion/:id/repuesto                marca repuesto
+ * DELETE /reposicion/:id/repuesto                deshace la marca (pulsado por error)
+ */
+
+'use strict';
+
+const { query } = require('../config/database');
+const { success, error, notFound } = require('../utils/response.utils');
+const { ahora } = require('../utils/fecha.utils');
+const { logAudit } = require('./admin.controller');
+const { huboGastoMaterial } = require('../utils/gastoMaterial');
+
+const LIMITE_REPUESTOS = 100;
+
+// Solo cierres de verdad: ni borrados ni de trabajos borrados
+const WHERE_BASE = `al.estado = 'finalizada' AND al.deleted_at IS NULL AND al.gasto_material = 1`;
+
+/**
+ * Red para los cierres que se quedaron sin `gasto_material`: los que hizo el
+ * backend viejo en los segundos entre la migración v48 y el arranque del
+ * nuevo (la migración solo clasifica lo que ya había). Se clasifican aquí
+ * con el mismo criterio que el cierre. Casi siempre no hay ninguno: es un
+ * SELECT con índice.
+ */
+async function clasificarSinMarcar() {
+  const [filas] = await query(
+    `SELECT al.id, al.material_usado,
+            (SELECT COUNT(*) FROM asignacion_material m WHERE m.asignacion_id = al.id) AS productos
+       FROM asignaciones_libres al
+      WHERE al.estado = 'finalizada' AND al.gasto_material IS NULL`);
+  for (const f of filas || []) {
+    await query(
+      `UPDATE asignaciones_libres SET gasto_material = ? WHERE id = ? AND gasto_material IS NULL`,
+      [huboGastoMaterial(f.material_usado, Number(f.productos)) ? 1 : 0, f.id]);
+  }
+}
+
+async function contarPendientes() {
+  await clasificarSinMarcar();
+  const [rows] = await query(
+    `SELECT COUNT(*) AS n FROM asignaciones_libres al
+      WHERE ${WHERE_BASE} AND al.material_repuesto_at IS NULL`);
+  return Number(rows[0]?.n || 0);
+}
+
+// GET /reposicion/pendientes
+async function pendientes(req, res, next) {
+  try {
+    return success(res, { pendientes: await contarPendientes() });
+  } catch (err) { next(err); }
+}
+
+// GET /reposicion?estado=pendiente|repuesto
+async function listReposicion(req, res, next) {
+  try {
+    const estado = req.query.estado || 'pendiente';
+    if (!['pendiente', 'repuesto'].includes(estado)) return error(res, 'estado tiene que ser pendiente o repuesto', 400);
+    const repuesto = estado === 'repuesto';
+    if (!repuesto) await clasificarSinMarcar();
+
+    // Pendientes: los más antiguos arriba (los que más llevan esperando).
+    // Repuestos: los últimos marcados, con tope (es un histórico).
+    const [rows] = await query(
+      `SELECT al.id, al.trabajo_id, al.vehicle_id, al.solo_personal,
+              al.material_usado, al.finalizado_at,
+              al.material_repuesto_at, al.material_repuesto_por,
+              v.matricula, v.alias AS vehiculo_alias,
+              t.identificador AS trabajo_identificador, t.nombre AS trabajo_nombre,
+              fp.nombre AS cerrado_por_nombre, fp.apellidos AS cerrado_por_apellidos,
+              rp.nombre AS repuesto_por_nombre, rp.apellidos AS repuesto_por_apellidos
+         FROM asignaciones_libres al
+         LEFT JOIN vehicles v  ON v.id  = al.vehicle_id
+         LEFT JOIN trabajos t  ON t.id  = al.trabajo_id
+         LEFT JOIN users    fp ON fp.id = al.finalizado_por
+         LEFT JOIN users    rp ON rp.id = al.material_repuesto_por
+        WHERE ${WHERE_BASE}
+          AND al.material_repuesto_at IS ${repuesto ? 'NOT NULL' : 'NULL'}
+        ORDER BY ${repuesto ? 'al.material_repuesto_at DESC, al.id DESC' : 'al.finalizado_at ASC, al.id ASC'}
+        ${repuesto ? `LIMIT ${LIMITE_REPUESTOS}` : ''}`);
+
+    // El equipo que firmó el cierre: los de la asignación, responsable primero
+    const ids = rows.map(r => r.id);
+    const equipo = new Map();
+    const productos = new Map();
+    if (ids.length) {
+      const marcas = ids.map(() => '?').join(',');
+      const [miembros] = await query(
+        `SELECT au.asignacion_id, u.nombre, u.apellidos, au.rol
+           FROM asignacion_usuarios au JOIN users u ON u.id = au.user_id
+          WHERE au.asignacion_id IN (${marcas})
+          ORDER BY au.asignacion_id, au.rol = 'responsable' DESC, au.orden`, ids);
+      for (const m of miembros) {
+        if (!equipo.has(m.asignacion_id)) equipo.set(m.asignacion_id, []);
+        equipo.get(m.asignacion_id).push({ nombre: [m.nombre, m.apellidos].filter(Boolean).join(' '), rol: m.rol });
+      }
+      const [items] = await query(
+        `SELECT am.asignacion_id, am.cantidad, p.id AS producto_id, p.nombre, p.presentacion
+           FROM asignacion_material am JOIN material_productos p ON p.id = am.producto_id
+          WHERE am.asignacion_id IN (${marcas})
+          ORDER BY am.id`, ids);
+      for (const it of items) {
+        if (!productos.has(it.asignacion_id)) productos.set(it.asignacion_id, []);
+        productos.get(it.asignacion_id).push({ producto_id: it.producto_id, nombre: it.nombre, presentacion: it.presentacion, cantidad: it.cantidad });
+      }
+    }
+
+    const nombre = (n, a) => [n, a].filter(Boolean).join(' ') || null;
+    const lista = rows.map(r => ({
+      id:             r.id,
+      material_usado: r.material_usado,
+      productos:      productos.get(r.id) || [],
+      finalizado_at:  r.finalizado_at,
+      cerrado_por:    nombre(r.cerrado_por_nombre, r.cerrado_por_apellidos),
+      equipo:         equipo.get(r.id) || [],
+      vehiculo:       r.vehicle_id ? { id: r.vehicle_id, matricula: r.matricula, alias: r.vehiculo_alias } : null,
+      solo_personal:  !!r.solo_personal,
+      trabajo:        r.trabajo_id ? { id: r.trabajo_id, identificador: r.trabajo_identificador, nombre: r.trabajo_nombre } : null,
+      repuesto_at:    r.material_repuesto_at,
+      // NULL con fecha = dado por repuesto al estrenar la pantalla (v48)
+      repuesto_por:   r.material_repuesto_at ? nombre(r.repuesto_por_nombre, r.repuesto_por_apellidos) : null,
+    }));
+    return success(res, lista);
+  } catch (err) { next(err); }
+}
+
+async function cambiarMarca(req, res, next, repuesto) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return error(res, 'Id no válido', 400);
+
+    const [filas] = await query(
+      `SELECT al.id, al.material_repuesto_at, v.matricula
+         FROM asignaciones_libres al LEFT JOIN vehicles v ON v.id = al.vehicle_id
+        WHERE al.id = ? AND ${WHERE_BASE}`, [id]);
+    if (!filas.length) return notFound(res, 'No hay material gastado en esa asignación');
+
+    // La condición va en el WHERE: dos «Repuesto» a la vez no pisan quién lo marcó
+    const [r] = repuesto
+      ? await query(
+          `UPDATE asignaciones_libres SET material_repuesto_at = ?, material_repuesto_por = ?
+            WHERE id = ? AND material_repuesto_at IS NULL`, [ahora(), req.user.id, id])
+      : await query(
+          `UPDATE asignaciones_libres SET material_repuesto_at = NULL, material_repuesto_por = NULL
+            WHERE id = ? AND material_repuesto_at IS NOT NULL`, [id]);
+
+    if (r?.affectedRows) {
+      logAudit({
+        userId:     req.user.id,
+        userInfo:   req.user.username,
+        action:     repuesto ? 'material_repuesto' : 'material_repuesto_deshecho',
+        entityType: 'asignacion', entityId: id,
+        details:    { vehiculo: filas[0].matricula || null },
+        ip:         req.ip,
+      });
+    }
+    return success(res, { id, repuesto, pendientes: await contarPendientes() },
+      repuesto ? 'Material marcado como repuesto' : 'Vuelve a estar pendiente');
+  } catch (err) { next(err); }
+}
+
+const marcarRepuesto   = (req, res, next) => cambiarMarca(req, res, next, true);
+const desmarcarRepuesto = (req, res, next) => cambiarMarca(req, res, next, false);
+
+module.exports = { listReposicion, pendientes, marcarRepuesto, desmarcarRepuesto, contarPendientes };

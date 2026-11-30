@@ -1,10 +1,37 @@
-import React from 'react';
-import { NavLink } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useFeatures } from '../../context/FeaturesContext.jsx';
 import { VERSION_APP } from '../../utils/version.js';
+import { reposicionService, EVENTO_REPOSICION } from '../../services/reposicion.service.js';
+import { textoContador } from '../../utils/reposicion.js';
 
-function NavItem({ to, label, end = false, onClick }) {
+// Cada cuánto se vuelve a preguntar por el material pendiente de reponer,
+// además de en cada cambio de pantalla y al marcar «Repuesto».
+const REPOSICION_CADA_MS = 2 * 60 * 1000;
+
+/**
+ * Cuántos cierres con gasto de material quedan sin reponer (§2.11). Solo
+ * pregunta si la entrada se ve; si falla, sin contador (no es un error que
+ * deba ver nadie).
+ */
+function usePendientesReposicion(activo) {
+  const { pathname } = useLocation();
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!activo) { setN(0); return undefined; }
+    let vivo = true;
+    const pedir = () => reposicionService.pendientes().then(v => { if (vivo) setN(v); }).catch(() => {});
+    pedir();
+    const t = setInterval(pedir, REPOSICION_CADA_MS);
+    const alCambiar = (e) => setN(e.detail.pendientes);
+    window.addEventListener(EVENTO_REPOSICION, alCambiar);
+    return () => { vivo = false; clearInterval(t); window.removeEventListener(EVENTO_REPOSICION, alCambiar); };
+  }, [activo, pathname]);
+  return n;
+}
+
+function NavItem({ to, label, end = false, onClick, contador }) {
   return (
     <NavLink
       to={to}
@@ -18,7 +45,15 @@ function NavItem({ to, label, end = false, onClick }) {
          }`
       }
     >
-      {label}
+      <span className="flex items-center gap-2">
+        <span className="flex-1">{label}</span>
+        {contador && (
+          <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-bad-600 text-white text-[11px] font-semibold leading-5 text-center font-mono"
+            aria-label={`${contador} ${contador === '1' ? 'pendiente' : 'pendientes'}`}>
+            {contador}
+          </span>
+        )}
+      </span>
     </NavLink>
   );
 }
@@ -34,6 +69,9 @@ export default function Sidebar({ isOpen, onClose }) {
   // Usuarios sin acceso de gestión (todo lo que no sea admin/superadmin/gestor)
   // solo pueden ver su lista de vehículos asignados.
   const privileged = canAccessGestion();
+  // Administradores y gestores (y superadmin): canAccessGestion es justo eso
+  const veReposicion = privileged && isFeatureEnabled('menu_reposicion');
+  const pendientesReposicion = usePendientesReposicion(veReposicion);
 
   // Menú declarativo: cada grupo se oculta entero si se queda sin items,
   // así los permisos y los feature flags nunca dejan un título huérfano.
@@ -77,6 +115,8 @@ export default function Sidebar({ isOpen, onClose }) {
             { to: '/informes', label: 'Informes',   show: isFeatureEnabled('menu_informes') && (isAdmin() || isSuperAdmin()) },
             { to: '/facturas', label: 'Facturas',   show: isFeatureEnabled('menu_facturas') && (isAdmin() || isSuperAdmin()) },
             { to: '/almacen',  label: 'Almacén',    show: isFeatureEnabled('menu_almacen') && (isAdmin() || isSuperAdmin()) },
+            { to: '/reposicion', label: 'Reposición', show: veReposicion,
+              contador: textoContador(pendientesReposicion) },
             { to: '/admin',    label: 'Superadmin', show: isSuperAdmin() },
           ],
         },
@@ -128,6 +168,7 @@ export default function Sidebar({ isOpen, onClose }) {
                   to={item.to}
                   label={item.label}
                   end={item.end}
+                  contador={item.contador}
                   onClick={closeOnMobile}
                 />
               ))}
