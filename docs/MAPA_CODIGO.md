@@ -909,11 +909,16 @@ ajuste). Porqués y trampas:
   vacíos van plegados y si no, no habría forma de contarlos). Bloquea el
   producto (`FOR UPDATE`) por los lotes nuevos; un lote de otro producto da 409.
   Una sola fila de auditoría `recuento_material_producto` con el detalle.
-- **Las ambulancias aún no tienen inventario** (usuario, 2026-11-18): una
-  salida a una ambulancia solo dice a cuál fue (`vehicle_id`). Cuando lo
-  tengan, esa salida pasará a ser un traslado almacén → ambulancia y el
-  consumo en servicio restará de la ambulancia (lo que sustituiría al texto
-  libre `material_usado` del cierre, §8).
+- **Las ambulancias no tienen inventario** (usuario, 2026-11-18): una
+  salida a una ambulancia solo dice a cuál fue (`vehicle_id`). **El inventario
+  por ambulancia está descartado de forma definitiva (usuario, 2026-11-30).**
+  Se llegó a hacer (`51f4246`, migración v46 `vehiculo_inventario`, pestaña en
+  la ficha del vehículo, traslado almacén → ambulancia) y se quitó de develop
+  y de master; la v46 nunca se aplicó en PRO y ya no está en el runner (si
+  una BD local la tiene, la tabla sobra y no molesta). Trampa que lo coló en
+  PRO el 29-nov: el merge `d1a0eeb` quería subir solo `a698026`, pero un merge
+  de un SHA se trae todos sus antecesores; para subir algo suelto, cherry-pick.
+  Si algún día se retoma, el código está en `51f4246`.
 - **Consumo en el cierre de la asignación (v45, 2026-11-19).** El paso
   «Material utilizado» de `FinalizacionAsignacion` es
   `components/asignaciones/MaterialGastado.jsx` (lógica en
@@ -3404,10 +3409,22 @@ La API necesita los dos orígenes en `CORS_ORIGIN` del `.env` del servidor
 `localStorage` y suscripciones push **no pasan** de una a otra. Cada técnico
 tiene que entrar, instalar y activar los avisos otra vez en `app.vapss.net`
 (una suscripción por origen; mientras conviven, un móvil con las dos recibe
-el aviso dos veces). Pendiente para cerrar la migración: versión puente en
-`/app/` que mande al subdominio y dé de baja su SW (un 301 en el `.htaccess`
-no basta: el SW viejo sirve `index.html` de su caché sin preguntar), y luego
-quitar el build doble. Probar el build del subdominio en local:
+el aviso dos veces). **Versión puente (2026-11-30, v7.7.0):** el build de
+`/app/` lleva `VITE_DIRECCION_ANTIGUA=true` (`.env.production`) y `main.jsx`
+monta `AvisoNuevaDireccion` en vez de `App`: no hay login ni ninguna llamada a
+la API, solo «La app ha cambiado de dirección» y un botón a `app.vapss.net`.
+Al montarse da de baja el SW de ese origen y borra sus cachés
+(`utils/direccionAntigua.js`); con el SW se va su suscripción push y el
+backend la limpia con el 410 del siguiente aviso. Por qué así y no un 301 en
+el `.htaccess`: el SW viejo sirve `index.html` de su caché sin preguntar, así
+que la redirección no llegaría nunca a una PWA instalada; en cambio el SW nuevo
+sí se instala (`skipWaiting` + recarga de `SWUpdater` en la versión vieja) y
+trae la pantalla. Se muestra un aviso y no una redirección automática para
+que el técnico sepa que tiene que reinstalar (sesión, PWA y avisos no pasan).
+Ver la pantalla en local: `vite --mode production` (config `frontend-antigua`
+de `.claude/launch.json`, puerto 5191, `/app/login`). Queda quitar el build
+doble cuando nadie entre ya por `/app/` (medirlo con el referrer
+`"https://vapss.net/"` del log de morgan del backend). Probar el build del subdominio en local:
 `npx vite preview --mode production-app --outDir dist-app` tras construirlo.
 **El backend corre en `node:22-alpine` (`backend/Dockerfile`), el mismo Node
 mayor que la CI.** Era `node:20-alpine` hasta 2026-10-22: Node 20 dejó de
