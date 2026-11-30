@@ -1517,6 +1517,9 @@ describe('asignaciones.controller', () => {
       const res = mockRes();
       await finalizarAsignacion(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
+      // v48: «No» no deja nada pendiente de reponer
+      const upd = query.mock.calls.find(([sql]) => sql.includes('UPDATE asignaciones_libres SET'));
+      expect(upd[1][3]).toBe(0);
     });
 
     // v45: productos del almacén elegidos en el cierre. Se apuntan enlazados
@@ -1546,6 +1549,8 @@ describe('asignaciones.controller', () => {
       expect(res.status).toHaveBeenCalledWith(200);
       const upd = query.mock.calls.find(([sql]) => sql.includes('UPDATE asignaciones_libres SET'));
       expect(upd[1][2]).toBe('2 × Mascarilla FFP2\n1 × Guantes M (Caja)\n1 manta térmica');
+      expect(upd[0]).toContain('gasto_material = ?');
+      expect(upd[1][3]).toBe(1);   // v48: queda pendiente de reponer
       const inserts = query.mock.calls.filter(([sql]) => sql.includes('INSERT INTO asignacion_material'));
       expect(inserts.map(([, p]) => [p[0], p[1], p[2]])).toEqual([[1, 3, 2], [1, 8, 1]]);
       // No toca el stock del almacén

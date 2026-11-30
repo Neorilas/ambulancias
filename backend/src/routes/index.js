@@ -24,6 +24,7 @@ const flotaRoutes        = require('./flota.routes');
 const informesRoutes     = require('./informes.routes');
 const facturasRoutes     = require('./facturas.routes');
 const almacenRoutes      = require('./almacen.routes');
+const reposicionRoutes   = require('./reposicion.routes');
 
 const router = express.Router();
 
@@ -71,8 +72,9 @@ router.use('/flota',        flotaRoutes);
 router.use('/informes',     informesRoutes);
 router.use('/facturas',     facturasRoutes);
 router.use('/almacen',      almacenRoutes);
+router.use('/reposicion',   reposicionRoutes);
 
-// Ruta raíz de la API - info básica. Es pública: /facturas y /almacen no se
+// Ruta raíz de la API - info básica. Es pública: /facturas, /almacen y /reposicion no se
 // listan, son secciones ocultas para quien no es administración
 // (facturas.routes.js, almacen.routes.js).
 router.get('/', (_req, res) => {

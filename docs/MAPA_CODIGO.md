@@ -50,7 +50,7 @@ equipo de 0..N personas que ve la ficha. Listo pero oculto tras los flags
 
 `server.js` → helmet/cors/compress/morgan/json → `/uploads` estático →
 `routes/index.js` (aplica `apiLimiter`, monta `/auth /users /vehicles /trabajos
-/asignaciones /admin /features /push /flota /informes /facturas /almacen`) → `routes/*.routes.js` (middleware por ruta) →
+/asignaciones /admin /features /push /flota /informes /facturas /almacen /reposicion`) → `routes/*.routes.js` (middleware por ruta) →
 `controllers/*.controller.js` → `config/database.js` (`query`) → MySQL.
 Errores: `middleware/error.middleware.js` (5xx van a `error_logs`, origen
 `servidor`). Lo que ve la app y no llega a Express lo manda ella misma a
@@ -85,6 +85,7 @@ tablas de abajo listan la ruta **sin** ese prefijo.
 | `/features` | `features.routes.js` | `features.controller.js` | GET `/active` (todos) · GET `/` y PUT `/:key` (superadmin) |
 | `/push` | `push.routes.js` | `push.controller.js` | GET `/vapid-public-key` · POST `/estado` (el GET con `?endpoint=` se retiró el 2026-10-12: el endpoint en la query acababa en el log de peticiones, y en PRO no se usaba desde el 22-sep) · POST/DELETE `/subscribe` · POST `/test`. Cualquier autenticado (hasta 2026-09-25 exigía `MANAGE_TRABAJOS`); cada endpoint solo toca las suscripciones del propio usuario. **Todo `/push` da 403 impersonando** (§6.3) |
 | `/almacen` | `almacen.routes.js` | `almacen.controller.js` | GET/POST `/productos` · GET/PUT `/productos/:id` · PUT `/lotes/:id` (corregir caducidad) · POST `/lotes/:id/recuento` · POST `/productos/:id/recuento` (todos los lotes de una vez) · GET/POST `/movimientos`. **Solo administrador y superadmin, y oculto para el resto (gestor incluido): 404 como una ruta inexistente** (`ocultarSalvoRoles`), como Facturas. §2.10 |
+| `/reposicion` | `reposicion.routes.js` | `reposicion.controller.js` | GET `/?estado=pendiente|repuesto` · GET `/pendientes` (`{ pendientes }`, contador del menú) · POST `/:id/repuesto` · DELETE `/:id/repuesto` (deshacer). **Administrador, gestor y superadmin; oculto para el resto** (404, `ocultarSalvoRoles`; clase `oculta_gestion` en `autorizacion-rutas.test.js`). §2.11 |
 | `/csp-report` | `index.js` (directo) | `csp.controller.js` | POST público: informes de la CSP del frontend (`report-uri` del `.htaccess`). Solo log (`CSP: <directiva> ha bloqueado …`; la CSP es obligatoria desde 2026-10-12, §9), sin BD, URLs sin query, cada violación una vez por hora |
 | `/errores-cliente` | `index.js` (directo) | `erroresCliente.controller.js` | POST con sesión (`authenticate` + `erroresClienteLimiter`, 4/min por usuario, cuerpo ≤ 256 KB → 413, medido sobre el cuerpo **ya parseado** (`topeErroresCliente`): mirar `content-length` se esquivaba con `Transfer-Encoding: chunked`; un `express.json` en la ruta no valdría, el global de 10 MB ya ha parseado). **Tope diario: `TOPE_DIARIO` = 200 filas por usuario en 24 h**, contadas en `error_logs`; lo que pasa se descarta con 202 (un 429/503 haría que la app reintentase sin fin). Sin él, una cuenta metía ~1,3 GB al día y la tabla entra entera en cada backup. Stack recortado a 4000: lote de hasta 20 errores de la app → `error_logs` con `origen = 'cliente'`, el usuario, el user-agent y `ocurrido_at` (reloj del móvil, solo si cae en los últimos 7 días). URL sin query también en el servidor. Lo inválido se descarta (202); si había algo válido y la BD no guardó nada, **503** para que la app conserve la cola |
 | `/flota` | `flota.routes.js` | `flota.controller.js` | GET `/ubicaciones` (mapa de flota). **Superadmin siempre; administradores solo con el flag `menu_flota`** (§2.6) |
@@ -1038,6 +1039,68 @@ Lo que tiene la hoja (visto el 2026-11-18) y cómo se trata:
 - Las fechas de la hoja son hora española → UTC con `instanteEnEspana`.
 - Ensayado con la hoja real en local (2026-11-18): repetirlo no duplica nada.
 
+### 2.11 Reposición del material gastado (2026-11-30, v48, v8.0.0)
+
+Pantalla `/reposicion` (`pages/reposicion/Reposicion.jsx`, lógica pura en
+`utils/reposicion.js`) ← `services/reposicion.service.js` ← `/reposicion`
+(`reposicion.controller.js`). Cada cierre de asignación que **gastó material
+de la ambulancia** sale como pendiente, con la ambulancia en grande (lo
+importante: es la que hay que rellenar), el texto que escribió el equipo, el
+trabajo (enlace a `/trabajos/:id?ver=<asignación>`) y el equipo, hasta que
+alguien pulsa «Repuesto». En el menú, «Reposición» lleva un contador rojo con
+los pendientes. Petición del usuario del 2026-11-30.
+
+**Quién:** administradores y gestores (y superadmin). Oculta para el resto
+(404, como Facturas, pero con el gestor dentro). Flag `menu_reposicion`
+(v48, encendido de serie), no está en `FLAGS_OCULTOS`.
+
+**Cómo se sabe si hubo gasto: `asignaciones_libres.gasto_material` (v48)**,
+1/0, NULL sin cerrar. Lo pone `finalizarAsignacion` con
+`huboGastoMaterial(texto, nProductos)` de `backend/src/utils/gastoMaterial.js`.
+Porqués y trampas:
+- El usuario planteó dos opciones: un «No hubo gasto» obligatorio en el cierre,
+  o interpretar los textos. **La primera ya existía** desde la v7.2.1: el
+  paso «Material utilizado» pregunta No / Sí y el «No» guarda el texto exacto
+  «Sin gasto de material» (§2.10). Pero antes el campo era libre y una PWA
+  vieja en caché aún puede mandarlo libre, así que se hacen las dos: con
+  productos del almacén siempre es gasto; si no, se interpreta el texto.
+- **El clasificador parte el texto en trozos** (líneas, puntos, comas, «;»)
+  y hay gasto si algún trozo no es un «no he gastado» («Nada», «Sin gastos»,
+  «0 material», «No hay que reponer»…) ni un comentario sin material
+  (recuentos de asistencias/traslados, «Día 12», limpieza, repostaje). Se
+  afinó con los cierres reales de PRO a 2026-11-30. Los textos
+  reales van en `__tests__/unit/utils/gastoMaterial.test.js`.
+- **Ante la duda, gasto.** «Escrito por chat», «Enviado por privado» o
+  «Material sin reponer» salen como pendientes: un aviso de más cuesta un
+  clic; uno de menos, una ambulancia que sale sin material.
+- **Se guarda, no se calcula al leer**: el contador del menú es un COUNT con
+  índice (`idx_asig_reposicion`) y se pide en cada cambio de pantalla de
+  gestión y cada 2 min (`usePendientesReposicion` en `Sidebar.jsx`). Al
+  marcar, la respuesta trae el recuento nuevo y el servicio lo emite por
+  `window` (`EVENTO_REPOSICION`) para que el menú no espere.
+- **La v48 clasificó los cierres que ya había** con el mismo criterio (JS en la
+  migración) y **dio por repuesto todo lo cerrado antes del 2026-11-19**
+  (`REPOSICION_PENDIENTE_DESDE`, el día en que el cierre empezó a preguntar
+  No / Sí): llenaba la pantalla de avisos de material repuesto hace semanas.
+  Esos van con `material_repuesto_por` NULL y la pantalla dice «Anterior a
+  esta pantalla». Si cambia el criterio del clasificador, los cierres viejos
+  no se reclasifican solos (la migración solo toca `gasto_material IS NULL`).
+- **Red del despliegue:** un cierre que haga el backend viejo entre la
+  migración y el arranque del nuevo se guarda sin `gasto_material`. Por eso
+  el contador y la lista de pendientes clasifican antes, al vuelo, cualquier
+  `finalizada` con `gasto_material IS NULL` (`clasificarSinMarcar`).
+- **Los patrones «neutros» van anclados con `$`** (revisión en frío,
+  2026-12-01): «Se hace limpieza y se gastó 1 suero» tiene que ser gasto. Y
+  «no hay material» no cuenta como «sin gasto»: suele decir que falta.
+
+**Marcar:** `material_repuesto_at` + `material_repuesto_por` (v48), con
+la condición en el WHERE (dos clics a la vez no pisan quién lo marcó).
+«Deshacer» en la pestaña «Repuestos» (los últimos 100) lo devuelve a
+pendientes. Auditoría: `material_repuesto` y `material_repuesto_deshecho`
+(en `ACTION_LABEL` de `AdminPanel`). No toca el stock del almacén ni
+`asignacion_material`: es solo la marca de que alguien rellenó la
+ambulancia.
+
 ### 2.9 Mantenimiento cada 15.000 km (2026-10-12)
 
 Petición del usuario: el mantenimiento toca cada 15.000 km, se avisa como la
@@ -1693,7 +1756,7 @@ trabajo_usuarios, vehicle_images` + eventos de limpieza (las vistas
 `asignaciones_libres.aviso_sin_iniciar_at` (v18 + v19),
 `asignaciones_libres.material_usado` (v21), `asignacion_usuarios` (v23),
 `trabajos.descripcion/ubicacion` + ciclo de vida en `trabajo_vehiculos` +
-`trabajo_vehiculo_responsables` (v25), `asignaciones_libres.llegada_servicio_at` (v26), `asignaciones_libres.fin_servicio_at` (v29), `error_logs.origen/user_agent/ocurrido_at` (v30), `vehicles.asignaciones_purgadas` (v27, contador de la retención), `informe_mensual` (v28, informe de un mes archivado antes de purgarlo, §2.7), `impersonaciones` (v31, sesiones de «Ver como» para poder revocarlas, §6.3), `facturas` (v32, con el PDF dentro, §2.8), `facturas.vehicle_id/revision_id` (v36, facturas de mantenimiento, §2.8), `asignaciones_libres.trabajo_id` + `trabajos.coordinador_user_id/cerrado_at/cerrado_por` + estado `pendiente_cierre` (v33, el trabajo padre), `trabajos.ubicacion_url` (v34, enlace de Google Maps, §6.2), `trabajo_coordinadores` (v35, varios coordinadores, §6.2), `vehicles.km_proximo_mantenimiento` + `vehicle_revisiones.km/km_proximo` (v37, mantenimiento por km, §2.9), `vehicles.aviso_mantenimiento_km` (v38, candado del push de mantenimiento, §2.9), `trabajo_jornadas` + `asignacion_jornadas` + `asignaciones_libres.horario_propio` (v39, jornadas por día, §6.1), estado `previsto` de `trabajos` (v41, trabajo a semanas vista sin ambulancia ni coordinador, §6.2), `trabajos.evento_inicio/evento_fin` (v42, horas del evento dentro del trabajo, §6.2), `asignaciones_libres.solo_personal` + `vehicle_id` NULL (v43, asignación de solo personal sin ambulancia, §6.1), `material_productos` + `material_lotes` + `material_movimientos` (v44, almacén de material, §2.10), `asignacion_material` (v45, productos gastados al cerrar una asignación, §2.10), `trabajos.aviso_cierre_olvidado_at` (v47, candado del recordatorio de trabajo sin cerrar, §6.2), `schema_migrations` (control). Filas, no tablas: rol `superadmin` (v3),
+`trabajo_vehiculo_responsables` (v25), `asignaciones_libres.llegada_servicio_at` (v26), `asignaciones_libres.fin_servicio_at` (v29), `error_logs.origen/user_agent/ocurrido_at` (v30), `vehicles.asignaciones_purgadas` (v27, contador de la retención), `informe_mensual` (v28, informe de un mes archivado antes de purgarlo, §2.7), `impersonaciones` (v31, sesiones de «Ver como» para poder revocarlas, §6.3), `facturas` (v32, con el PDF dentro, §2.8), `facturas.vehicle_id/revision_id` (v36, facturas de mantenimiento, §2.8), `asignaciones_libres.trabajo_id` + `trabajos.coordinador_user_id/cerrado_at/cerrado_por` + estado `pendiente_cierre` (v33, el trabajo padre), `trabajos.ubicacion_url` (v34, enlace de Google Maps, §6.2), `trabajo_coordinadores` (v35, varios coordinadores, §6.2), `vehicles.km_proximo_mantenimiento` + `vehicle_revisiones.km/km_proximo` (v37, mantenimiento por km, §2.9), `vehicles.aviso_mantenimiento_km` (v38, candado del push de mantenimiento, §2.9), `trabajo_jornadas` + `asignacion_jornadas` + `asignaciones_libres.horario_propio` (v39, jornadas por día, §6.1), estado `previsto` de `trabajos` (v41, trabajo a semanas vista sin ambulancia ni coordinador, §6.2), `trabajos.evento_inicio/evento_fin` (v42, horas del evento dentro del trabajo, §6.2), `asignaciones_libres.solo_personal` + `vehicle_id` NULL (v43, asignación de solo personal sin ambulancia, §6.1), `material_productos` + `material_lotes` + `material_movimientos` (v44, almacén de material, §2.10), `asignacion_material` (v45, productos gastados al cerrar una asignación, §2.10), `trabajos.aviso_cierre_olvidado_at` (v47, candado del recordatorio de trabajo sin cerrar, §6.2), `asignaciones_libres.gasto_material/material_repuesto_at/material_repuesto_por` (v48, reposición del material gastado, §2.11), `schema_migrations` (control). Filas, no tablas: rol `superadmin` (v3),
 permisos y su reparto (v4), flags (v9, v20), rol `tes_conductor` (v22),
 email liberado en usuarios ya borrados (v24).
 
@@ -1823,7 +1886,7 @@ los usuarios que ya estaban borrados antes del fix.
 3. Test en `backend/src/__tests__/unit/config/migrations.test.js`.
 4. Probar desde cero con `/verifica` (BD local vacía).
 
-Última migración: **v45_asignacion_material**. (En alguna BD local puede
+Última migración: **v48_reposicion_material** (no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
 y no existe en el código.)
 
@@ -3219,6 +3282,7 @@ PRE recién creado) arranca con los de serie; PRO lleva los suyos.
 | `menu_vehiculos`, `menu_usuarios`, `menu_alertas` | on | on |
 | `menu_informes` (v28), `menu_facturas` (v32) | on | on |
 | `menu_almacen` (v44) | on | — (nuevo; oculto para quien no es administración, `FLAGS_OCULTOS`) |
+| `menu_reposicion` (v48) | on | — (nuevo; administradores y gestores, §2.11) |
 | `menu_flota` (v20) | off | **on** (2026-09-20; abre `/flota` a administradores, ver abajo) |
 
 Antes de dar por hecho el estado de un flag en PRO, leerlo de `app_features`
@@ -3320,6 +3384,7 @@ solo actúa en el navegador no es un control de acceso.
 | El informe mensual (qué se mide, umbral, quién lo ve; con jornadas, `jornadasPorAsignacion`/`analizarJornadas` y `tramosEvento`) | `INICIO_TARDIO_MINUTOS` en backend `config/constants.js` → `services/informes.service.js` (`analizarServicio`, `calcularInforme`; si cambia la forma del JSON, subir `VERSION_INFORME`) → `controllers/informes.controller.js` → `routes/informes.routes.js` (rol) → `frontend/utils/informes.js` (`METRICAS`: denominador de cada tasa y si bajar es mejor) → `pages/informes/Informes.jsx`. El detalle de un técnico: `avisosServicio`/`detalleTecnico` del servicio (códigos y cortes) → `TEXTO_AVISO` de `utils/informes.js` (lo que dicen, igual en pantalla y PDF) → `DetalleTecnico.jsx` y `utils/pdfInformeTecnico.js`; una ruta nueva va también en `ACCESO`/`NIVEL` de `autorizacion-rutas.test.js`. §2.7 |
 | Las facturas (quién las ve, qué se acepta, cómo llegan) | `routes/facturas.routes.js` (`ocultarSalvoRoles`) + `FLAGS_OCULTOS` de `features.controller` + `lazy()` en `App.jsx` y `globIgnores` en `vite.config.js` (las tres cosas: está oculta, no solo prohibida) → `controllers/facturas.controller.js` (validación, `esPdf`, `COLUMNAS` sin el PDF, `nombreDescarga`) → lo que se lee del PDF en el paso 1: `services/lectorFacturas.service.js` (`datosDelTexto`, `ALIAS`; usa `importeValido`/`fechaValida` del controlador) → `facturas.service.js` → `pages/facturas/Facturas.jsx` (que repite `nombreDescarga` y la regla del importe). Acciones `create_factura`/`delete_factura` en `ACTION_LABEL` de `AdminPanel`. Lo que llega por correo: `services/buzonFacturas.service.js` (`datosDeFactura`, `FACTURAS_REMITENTES`) + variables `FACTURAS_*` en `docker-compose.yml` **y** el `.env` del servidor + cron en `server.js`; `import_factura` en `ACTION_LABEL` (§2.8) |
 | El almacén (quién lo ve, cómo se calcula el stock, la importación) | `routes/almacen.routes.js` (`ocultarSalvoRoles`) + `FLAGS_OCULTOS` de `features.controller` + `lazy()` en `App.jsx` y `Almacen-*.js` en `globIgnores` de `vite.config.js` + rutas `oculta` en `autorizacion-rutas.test.js` → `controllers/almacen.controller.js` (`STOCK_LOTES`/`COLUMNAS_PRODUCTO`: el stock es la suma de movimientos; `bloquearLote` para las salidas y el recuento) → `services/almacen.service.js` → `pages/almacen/Almacen.jsx` + `components/almacen/FormulariosAlmacen.jsx` + `utils/almacen.js` (avisos, filtros, `CADUCA_PRONTO_DIAS`). Importación: `services/importacionAlmacen.service.js` + `scripts/importar-almacen.js`. Acciones en `ACTION_LABEL` de `AdminPanel` (§2.10) |
+| Qué cuenta como «gasto de material» (pantalla Reposición) | `backend/src/utils/gastoMaterial.js` (`huboGastoMaterial`) → `finalizarAsignacion` guarda `gasto_material` → `reposicion.controller` (lista, contador) → `Reposicion.jsx` y contador de `Sidebar.jsx`. Añadir el texto real al test `gastoMaterial.test.js`. Los cierres ya guardados no se reclasifican solos (§2.11) |
 | El material gastado al cerrar una asignación | `components/asignaciones/MaterialGastado.jsx` + `utils/materialGastado.js` (buscador, `textoMaterial` del resumen) → `asignacionesService.finalizar` (`material_usado` + `material_items`) y `catalogoMaterial` → `finalizarAsignacion` + `catalogoMaterial` de `asignaciones.controller` → `services/materialGastado.service.js` (validación, texto montado en el servidor) → tabla `asignacion_material` (v45). El formato del texto está en los dos lados. No toca `material_movimientos` (§2.10 «Consumo en el cierre») |
 | Qué se purga en la retención | `CONDICION_PURGA` de `retencion.service.js`: la usan a la vez la búsqueda de candidatas y la de meses a archivar. Tocar una y no la otra deja meses purgados sin archivar. Desde v33 excluye las cerradas de un trabajo **sin cerrar** (se quedaría pendiente de cierre para siempre, sin ambulancias que cerrar), y `purgarUna` se lleva el trabajo cerrado o borrado con su última ambulancia (`DELETE … NOT EXISTS`, tras borrar la asignación). El informe mensual no cambia: cuenta por asignación y las de un trabajo entran solas (`docs/BACKUPS.md` §8) |
 | Cron de activación | `server.js` (`autoActivar`). Las asignaciones se activan **una a una** para poder avisar de cada una, y si tienen trabajo se sincroniza el padre (con su propio `catch`: un fallo ahí no deja sin activar al resto). Los trabajos solo arrancan por reloj si no tienen asignaciones (modelo v25). En el mismo tick, después de activar, corre `vigilancia.revisarAsignacionesSinIniciar()` — ese orden es a propósito: son las mismas filas, y así el aviso mira el estado ya actualizado y no el del minuto anterior |

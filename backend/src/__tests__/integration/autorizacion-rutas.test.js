@@ -21,6 +21,8 @@
  *   oculta      — solo administrador y superadmin, y para el resto NO EXISTE:
  *                 el mismo 404 que una ruta inventada, ni siquiera un 403
  *                 (facturas, 2026-10-04). Se prueba también con el gestor.
+ *   oculta_gestion — igual, pero abierta también al gestor: no existe para
+ *                 técnicos ni sin rol (reposición de material, 2026-11-30).
  *
  * Una ruta nueva sin clasificar hace fallar el test: obliga a decidir quién
  * puede usarla ANTES de que llegue a producción.
@@ -146,6 +148,10 @@ const ACCESO = {
   'POST /almacen/productos/:id/recuento': ['oculta'],
   'GET /almacen/movimientos':          ['oculta'],
   'POST /almacen/movimientos':         ['oculta'],
+  'GET /reposicion/':                  ['oculta_gestion'],
+  'GET /reposicion/pendientes':        ['oculta_gestion'],
+  'POST /reposicion/:id/repuesto':     ['oculta_gestion'],
+  'DELETE /reposicion/:id/repuesto':   ['oculta_gestion'],
 };
 
 // Rol mínimo de las rutas `denegada` que no son de gestión (gestor o más).
@@ -280,6 +286,35 @@ describe('autorización de todas las rutas', () => {
         success: false,
         message: `Ruta no encontrada: ${metodo} /api/v1${patron.replace(/:[a-zA-Z]+/g, '1')}`,
       });
+    });
+  });
+
+  // Ocultas salvo para gestión (gestor o más)
+  const ocultasGestion = RUTAS.filter((r) => ACCESO[r]?.[0] === 'oculta_gestion');
+
+  it('hay rutas ocultas salvo para gestión', () => {
+    expect(ocultasGestion.length).toBeGreaterThan(0);
+  });
+
+  describe.each([['sin rol', ''], ['técnico sin permisos', 'tecnico']])('ocultas de gestión para %s', (_nombre, roles) => {
+    beforeEach(() => { rolesActuales = roles; permisosActuales = []; flotaEncendida = false; bdVacia(); });
+    it.each(ocultasGestion)('%s → el mismo 404 que una ruta que no existe', async (ruta) => {
+      const [metodo, patron] = ruta.split(' ');
+      const res = await llamar(ruta);
+      expect(res.status).toBe(404);
+      expect(res.body).toEqual({
+        success: false,
+        message: `Ruta no encontrada: ${metodo} /api/v1${patron.replace(/:[a-zA-Z]+/g, '1')}`,
+      });
+    });
+  });
+
+  describe.each([['gestor', 'gestor'], ['administrador', 'administrador'], ['superadmin', 'superadmin']])('ocultas de gestión para %s', (_n, roles) => {
+    beforeEach(() => { rolesActuales = roles; permisosActuales = PERMISOS_GESTION; flotaEncendida = false; bdVacia(); });
+    it.each(ocultasGestion)('%s → entra', async (ruta) => {
+      const res = await llamar(ruta);
+      expect([401, 403]).not.toContain(res.status);
+      expect(res.body.message || '').not.toMatch(/^Ruta no encontrada/);
     });
   });
 

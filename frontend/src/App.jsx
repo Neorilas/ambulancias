@@ -31,6 +31,8 @@ import { PageLoading }          from './components/common/LoadingSpinner.jsx';
 const Facturas = lazy(() => import('./pages/facturas/Facturas.jsx'));
 // El almacén, igual: solo administración, su propio fichero y fuera del precache.
 const Almacen = lazy(() => import('./pages/almacen/Almacen.jsx'));
+// Reposición de material: solo gestión, también fuera del precache
+const Reposicion = lazy(() => import('./pages/reposicion/Reposicion.jsx'));
 
 /**
  * La portada: «Trabajos» para administración y «Mis trabajos» (o, con el flag
@@ -222,6 +224,18 @@ export default function App() {
                 element={
                   <ProtectedRoute allowedRoles={[ROLES.ADMINISTRADOR, ROLES.SUPERADMIN]} requiredFeature="menu_almacen">
                     <Suspense fallback={<PageLoading />}><Almacen /></Suspense>
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Reposición del material gastado en las ambulancias (v48).
+                  Administradores y gestores (usuario, 2026-11-30); el backend
+                  da 404 al resto (reposicion.routes.js). */}
+              <Route
+                path="/reposicion"
+                element={
+                  <ProtectedRoute allowedRoles={[ROLES.ADMINISTRADOR, ROLES.GESTOR, ROLES.SUPERADMIN]} requiredFeature="menu_reposicion">
+                    <Suspense fallback={<PageLoading />}><Reposicion /></Suspense>
                   </ProtectedRoute>
                 }
               />

@@ -25,6 +25,7 @@ const estadoTrabajo              = require('../services/estadoTrabajo.service');
 const coordinadores              = require('../services/coordinadores.service');
 const jornadasSrv                = require('../services/jornadas.service');
 const materialGastado            = require('../services/materialGastado.service');
+const { huboGastoMaterial }     = require('../utils/gastoMaterial');
 
 // ============================================================
 // Helper: progreso de evidencias (inicio y fin) de una asignación
@@ -1970,12 +1971,16 @@ async function finalizarAsignacion(req, res, next) {
              km_fin         = ?,
              motivo_fin     = COALESCE(?, motivo_fin),
              material_usado = ?,
+             gasto_material = ?,
              finalizado_por = ?,
              finalizado_at  = ?
            WHERE id = ? AND estado NOT IN ('finalizada', 'cancelada')`,
           // COALESCE: si no toca pedir motivo se manda NULL y se conserva el
-          // que dejó «Fin evento/servicio».
-          [km_fin ?? null, pideMotivo ? motivo : null, material, req.user.id, ahora(), asig.id]
+          // que dejó «Fin evento/servicio». `gasto_material` (v48) es lo que
+          // pone el cierre en la pantalla «Reposición» (§2.11).
+          [km_fin ?? null, pideMotivo ? motivo : null, material,
+            huboGastoMaterial(material, materialItems.length) ? 1 : 0,
+            req.user.id, ahora(), asig.id]
         );
         if (resFin?.affectedRows === 0) {
           throw new FichajeRechazado(400, 'La asignación ya no se puede finalizar: se acaba de finalizar o cancelar');
