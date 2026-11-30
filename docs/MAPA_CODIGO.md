@@ -3457,10 +3457,22 @@ La API necesita los dos orígenes en `CORS_ORIGIN` del `.env` del servidor
 `localStorage` y suscripciones push **no pasan** de una a otra. Cada técnico
 tiene que entrar, instalar y activar los avisos otra vez en `app.vapss.net`
 (una suscripción por origen; mientras conviven, un móvil con las dos recibe
-el aviso dos veces). Pendiente para cerrar la migración: versión puente en
-`/app/` que mande al subdominio y dé de baja su SW (un 301 en el `.htaccess`
-no basta: el SW viejo sirve `index.html` de su caché sin preguntar), y luego
-quitar el build doble. Probar el build del subdominio en local:
+el aviso dos veces). **Versión puente (2026-11-30, v8.4.0):** el build de
+`/app/` lleva `VITE_DIRECCION_ANTIGUA=true` (`.env.production`) y `main.jsx`
+monta `AvisoNuevaDireccion` en vez de `App`: no hay login ni ninguna llamada a
+la API, solo «La app ha cambiado de dirección» y un botón a `app.vapss.net`.
+Al montarse da de baja el SW de ese origen y borra sus cachés
+(`utils/direccionAntigua.js`); con el SW se va su suscripción push y el
+backend la limpia con el 410 del siguiente aviso. Por qué así y no un 301 en
+el `.htaccess`: el SW viejo sirve `index.html` de su caché sin preguntar, así
+que la redirección no llegaría nunca a una PWA instalada; en cambio el SW nuevo
+sí se instala (`skipWaiting` + recarga de `SWUpdater` en la versión vieja) y
+trae la pantalla. Se muestra un aviso y no una redirección automática para
+que el técnico sepa que tiene que reinstalar (sesión, PWA y avisos no pasan).
+Ver la pantalla en local: `vite --mode production` (config `frontend-antigua`
+de `.claude/launch.json`, puerto 5191, `/app/login`). Queda quitar el build
+doble cuando nadie entre ya por `/app/` (medirlo con el referrer
+`"https://vapss.net/"` del log de morgan del backend). Probar el build del subdominio en local:
 `npx vite preview --mode production-app --outDir dist-app` tras construirlo.
 **El backend corre en `node:22-alpine` (`backend/Dockerfile`), el mismo Node
 mayor que la CI.** Era `node:20-alpine` hasta 2026-10-22: Node 20 dejó de
