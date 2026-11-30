@@ -910,7 +910,16 @@ ajuste). Porqués y trampas:
   vacíos van plegados y si no, no habría forma de contarlos). Bloquea el
   producto (`FOR UPDATE`) por los lotes nuevos; un lote de otro producto da 409.
   Una sola fila de auditoría `recuento_material_producto` con el detalle.
-- **Inventario de las ambulancias (v46, 2026-11-19).** Lo que lleva dentro
+- **Inventario de las ambulancias (v46, 2026-11-19).** **Solo en develop: el
+  usuario lo descartó para PRO (2026-11-22).** Trampa: el merge `d1a0eeb` a
+  master (29-nov) quería subir solo `a698026`, pero un merge de un SHA se trae
+  todos sus antecesores, y el inventario llegó a PRO **sin la migración v46**
+  (una salida del almacén a una ambulancia habría fallado). `5d2a94d` (master,
+  v7.6.1) devolvió esos ficheros a `e045490`. Consecuencias: (1) master ya
+  tiene `51f4246` en su historia, así que un merge develop→master no lo vuelve
+  a traer, salvo que develop toque esos ficheros (entonces, conflicto); (2)
+  **nunca mergear master en develop**: borraría el inventario de develop. Para
+  subir algo suelto de develop, cherry-pick. Lo que lleva dentro
   cada ambulancia, en `vehiculo_inventario`. Entradas: pestaña «Inventario»
   de la ficha del vehículo (`VehicleHistory`, `tab=inventario`) y vista
   «Ambulancias» del almacén (`?vista=ambulancias&inv=<id>`); las dos montan
