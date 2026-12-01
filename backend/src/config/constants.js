@@ -35,6 +35,8 @@ module.exports = {
   TRABAJO_TIPOS: {
     TRASLADO:         'traslado',
     COBERTURA_EVENTO: 'cobertura_evento',
+    BOTIQUIN:         'botiquin',
+    LOGISTICA_NAVE:   'logistica_nave',
     OTRO:             'otro',
   },
 

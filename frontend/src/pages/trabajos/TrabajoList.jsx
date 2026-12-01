@@ -162,6 +162,8 @@ export default function TrabajoList() {
               <option value="">Todos los tipos</option>
               <option value="traslado">Traslado</option>
               <option value="cobertura_evento">Cobertura evento</option>
+              <option value="botiquin">Botiquín</option>
+              <option value="logistica_nave">Logística nave</option>
               <option value="otro">Otro</option>
             </select>
             <button

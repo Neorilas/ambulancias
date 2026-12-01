@@ -48,6 +48,8 @@ export const TRABAJO_ESTADOS = {
 export const TRABAJO_TIPOS = {
   TRASLADO:         'traslado',
   COBERTURA_EVENTO: 'cobertura_evento',
+  BOTIQUIN:         'botiquin',
+  LOGISTICA_NAVE:   'logistica_nave',
   OTRO:             'otro',
 };
 
@@ -138,6 +140,8 @@ export const ESTADO_LABELS = {
 export const TIPO_LABELS = {
   traslado:         'Traslado',
   cobertura_evento: 'Cobertura Evento',
+  botiquin:         'Botiquín',
+  logistica_nave:   'Logística nave',
   otro:             'Otro',
 };
 
