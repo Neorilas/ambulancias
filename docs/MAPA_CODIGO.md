@@ -57,6 +57,15 @@ Errores: `middleware/error.middleware.js` (5xx van a `error_logs`, origen
 `POST /errores-cliente` (origen `cliente`, ver §8 «Errores en el panel»).
 `/health` en `server.js` devuelve `commit` (`GIT_COMMIT`) y `appEnv`.
 
+**Cabeceras de seguridad de la API, en dos sitios:** helmet (`server.js`) y el
+bloque `api.vapss.net` del Caddy **común** del Hetzner, que añade
+`X-Frame-Options`, `Referrer-Policy` y `nosniff` sin quitar las de helmet, así
+que salen duplicadas. Desde 2026-12-01 helmet lleva los mismos valores que
+Caddy (`DENY`, `strict-origin-when-cross-origin`) y `frame-ancestors 'none'`:
+con los suyos por defecto salía `X-Frame-Options: DENY` + `SAMEORIGIN`, y un
+valor contradictorio hace que el navegador descarte la cabecera. Si se cambia
+uno, se cambia el otro (el Caddy común es compartido: solo ese bloque).
+
 `server.js` además: espera la BD con reintentos, corre `config/migrations.js` al
 arrancar, y lanza el cron `autoActivar` (al arrancar y cada 60 s): pasa a
 `activo`/`activa` los trabajos/asignaciones programados cuya `fecha_inicio` ya
@@ -1840,8 +1849,9 @@ cruzarlas con el resto. Trampas:
   trague el error. Son esperadas; la migración se aplica igual.
 - `database/migration_v4.sql` (copia legacy) sigue insertando `access_admin`:
   aplicarlo a mano lo resucitaría. El runner no lo usa.
-- `test_api.mjs` crea `test_rol_api` contra la API que le digan, **por defecto
-  la de PRO**: si se vuelve a lanzar, el rol reaparece.
+- `test_api.mjs` (quitado del repo el 2026-12-01; sigue en el historial) creaba
+  `test_rol_api` contra la API que le dijeran, **por defecto la de PRO**: si
+  alguien lo recupera y lo lanza, el rol reaparece.
 
 **Lo que quedó pendiente de la revisión (2026-10-17), por tener riesgo:**
 - Retirar el **modelo v25** (`trabajo_vehiculos`, `trabajo_vehiculo_responsables`,
