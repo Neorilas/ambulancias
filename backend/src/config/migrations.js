@@ -1677,6 +1677,24 @@ const MIGRATIONS = [
                       'menu', 1, 98)`);
     },
   },
+
+  {
+    name: 'v49_trabajo_tipos_botiquin_logistica',
+    description: 'Trabajos: tipos «Botiquín» y «Logística nave»',
+    async run() {
+      // ENUM: ensureColumn no sirve, se mira el COLUMN_TYPE (como v41).
+      const [enumRows] = await query(
+        `SELECT COUNT(*) AS c FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'trabajos'
+           AND COLUMN_NAME = 'tipo' AND COLUMN_TYPE LIKE '%logistica_nave%'`
+      );
+      if (enumRows[0].c === 0) {
+        await query(`ALTER TABLE trabajos MODIFY COLUMN tipo
+          ENUM('traslado','cobertura_evento','botiquin','logistica_nave','otro')
+          NOT NULL DEFAULT 'traslado'`);
+      }
+    },
+  },
 ];
 
 // Corte de la v48: lo cerrado antes de esta fecha (UTC) se da por repuesto.

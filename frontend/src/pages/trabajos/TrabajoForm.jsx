@@ -238,6 +238,8 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
             <select className="input" value={form.tipo} onChange={set('tipo')}>
               <option value="traslado">Traslado</option>
               <option value="cobertura_evento">Cobertura de evento</option>
+              <option value="botiquin">Botiquín</option>
+              <option value="logistica_nave">Logística nave</option>
               <option value="otro">Otro</option>
             </select>
           </div>
