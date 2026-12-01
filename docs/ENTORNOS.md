@@ -300,5 +300,5 @@ prefijo.
 - **La PWA se recarga sola** al detectar versión nueva (≤60 s). Sigue sin ser
   condicional: si un técnico está subiendo fotos a mitad, pierde lo que llevaba.
   Es una razón más para que los despliegues a producción pasen por PRE primero.
-- **Ficheros muertos en el repo:** `RAILWAY-DEPLOY.md` y `render.yaml` son de un
-  despliegue que no existe. `DEPLOY.md` describe nginx + PM2. Conviene limpiarlos.
+- **Ficheros muertos en el repo:** `render.yaml` (y `test_api.mjs`) se quitaron
+  el 2026-12-01. `DEPLOY.md` sigue describiendo nginx + PM2. Conviene limpiarlo.

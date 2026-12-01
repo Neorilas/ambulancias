@@ -31,8 +31,18 @@ app.set('trust proxy', 1);
 // ============================================================
 
 // Cabeceras de seguridad HTTP
+// En PRO el Caddy común del Hetzner AÑADE X-Frame-Options, Referrer-Policy y
+// nosniff a lo que manda esta API, sin quitar las nuestras: salen duplicadas.
+// Por eso aquí llevan los MISMOS valores que allí. Con valores distintos
+// (helmet trae SAMEORIGIN y no-referrer) un X-Frame-Options «DENY, SAMEORIGIN»
+// lo descartan los navegadores entero. Si cambia uno, cambia el otro.
 app.use(helmet({
   crossOriginResourcePolicy: { policy: 'cross-origin' }, // para imágenes
+  xFrameOptions:  { action: 'deny' },
+  referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+  contentSecurityPolicy: {
+    directives: { 'frame-ancestors': ["'none'"] },
+  },
 }));
 
 // CORS configurado por entorno
