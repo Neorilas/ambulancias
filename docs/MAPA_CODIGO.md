@@ -1059,6 +1059,11 @@ trabajo (enlace a `/trabajos/:id?ver=<asignación>`) y el equipo, hasta que
 alguien pulsa «Repuesto». En el menú, «Reposición» lleva un contador rojo con
 los pendientes. Petición del usuario del 2026-11-30.
 
+**Orden: el más reciente primero** en los dos apartados (pendientes por
+`finalizado_at DESC`, repuestos por `material_repuesto_at DESC`), lo ordena el
+controlador; el front no reordena. Al principio los pendientes iban del más
+antiguo al más nuevo y el usuario pidió invertirlo (2026-12-03, v8.1.1).
+
 **Quién:** administradores y gestores (y superadmin). Oculta para el resto
 (404, como Facturas, pero con el gestor dentro). Flag `menu_reposicion`
 (v48, encendido de serie), no está en `FLAGS_OCULTOS`.

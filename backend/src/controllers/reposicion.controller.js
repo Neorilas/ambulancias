@@ -86,7 +86,7 @@ async function listReposicion(req, res, next) {
          LEFT JOIN users    rp ON rp.id = al.material_repuesto_por
         WHERE ${WHERE_BASE}
           AND al.material_repuesto_at IS ${repuesto ? 'NOT NULL' : 'NULL'}
-        ORDER BY ${repuesto ? 'al.material_repuesto_at DESC, al.id DESC' : 'al.finalizado_at ASC, al.id ASC'}
+        ORDER BY ${repuesto ? 'al.material_repuesto_at DESC, al.id DESC' : 'al.finalizado_at DESC, al.id DESC'}
         ${repuesto ? `LIMIT ${LIMITE_REPUESTOS}` : ''}`);
 
     // El equipo que firmó el cierre: los de la asignación, responsable primero
