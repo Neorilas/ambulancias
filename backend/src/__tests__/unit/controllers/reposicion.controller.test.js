@@ -47,7 +47,7 @@ describe('reposicion.controller', () => {
       const [sql] = query.mock.calls[1];
       expect(sql).toMatch(/gasto_material = 1/);
       expect(sql).toMatch(/material_repuesto_at IS NULL/);
-      expect(sql).toMatch(/ORDER BY al\.finalizado_at ASC/);
+      expect(sql).toMatch(/ORDER BY al\.finalizado_at DESC/);
       const item = res.json.mock.calls[0][0].data[0];
       expect(item).toMatchObject({
         id: 501,
