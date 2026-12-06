@@ -25,11 +25,11 @@ jest.mock('imapflow', () => ({
   ImapFlow: jest.fn().mockImplementation((opts) => { mockOpciones.push(opts); return mockCliente; }),
 }));
 jest.mock('mailparser', () => ({ simpleParser: jest.fn() }));
-jest.mock('../../../controllers/admin.controller', () => ({ logAudit: jest.fn(), logError: jest.fn() }));
+jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn(), logError: jest.fn() }));
 
 const { simpleParser } = require('mailparser');
 const { query } = require('../../../config/database');
-const { logAudit } = require('../../../controllers/admin.controller');
+const { logAudit } = require('../../../services/auditoria.service');
 const buzon = require('../../../services/buzonFacturas.service');
 
 const PDF = Buffer.from('%PDF-1.4\n%%EOF\n', 'latin1');

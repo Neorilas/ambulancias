@@ -5,10 +5,10 @@ const {
   requireRole, requirePermission, requireAnyRole, ocultarSalvoRoles,
 } = require('../../../middleware/roles.middleware');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
-const { logAudit } = require('../../../controllers/admin.controller');
+const { logAudit } = require('../../../services/auditoria.service');
 
-// Mock admin.controller logAudit to prevent side effects
-jest.mock('../../../controllers/admin.controller', () => ({
+// Mock auditoria.service logAudit to prevent side effects
+jest.mock('../../../services/auditoria.service', () => ({
   logAudit: jest.fn(),
   logError: jest.fn(),
 }));

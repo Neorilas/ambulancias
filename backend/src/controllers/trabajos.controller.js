@@ -9,14 +9,6 @@
  * (`vistaParaUsuario`) y el cierre. El estado se DERIVA de las asignaciones
  * (services/estadoTrabajo.service) salvo el último paso, que es un acto del
  * coordinador (`cerrarTrabajo`).
- *
- * Conviven los trabajos del modelo v25, con sus vehículos en
- * `trabajo_vehiculos` y su ciclo propio (activarVehiculo, finalizeVehiculo,
- * uploadEvidencia, y activar/finalize de trabajos sin vehículos). Esas rutas
- * siguen vivas hasta la fase 6 del plan del trabajo padre, y la pantalla
- * `TrabajoV25` las usa para que los trabajos antiguos a medias se puedan
- * terminar (`esV25` decide de qué modelo es cada uno). Reglas en §6.1 y §6.2
- * del mapa.
  */
 
 'use strict';
@@ -28,18 +20,17 @@ const { PAGINATION, TRABAJO_ESTADOS, TRABAJO_ID_PREFIX, PERMISSIONS,
         IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN, TRABAJO_SIN_CERRAR_MINUTOS } =
   require('../config/constants');
 const { hasPermission }               = require('../middleware/roles.middleware');
-const { logAudit }                    = require('./admin.controller');
-const { ahora, fechaEnEspana, anioMesEnEspana, instanteEnEspana, instanteUtc } =
+const { logAudit }                    = require('../services/auditoria.service');
+const { ahora, anioMesEnEspana, instanteEnEspana, instanteUtc } =
   require('../utils/fecha.utils');
-const { errorMotivo }                 = require('../utils/motivo.utils');
-const { SQL_FIJAR_PROXIMO_MANTENIMIENTO } = require('../utils/mantenimiento.utils');
 const estadoTrabajo                   = require('../services/estadoTrabajo.service');
 const avisos                          = require('../services/avisosAsignacion.service');
 const coordinadores                   = require('../services/coordinadores.service');
 const { FILTRO_PROPIOS, propios }     = require('../services/miembrosTrabajo.service');
 const revisionMaterial                 = require('../services/revisionMaterial.service');
 const jornadas                        = require('../services/jornadas.service');
-const asignaciones                    = require('./asignaciones.controller');
+const asignaciones                    = require('../services/asignaciones.service');
+const revisionFinEvento               = require('../services/revisionFinEvento.service');
 const logger                          = require('../utils/logger.utils');
 
 const { CERRADOS } = estadoTrabajo;
@@ -61,21 +52,6 @@ const gestiona = (user) => hasPermission(user, PERMISSIONS.MANAGE_TRABAJOS);
  */
 const veTodo = (user) =>
   gestiona(user) || hasPermission(user, PERMISSIONS.VIEW_ALL_TRABAJOS);
-
-/**
- * ¿Es un trabajo del modelo v25? Con vehículos en `trabajo_vehiculos`, o sin
- * coordinador y sin haber tenido nunca una asignación (el «trabajo sin
- * vehículos», que gestión activa y cierra a mano). Una sola regla para
- * `cerrarTrabajo`, `puede_cerrar` y la pantalla (campo `v25` de la ficha, que
- * decide si se pinta la operación v25 o la del trabajo padre).
- * `num_asignaciones` cuenta también las borradas: haber tenido una ya lo hace
- * del modelo nuevo. Un trabajo `previsto` (v41) nunca lo es, aunque aún no
- * tenga coordinador ni ambulancias: se crea así a propósito, del modelo nuevo.
- */
-function esV25({ num_vehiculos_v25, coordinador_user_id, num_asignaciones, estado }) {
-  if (estado === TRABAJO_ESTADOS.PREVISTO) return false;
-  return Number(num_vehiculos_v25) > 0 || (!coordinador_user_id && !Number(num_asignaciones));
-}
 
 // FILTRO_PROPIOS y propios(uid): ver services/miembrosTrabajo.service.js
 
@@ -140,46 +116,6 @@ function idsDe(valor) {
 }
 
 /**
- * Normaliza `vehiculos` del body. Cada uno necesita al menos un responsable.
- * Acepta `responsable_user_id` suelto (el formulario anterior) además de
- * `responsables: [ids]`.
- *
- * @returns {{vehiculos?: Array<{vehicle_id, responsables, kilometros_inicio}>, error?: string}}
- */
-function leerVehiculos(lista) {
-  if (lista === undefined) return {};
-  if (!Array.isArray(lista)) return { error: 'vehiculos debe ser una lista' };
-
-  const vehiculos = [];
-  for (const veh of lista) {
-    const vehicleId = Number(veh?.vehicle_id);
-    if (!Number.isInteger(vehicleId) || vehicleId < 1) {
-      return { error: 'Cada vehículo del trabajo necesita un vehicle_id válido' };
-    }
-    const responsables = idsDe(veh.responsables) ?? idsDe(veh.responsable_user_id) ?? [];
-    if (!responsables.length) {
-      return { error: 'Cada vehículo necesita al menos un responsable' };
-    }
-    if (responsables.some(id => !Number.isInteger(id) || id < 1)) {
-      return { error: 'Los responsables deben ser ids de usuario válidos' };
-    }
-    if (new Set(responsables).size !== responsables.length) {
-      return { error: 'La misma persona no puede figurar dos veces como responsable del mismo vehículo' };
-    }
-    const km = veh.kilometros_inicio;
-    vehiculos.push({
-      vehicle_id: vehicleId,
-      responsables,
-      kilometros_inicio: km === undefined || km === null || km === '' ? null : Number(km),
-    });
-  }
-  if (new Set(vehiculos.map(v => v.vehicle_id)).size !== vehiculos.length) {
-    return { error: 'El mismo vehículo no puede figurar dos veces en el trabajo' };
-  }
-  return { vehiculos };
-}
-
-/**
  * Ids que no existen o están dados de baja. `yaMiembros` se salta: quien ya
  * iba en el trabajo no bloquea una edición aunque desde entonces lo hayan
  * dado de baja.
@@ -195,27 +131,6 @@ async function usuariosNoValidos(ids, yaMiembros = []) {
   );
   const ok = new Set(rows.map(r => r.id));
   return nuevos.filter(id => !ok.has(id));
-}
-
-/**
- * Reescribe los responsables de un vehículo del trabajo y sincroniza el
- * principal (`trabajo_vehiculos.responsable_user_id`, el primero de la lista),
- * que sigue leyendo el historial del vehículo.
- */
-async function guardarResponsables(conn, trabajoVehiculoId, responsables) {
-  await conn.execute(
-    'DELETE FROM trabajo_vehiculo_responsables WHERE trabajo_vehiculo_id = ?',
-    [trabajoVehiculoId]
-  );
-  await conn.execute(
-    `INSERT INTO trabajo_vehiculo_responsables (trabajo_vehiculo_id, user_id, orden)
-     VALUES ${responsables.map(() => '(?, ?, ?)').join(', ')}`,
-    responsables.flatMap((id, i) => [trabajoVehiculoId, id, i])
-  );
-  await conn.execute(
-    'UPDATE trabajo_vehiculos SET responsable_user_id = ? WHERE id = ?',
-    [responsables[0], trabajoVehiculoId]
-  );
 }
 
 /** Progreso de fotos de inicio y fin de un vehículo, a partir de sus imágenes. */
@@ -317,8 +232,7 @@ async function leerAsignacionesDelTrabajo(id) {
 async function getTrabajoCompleto(id) {
   const [trows] = await query(
     `SELECT t.*, u.nombre AS creado_por_nombre, u.apellidos AS creado_por_apellidos,
-            co.nombre AS coordinador_nombre, co.apellidos AS coordinador_apellidos,
-            (SELECT COUNT(*) FROM asignaciones_libres na WHERE na.trabajo_id = t.id) AS num_asignaciones
+            co.nombre AS coordinador_nombre, co.apellidos AS coordinador_apellidos
      FROM trabajos t
      JOIN users u ON t.created_by = u.id
      LEFT JOIN users co ON co.id = t.coordinador_user_id
@@ -327,7 +241,7 @@ async function getTrabajoCompleto(id) {
   );
   if (!trows.length) return null;
 
-  const { coordinador_nombre, coordinador_apellidos, num_asignaciones, ...t } = trows[0];
+  const { coordinador_nombre, coordinador_apellidos, ...t } = trows[0];
   // Todos los coordinadores (v35), con las mismas funciones; `coordinador` es
   // solo el principal, para la PWA sin actualizar que aún lo lee
   t.coordinadores = await coordinadores.coordinadoresDe(id);
@@ -338,29 +252,7 @@ async function getTrabajoCompleto(id) {
   // El horario por días (v39): la plantilla que heredan sus ambulancias
   t.horario = await jornadas.horarioDelTrabajo(id);
 
-  const [vehicles] = await query(
-    `SELECT tv.id AS trabajo_vehiculo_id, tv.vehicle_id, tv.responsable_user_id,
-            tv.estado, tv.inicio_real_at, tv.finalizado_at, tv.motivo_finalizacion_anticipada,
-            tv.kilometros_inicio, tv.kilometros_fin,
-            v.matricula, v.alias AS vehiculo_alias, v.kilometros_actuales AS vehiculo_km_actual
-     FROM trabajo_vehiculos tv
-     JOIN vehicles v ON tv.vehicle_id = v.id
-     WHERE tv.trabajo_id = ?
-     ORDER BY tv.id`,
-    [id]
-  );
-
-  const [responsables] = await query(
-    `SELECT tvr.trabajo_vehiculo_id, u.id, u.username, u.nombre, u.apellidos
-     FROM trabajo_vehiculo_responsables tvr
-     JOIN trabajo_vehiculos tv ON tv.id = tvr.trabajo_vehiculo_id
-     JOIN users u ON u.id = tvr.user_id
-     WHERE tv.trabajo_id = ?
-     ORDER BY tvr.trabajo_vehiculo_id, tvr.orden`,
-    [id]
-  );
-
-  // Equipo: ve la ficha del trabajo, no la evidencia de los vehículos
+  // Equipo del trabajo
   const [usuarios] = await query(
     `SELECT tu.user_id, u.username, u.nombre, u.apellidos,
             GROUP_CONCAT(r.nombre SEPARATOR ',') AS roles
@@ -373,35 +265,9 @@ async function getTrabajoCompleto(id) {
     [id]
   );
 
-  const [images] = await query(
-    `SELECT vi.id, vi.vehicle_id, vi.tipo_imagen, vi.momento, vi.image_url, vi.created_at,
-            v.matricula
-     FROM vehicle_images vi
-     JOIN vehicles v ON vi.vehicle_id = v.id
-     WHERE vi.trabajo_id = ?
-     ORDER BY FIELD(vi.momento,'inicio','fin','general'), vi.created_at ASC`,
-    [id]
-  );
-
   return {
     ...t,
-    // Sin la cuenta (filas de test antiguas), las vivas: solo difiere si las
-    // que tuvo están todas borradas
-    v25: esV25({
-      num_vehiculos_v25: vehicles.length,
-      coordinador_user_id: t.coordinador_user_id,
-      num_asignaciones: num_asignaciones ?? t.asignaciones.length,
-      estado: t.estado,
-    }),
-    vehiculos: vehicles.map(v => ({
-      ...v,
-      responsables: responsables
-        .filter(r => r.trabajo_vehiculo_id === v.trabajo_vehiculo_id)
-        .map(({ trabajo_vehiculo_id, ...r }) => r),
-      progreso_fotos: progresoDe(images.filter(i => i.vehicle_id === v.vehicle_id)),
-    })),
-    usuarios:  usuarios.map(u => ({ ...u, roles: u.roles ? u.roles.split(',') : [] })),
-    evidencias: images,
+    usuarios: usuarios.map(u => ({ ...u, roles: u.roles ? u.roles.split(',') : [] })),
   };
 }
 
@@ -414,11 +280,8 @@ async function getTrabajoCompleto(id) {
  *    quedarse sin ellas), solo una vez empezado: antes, lo que toca si no se
  *    va a hacer es eliminarlo, no cerrarlo como hecho.
  *  - Un trabajo previsto (v41) no ha tenido nada en marcha: se elimina.
- *  - Un trabajo v25 se cierra por su ciclo de siempre: con vehículos, por
- *    ellos; sin vehículos ni coordinador, con /finalize, que pide el motivo de
- *    fin anticipado (por aquí se lo saltaría).
  *
- * @param {{estado, fecha_inicio, v25: boolean}} t
+ * @param {{estado, fecha_inicio}} t
  * @param {string[]} estados  los de sus asignaciones no borradas
  */
 function motivoNoSeCierra(t, estados) {
@@ -426,7 +289,6 @@ function motivoNoSeCierra(t, estados) {
   if (t.estado === TRABAJO_ESTADOS.PREVISTO) {
     return 'El trabajo está previsto y no se ha hecho nada: si no se va a hacer, elimínalo';
   }
-  if (t.v25) return 'Este trabajo es del modelo anterior: se cierra como hasta ahora, no con «Cerrar trabajo»';
   const abiertas = estados.filter(e => e === 'programada' || e === 'activa').length;
   if (abiertas) {
     return `No se puede cerrar: ${abiertas === 1 ? 'queda 1 ambulancia' : `quedan ${abiertas} ambulancias`} sin finalizar`;
@@ -455,14 +317,14 @@ function motivoNoSeCierra(t, estados) {
  * La usan `volverAProgramado` (que manda) y la ficha
  * (`volver_a_programado`), así que dicen lo mismo.
  *
- * @param {{estado, v25: boolean}} t
+ * @param {{estado}} t
  * @param {object[]} asigs  las de `leerAsignacionesDelTrabajo`
  */
 function motivoNoVuelveAProgramado(t, asigs, instante = ahora()) {
   if (CERRADOS.includes(t.estado)) return 'El trabajo ya está cerrado';
-  if (t.v25) return 'Este trabajo es del modelo anterior: no se puede volver a programado';
   if (t.estado === TRABAJO_ESTADOS.PROGRAMADO) return 'El trabajo ya está programado';
   const vivas = asigs.filter(a => a.estado !== 'cancelada');
+  if (!vivas.length) return 'El trabajo no tiene ambulancias: no hay nada que volver a programado';
   const empezadas = vivas.filter(a => a.estado === 'finalizada' || asignaciones.haEmpezado(a));
   if (empezadas.length) {
     const una = empezadas.length === 1;
@@ -486,7 +348,7 @@ function motivoNoVuelveAProgramado(t, asigs, instante = ahora()) {
  * hay que saber arreglar.
  */
 function ofrecerVolverAProgramado(t, user) {
-  if (!gestiona(user) || t.v25 || t.estado !== TRABAJO_ESTADOS.ACTIVO) return null;
+  if (!gestiona(user) || t.estado !== TRABAJO_ESTADOS.ACTIVO) return null;
   const vivas = (t.asignaciones || []).filter(a => a.estado !== 'cancelada');
   if (vivas.some(a => a.estado === 'finalizada' || asignaciones.haEmpezado(a))) return null;
   return { motivo: motivoNoVuelveAProgramado(t, t.asignaciones || []) };
@@ -510,20 +372,12 @@ function ambulanciaAjena(a) {
 /**
  * Lo que este usuario puede ver del trabajo, o null si no puede verlo.
  *
- * Modelo nuevo (asignaciones, v33):
  *  - Gestión (ver todo) y cualquiera de sus coordinadores: todas las
  *    ambulancias, con detalle (D2).
  *  - Quien va en una ambulancia (responsable o equipo): la suya entera; de las
  *    demás, `ambulanciaAjena`. Las canceladas no se le enseñan.
  * Cada ambulancia sale con `mi_rol` ('responsable' | 'equipo' | null) y
  * `detalle`, para que el frontend no tenga que repetir la regla.
- *
- * Modelo v25 (vehículos):
- *  - Responsable: el detalle (km, fotos, progreso) de SUS vehículos; el resto,
- *    recortado como a cualquiera del equipo.
- *  - Equipo: título, descripción, ubicación, fechas y qué vehículos van (alias,
- *    matrícula, estado, responsables), sin evidencia ni kilómetros.
- * Cada vehículo sale con `soy_responsable` y `detalle`.
  */
 function vistaParaUsuario(t, user) {
   const todo     = veTodo(user);
@@ -540,69 +394,20 @@ function vistaParaUsuario(t, user) {
   const rolNuevo = asignacionesVista.some(a => a.mi_rol === 'responsable') ? 'responsable'
     : asignacionesVista.some(a => a.mi_rol === 'equipo') ? 'equipo' : null;
 
-  const vehiculos = t.vehiculos.map(v => {
-    const soy = v.responsables.some(r => r.id === user.id)
-      // Red de seguridad: una fila sin responsables (no debería existir tras v25)
-      || (!v.responsables.length && v.responsable_user_id === user.id);
-    if (todo || soy) return { ...v, soy_responsable: soy, detalle: true };
-    const {
-      kilometros_inicio, kilometros_fin, vehiculo_km_actual,
-      progreso_fotos, motivo_finalizacion_anticipada, ...ligero
-    } = v;
-    return { ...ligero, soy_responsable: false, detalle: false };
-  });
+  if (!todo && !coordina && !enEquipo && !rolNuevo) return null;
 
-  const soyResponsable = vehiculos.some(v => v.soy_responsable);
-  if (!todo && !coordina && !enEquipo && !soyResponsable && !rolNuevo) return null;
-
-  const conDetalle = new Set(vehiculos.filter(v => v.detalle).map(v => v.vehicle_id));
-  const v25 = t.v25 ?? esV25({
-    num_vehiculos_v25: (t.vehiculos || []).length,
-    coordinador_user_id: t.coordinador_user_id,
-    num_asignaciones: (t.asignaciones || []).length,
-    estado: t.estado,
-  });
   return {
     ...t,
-    v25,
-    vehiculos,
     asignaciones: asignacionesVista,
-    evidencias: t.evidencias.filter(e => conDetalle.has(e.vehicle_id)),
     mi_rol: todo ? 'gestion'
       : coordina ? 'coordinador'
-      : (soyResponsable || rolNuevo === 'responsable') ? 'responsable' : 'equipo',
+      : rolNuevo === 'responsable' ? 'responsable' : 'equipo',
     // D3: lo cierra cualquier coordinador o gestión, con la misma regla que
     // cerrarTrabajo (motivoNoSeCierra), que es quien manda.
     puede_cerrar: (coordina || gestiona(user)) && !motivoNoSeCierra(
-      { ...t, v25 }, (t.asignaciones || []).map(a => a.estado)),
-    volver_a_programado: ofrecerVolverAProgramado({ ...t, v25 }, user),
+      t, (t.asignaciones || []).map(a => a.estado)),
+    volver_a_programado: ofrecerVolverAProgramado(t, user),
   };
-}
-
-/**
- * Carga la fila trabajo↔vehículo sobre la que se va a actuar y dice si este
- * usuario puede operar en ella (gestión o responsable de ESE vehículo).
- */
-async function cargarVehiculoDelTrabajo(trabajoId, vehicleId, user) {
-  const [rows] = await query(
-    `SELECT tv.id, tv.trabajo_id, tv.vehicle_id, tv.estado, tv.inicio_real_at,
-            tv.kilometros_inicio,
-            t.nombre, t.fecha_inicio, t.fecha_fin,
-            v.matricula, v.alias AS vehiculo_alias, v.kilometros_actuales AS vehiculo_km_actual
-     FROM trabajo_vehiculos tv
-     JOIN trabajos t ON t.id = tv.trabajo_id
-     JOIN vehicles v ON v.id = tv.vehicle_id
-     WHERE tv.trabajo_id = ? AND tv.vehicle_id = ? AND t.deleted_at IS NULL`,
-    [trabajoId, vehicleId]
-  );
-  if (!rows.length) return { fila: null, puede: false };
-  if (gestiona(user)) return { fila: rows[0], puede: true };
-
-  const [resp] = await query(
-    'SELECT 1 AS ok FROM trabajo_vehiculo_responsables WHERE trabajo_vehiculo_id = ? AND user_id = ?',
-    [rows[0].id, user.id]
-  );
-  return { fila: rows[0], puede: resp.length > 0 };
 }
 
 /**
@@ -640,8 +445,8 @@ const limiteSinCerrar = (instante = ahora()) =>
  *    `fecha_inicio` (activarAsignacion no mira el reloj).
  * 3. El resto de abiertos (programado, pendiente_cierre) por `fecha_inicio`
  *    ASC: el más próximo arriba.
- * 4. Entre los cerrados, el que se cerró más tarde primero. `cerrado_at` solo
- *    lo tiene el modelo nuevo; un v25 cae en su `fecha_fin`.
+ * 4. Entre los cerrados, el que se cerró más tarde primero. `cerrado_at` no
+ *    lo tienen los cerrados antes de v33; caen en su `fecha_fin`.
  *
  * Va en SQL y no en el navegador porque el listado pagina: ordenar solo la
  * página recibida daría un orden distinto en cada una. `t.id` cierra el orden
@@ -689,11 +494,11 @@ async function listTrabajos(req, res, next) {
     // pregunta ni las de los trabajos que coordina (salen a 0). Lo pidió el
     // usuario el 2026-10-11: la oficina lo tiene que ver en el listado, sin
     // entrar en el trabajo. `?revisar=fin_evento` deja solo los que tienen.
-    const revision = asignaciones.esDeRevision(req.user);
+    const revision = revisionFinEvento.esDeRevision(req.user);
     const A_REVISAR = `(SELECT COUNT(*) FROM asignaciones_libres al
                          WHERE al.trabajo_id = t.id AND al.deleted_at IS NULL
-                           AND (${asignaciones.SQL_REVISAR_FIN_EVENTO}) IS NOT NULL)`;
-    const paramsRevisar = revision ? asignaciones.paramsRevisarFinEvento(req.user.id) : [];
+                           AND (${revisionFinEvento.SQL_REVISAR_FIN_EVENTO}) IS NOT NULL)`;
+    const paramsRevisar = revision ? revisionFinEvento.paramsRevisarFinEvento(req.user.id) : [];
     if (revision && req.query.revisar === 'fin_evento') {
       where += ` AND ${A_REVISAR} > 0`;
       params.push(...paramsRevisar);
@@ -721,20 +526,15 @@ async function listTrabajos(req, res, next) {
               (SELECT COUNT(*) FROM trabajo_coordinadores cc WHERE cc.trabajo_id = t.id) AS num_coordinadores,
               -- El principal suelto: lo lee la PWA sin actualizar
               CONCAT(co.nombre, ' ', co.apellidos) AS coordinador_nombre,
-              -- Ambulancias: las asignaciones vivas (v33) o los vehículos (v25)
+              -- Ambulancias: las asignaciones vivas
               (SELECT COUNT(*) FROM asignaciones_libres a
-                WHERE a.trabajo_id = t.id AND a.deleted_at IS NULL AND a.estado <> 'cancelada')
-              + (SELECT COUNT(*) FROM trabajo_vehiculos tv WHERE tv.trabajo_id = t.id) AS num_vehiculos,
+                WHERE a.trabajo_id = t.id AND a.deleted_at IS NULL AND a.estado <> 'cancelada') AS num_vehiculos,
               -- Sus nombres, para la tarjeta del listado (2026-10-17). Van
               -- con «|» porque un alias puede llevar coma; puede repetirse
               -- una ambulancia (dos turnos) y la PWA lo junta
-              CONCAT_WS('|',
-                (SELECT GROUP_CONCAT(COALESCE(v.alias, v.matricula, 'Solo personal') ORDER BY a.fecha_inicio, a.id SEPARATOR '|')
-                   FROM asignaciones_libres a LEFT JOIN vehicles v ON v.id = a.vehicle_id
-                  WHERE a.trabajo_id = t.id AND a.deleted_at IS NULL AND a.estado <> 'cancelada'),
-                (SELECT GROUP_CONCAT(COALESCE(v.alias, v.matricula) ORDER BY tv.id SEPARATOR '|')
-                   FROM trabajo_vehiculos tv JOIN vehicles v ON v.id = tv.vehicle_id
-                  WHERE tv.trabajo_id = t.id)) AS vehiculos_nombres,
+              (SELECT GROUP_CONCAT(COALESCE(v.alias, v.matricula, 'Solo personal') ORDER BY a.fecha_inicio, a.id SEPARATOR '|')
+                 FROM asignaciones_libres a LEFT JOIN vehicles v ON v.id = a.vehicle_id
+                WHERE a.trabajo_id = t.id AND a.deleted_at IS NULL AND a.estado <> 'cancelada') AS vehiculos_nombres,
               -- Personas distintas: el equipo del trabajo y, además, quien
               -- vaya en una ambulancia sin estar en él
               (SELECT COUNT(*) FROM trabajo_usuarios tu WHERE tu.trabajo_id = t.id)
@@ -755,9 +555,7 @@ async function listTrabajos(req, res, next) {
               -- Lo que lo tiene abierto: ambulancias sin finalizar (0 = solo
               -- falta que el coordinador lo cierre)
               (SELECT COUNT(*) FROM asignaciones_libres a
-                WHERE a.trabajo_id = t.id AND a.deleted_at IS NULL AND a.estado IN ('programada','activa'))
-              + (SELECT COUNT(*) FROM trabajo_vehiculos tv
-                  WHERE tv.trabajo_id = t.id AND tv.estado IN ('programado','activo')) AS ambulancias_abiertas
+                WHERE a.trabajo_id = t.id AND a.deleted_at IS NULL AND a.estado IN ('programada','activa')) AS ambulancias_abiertas
        FROM trabajos t
        JOIN users u ON t.created_by = u.id
        LEFT JOIN users co ON co.id = t.coordinador_user_id
@@ -824,8 +622,8 @@ async function listTrabajosCalendario(req, res, next) {
 // también lo ya cerrado: el calendario sirve para mirar atrás, no solo lo
 // pendiente como «Mis trabajos». Una entrada por ambulancia en la que va, con
 // las fechas de ESA ambulancia, que pueden no ser las del trabajo; y una por
-// trabajo en el que está sin ir en ninguna (lo coordina, está en su equipo o
-// lleva un vehículo del modelo v25), con las del trabajo. Las asignaciones
+// trabajo en el que está sin ir en ninguna (lo coordina o está en su equipo),
+// con las del trabajo. Las asignaciones
 // sueltas (sin trabajo) no entran: son el modelo antiguo y siguen en «Mis
 // asignaciones».
 // ============================================================
@@ -855,9 +653,7 @@ async function miCalendario(req, res, next) {
     const [sinAmbulancia] = await query(
       `SELECT t.id AS trabajo_id, t.identificador, t.nombre, t.ubicacion, t.ubicacion_url, t.estado AS trabajo_estado,
               t.fecha_inicio, t.fecha_fin,
-              ${ES_COORDINADOR} AS soy_coordinador,
-              EXISTS (SELECT 1 FROM trabajo_usuarios te
-                       WHERE te.trabajo_id = t.id AND te.user_id = ?) AS en_equipo
+              ${ES_COORDINADOR} AS soy_coordinador
        FROM trabajos t
        WHERE t.deleted_at IS NULL
          AND t.fecha_inicio < ? AND t.fecha_fin > ?
@@ -866,7 +662,7 @@ async function miCalendario(req, res, next) {
                            JOIN asignacion_usuarios aum ON aum.asignacion_id = am.id
                           WHERE am.trabajo_id = t.id AND am.deleted_at IS NULL
                             AND am.estado <> 'cancelada' AND aum.user_id = ?)`,
-      [uid, uid, hasta, desde, ...propios(uid), uid]
+      [uid, hasta, desde, ...propios(uid), uid]
     );
 
     const entradas = [
@@ -874,10 +670,10 @@ async function miCalendario(req, res, next) {
         ...a,
         mi_papel: rol === 'responsable' ? 'responsable' : 'equipo',
       })),
-      ...sinAmbulancia.map(({ soy_coordinador, en_equipo, ...t }) => ({
+      ...sinAmbulancia.map(({ soy_coordinador, ...t }) => ({
         ...t,
         asignacion_id: null, asignacion_estado: null, vehiculo: null,
-        mi_papel: soy_coordinador ? 'coordinador' : en_equipo ? 'equipo_trabajo' : 'v25',
+        mi_papel: soy_coordinador ? 'coordinador' : 'equipo_trabajo',
       })),
     ].sort((x, y) => new Date(x.fecha_inicio) - new Date(y.fecha_inicio)
                   || x.trabajo_id - y.trabajo_id);
@@ -902,23 +698,6 @@ async function getTrabajo(req, res, next) {
     return success(res, vista);
   } catch (err) {
     next(err);
-  }
-}
-
-/** Inserta un vehículo en el trabajo con sus responsables. */
-async function insertarVehiculo(conn, trabajoId, veh) {
-  const [ins] = await conn.execute(
-    `INSERT INTO trabajo_vehiculos (trabajo_id, vehicle_id, responsable_user_id, kilometros_inicio)
-     VALUES (?, ?, ?, ?)`,
-    [trabajoId, veh.vehicle_id, veh.responsables[0], veh.kilometros_inicio]
-  );
-  await guardarResponsables(conn, ins.insertId, veh.responsables);
-  if (veh.kilometros_inicio) {
-    await conn.execute(
-      `UPDATE vehicles SET kilometros_actuales = ?, ${SQL_FIJAR_PROXIMO_MANTENIMIENTO}
-        WHERE id = ? AND kilometros_actuales < ?`,
-      [veh.kilometros_inicio, veh.vehicle_id, veh.kilometros_inicio]
-    );
   }
 }
 
@@ -993,8 +772,8 @@ async function createTrabajo(req, res, next) {
     if (instanteUtc(fecha_fin) <= instanteUtc(fecha_inicio)) {
       return error(res, 'fecha_fin debe ser posterior a fecha_inicio', 400);
     }
-    // El formulario anterior (modelo v25) manda `vehiculos`. Ese modelo ya no
-    // se crea; quien lo vea tiene la app sin actualizar.
+    // El formulario anterior a v33 manda `vehiculos`: quien lo envíe tiene la
+    // app sin actualizar.
     if (req.body.vehiculos !== undefined) {
       return error(res, 'Esta versión de la app ya no puede crear trabajos: recárgala para actualizarla', 400);
     }
@@ -1135,9 +914,7 @@ async function updateTrabajo(req, res, next) {
   try {
     const id = parseInt(req.params.id);
     const [existing] = await query(
-      `SELECT id, estado, fecha_inicio, fecha_fin, evento_inicio, evento_fin, coordinador_user_id,
-              (SELECT COUNT(*) FROM asignaciones_libres a
-                WHERE a.trabajo_id = trabajos.id AND a.deleted_at IS NULL) AS num_asignaciones
+      `SELECT id, estado, fecha_inicio, fecha_fin, evento_inicio, evento_fin, coordinador_user_id
        FROM trabajos WHERE id = ? AND deleted_at IS NULL`, [id]
     );
     if (!existing.length) return notFound(res, 'Trabajo');
@@ -1146,12 +923,9 @@ async function updateTrabajo(req, res, next) {
     if (CERRADOS.includes(actual.estado)) {
       return error(res, 'No se puede modificar un trabajo finalizado', 400);
     }
-    // Del modelo nuevo (con coordinador, o con asignaciones), las ambulancias
-    // y quién va en ellas se cambian en cada asignación: `vehiculos` es del
-    // v25. `usuarios` sí vale: es el equipo del trabajo (2026-10-10).
-    const modeloNuevo = Number(actual.num_asignaciones) > 0 || !!actual.coordinador_user_id
-      || actual.estado === TRABAJO_ESTADOS.PREVISTO;
-    if (modeloNuevo && req.body.vehiculos !== undefined) {
+    // Las ambulancias y quién va en ellas se cambian en cada asignación;
+    // `usuarios` sí vale: es el equipo del trabajo (2026-10-10).
+    if (req.body.vehiculos !== undefined) {
       return error(res, 'Las ambulancias de este trabajo y quién va en ellas se cambian en cada una de ellas', 400);
     }
     // Coordinadores (v35): la lista entera, o el formato viejo
@@ -1189,9 +963,6 @@ async function updateTrabajo(req, res, next) {
       && (minutoONulo(evento.inicio) !== minutoONulo(actual.evento_inicio)
        || minutoONulo(evento.fin)    !== minutoONulo(actual.evento_fin));
 
-    const { vehiculos, error: errVeh } = leerVehiculos(req.body.vehiculos);
-    if (errVeh) return error(res, errVeh, 400);
-
     // El horario por días (v39): si viene, sustituye al que hay y se lleva a
     // las ambulancias que lo siguen, sin tocar lo ya fichado
     const { horario, error: errHor } = jornadas.leerHorario(req.body.horario,
@@ -1224,46 +995,15 @@ async function updateTrabajo(req, res, next) {
 
     // Quien ya iba en el trabajo no bloquea la edición aunque lo hayan dado de baja
     const [miembros] = await query(
-      `SELECT tu.user_id FROM trabajo_usuarios tu WHERE tu.trabajo_id = ?
-       UNION
-       SELECT tvr.user_id FROM trabajo_vehiculo_responsables tvr
-         JOIN trabajo_vehiculos tv ON tv.id = tvr.trabajo_vehiculo_id
-        WHERE tv.trabajo_id = ?`,
-      [id, id]
+      `SELECT tu.user_id FROM trabajo_usuarios tu WHERE tu.trabajo_id = ?`,
+      [id]
     );
     const malos = await usuariosNoValidos(
-      [...(equipo || []), ...(vehiculos || []).flatMap(v => v.responsables), ...(coordNuevos || [])],
+      [...(equipo || []), ...(coordNuevos || [])],
       [...miembros.map(m => m.user_id), ...coordActuales, actual.coordinador_user_id].filter(Boolean)
     );
     if (malos.length) {
       return error(res, `Usuarios inexistentes o dados de baja: ${malos.join(', ')}`, 400);
-    }
-
-    // Los vehículos se comparan con los que ya hay, no se borran y se vuelven
-    // a meter: borrar la fila se llevaría por delante su estado, su hora real
-    // de inicio y sus responsables. Y un vehículo que ya ha empezado (o tiene
-    // fotos subidas) no se puede quitar: su evidencia quedaría colgando de un
-    // trabajo que ya no lo lleva.
-    let actuales = [];
-    if (vehiculos !== undefined) {
-      [actuales] = await query(
-        `SELECT tv.id, tv.vehicle_id, tv.estado,
-                (SELECT COUNT(*) FROM vehicle_images vi
-                  WHERE vi.trabajo_id = tv.trabajo_id AND vi.vehicle_id = tv.vehicle_id) AS fotos,
-                v.matricula
-         FROM trabajo_vehiculos tv
-         JOIN vehicles v ON v.id = tv.vehicle_id
-         WHERE tv.trabajo_id = ?`,
-        [id]
-      );
-      const pedidos = new Set(vehiculos.map(v => v.vehicle_id));
-      const bloqueado = actuales.find(a => !pedidos.has(a.vehicle_id) &&
-        (a.estado !== TRABAJO_ESTADOS.PROGRAMADO || a.fotos > 0));
-      if (bloqueado) {
-        return error(res,
-          `No se puede quitar el vehículo ${bloqueado.matricula}: ya ha empezado o tiene fotos subidas`,
-          400);
-      }
     }
 
     await transaction(async (conn) => {
@@ -1343,28 +1083,6 @@ async function updateTrabajo(req, res, next) {
         }
       }
 
-      if (vehiculos !== undefined) {
-        const porVehiculo = new Map(actuales.map(a => [a.vehicle_id, a]));
-        for (const a of actuales) {
-          if (!vehiculos.some(v => v.vehicle_id === a.vehicle_id)) {
-            await conn.execute('DELETE FROM trabajo_vehiculos WHERE id = ?', [a.id]);
-          }
-        }
-        for (const veh of vehiculos) {
-          const fila = porVehiculo.get(veh.vehicle_id);
-          if (!fila) {
-            await insertarVehiculo(conn, id, veh);
-            continue;
-          }
-          await guardarResponsables(conn, fila.id, veh.responsables);
-          if (fila.estado === TRABAJO_ESTADOS.PROGRAMADO) {
-            await conn.execute('UPDATE trabajo_vehiculos SET kilometros_inicio = ? WHERE id = ?',
-              [veh.kilometros_inicio, fila.id]);
-          }
-        }
-        // Añadir o quitar vehículos puede cambiar el estado del conjunto
-        await sincronizarEstadoTrabajo(conn, id);
-      }
       // Previsto (v41): con los coordinadores que acaban de ponerle puede
       // tener ya lo que le faltaba y pasar a programado
       if (actual.estado === TRABAJO_ESTADOS.PREVISTO && coordGuardados) {
@@ -1435,9 +1153,8 @@ async function updateTrabajo(req, res, next) {
     const entranCoord = (coordGuardados || []).filter(c => !coordAntes.includes(c));
     if (entranCoord.length) avisos.avisarCoordinadorTrabajo(t, entranCoord, { asignadoPor: req.user.id });
     // «Nuevo trabajo» solo a quien ENTRA en el equipo; quien ya iba no tiene
-    // nada nuevo que saber, y el coordinador nuevo ya tiene el suyo. Solo en
-    // el modelo nuevo: el v25 nunca avisó.
-    if (equipo !== undefined && (modeloNuevo || coordNuevos)) {
+    // nada nuevo que saber, y el coordinador nuevo ya tiene el suyo.
+    if (equipo !== undefined) {
       const yaIban = new Set(miembros.map(m => m.user_id));
       avisos.avisarEquipoTrabajo(t,
         equipo.filter(id => !yaIban.has(id) && !entranCoord.includes(id)),
@@ -1528,278 +1245,6 @@ async function deleteTrabajo(req, res, next) {
 }
 
 // ============================================================
-// POST /trabajos/:id/vehiculos/:vehicleId/activar
-// «Inicio de servicio» de UN vehículo del trabajo
-// ============================================================
-async function activarVehiculo(req, res, next) {
-  try {
-    const trabajoId = parseInt(req.params.id);
-    const vehicleId = parseInt(req.params.vehicleId);
-
-    const { fila, puede } = await cargarVehiculoDelTrabajo(trabajoId, vehicleId, req.user);
-    if (!fila) return notFound(res, 'Vehículo en este trabajo');
-    if (!puede) return forbidden(res, 'Solo un responsable de este vehículo puede activarlo');
-
-    if (CERRADOS.includes(fila.estado)) {
-      return error(res, 'Este vehículo ya ha cerrado su parte del trabajo', 400);
-    }
-
-    // Quien no gestiona solo puede adelantarse hasta 24 h. Si el cron ya lo
-    // pasó a 'activo' a su hora, aquí solo se sella la hora real.
-    if (!gestiona(req.user) && fila.estado === TRABAJO_ESTADOS.PROGRAMADO) {
-      const horasRestantes = (new Date(fila.fecha_inicio) - ahora()) / (1000 * 60 * 60);
-      if (horasRestantes > 24) {
-        return error(res, 'Solo puedes activar el vehículo en las 24 horas previas al inicio', 400);
-      }
-    }
-
-    // Idempotente, como «Inicio de servicio» en asignaciones: la hora real es
-    // la de la PRIMERA pulsación, y funciona aunque el cron ya lo activara.
-    await transaction(async (conn) => {
-      await conn.execute(
-        `UPDATE trabajo_vehiculos
-            SET estado = ?, inicio_real_at = COALESCE(inicio_real_at, ?)
-          WHERE id = ?`,
-        [TRABAJO_ESTADOS.ACTIVO, ahora(), fila.id]
-      );
-      await conn.execute(
-        'UPDATE trabajos SET activado_por = COALESCE(activado_por, ?) WHERE id = ?',
-        [req.user.id, trabajoId]
-      );
-      await sincronizarEstadoTrabajo(conn, trabajoId);
-    });
-
-    logAudit({
-      userId:   req.user.id,
-      userInfo: req.user.username,
-      action:   'activate_trabajo_vehiculo',
-      entityType: 'trabajo', entityId: trabajoId,
-      details:  { trabajo_vehiculo_id: fila.id, vehicle_id: vehicleId, matricula: fila.matricula },
-      ip: req.ip,
-    });
-    const t = await getTrabajoCompleto(trabajoId);
-    return success(res, vistaParaUsuario(t, req.user), 'Vehículo activado');
-  } catch (err) {
-    next(err);
-  }
-}
-
-// ============================================================
-// POST /trabajos/:id/vehiculos/:vehicleId/finalize
-// Cierre de UN vehículo con evidencias obligatorias. El trabajo entero pasa a
-// finalizado cuando el último de sus vehículos cierra.
-// ============================================================
-async function finalizeVehiculo(req, res, next) {
-  try {
-    const trabajoId = parseInt(req.params.id);
-    const vehicleId = parseInt(req.params.vehicleId);
-
-    const { fila, puede } = await cargarVehiculoDelTrabajo(trabajoId, vehicleId, req.user);
-    if (!fila) return notFound(res, 'Vehículo en este trabajo');
-    if (!puede) return forbidden(res, 'Solo un responsable de este vehículo puede cerrarlo');
-
-    if (CERRADOS.includes(fila.estado)) {
-      return error(res, 'Este vehículo ya ha cerrado su parte del trabajo', 400);
-    }
-
-    const { motivo_finalizacion_anticipada } = req.body;
-    const kmFin = req.body.kilometros_fin;
-    const isAnticipado = ahora() < new Date(fila.fecha_fin);
-
-    if (isAnticipado && !motivo_finalizacion_anticipada?.trim()) {
-      return error(res, 'Es obligatorio indicar el motivo de finalización anticipada', 400);
-    }
-    if (isAnticipado && errorMotivo(motivo_finalizacion_anticipada)) {
-      return error(res, errorMotivo(motivo_finalizacion_anticipada), 400);
-    }
-
-    if (kmFin === undefined || kmFin === null || kmFin === '') {
-      return error(res, 'Faltan los kilómetros finales del vehículo', 400);
-    }
-    if (fila.kilometros_inicio != null && kmFin < fila.kilometros_inicio) {
-      return error(res, 'Los kilómetros finales no pueden ser menores que los de inicio', 400);
-    }
-    // El cuentakilómetros no retrocede al cerrar un servicio: mismo criterio
-    // que finalizarAsignacion (§6.1 del mapa). Bajarlo a propósito, desde la
-    // ficha del vehículo.
-    if (fila.vehiculo_km_actual != null && kmFin < fila.vehiculo_km_actual) {
-      return error(
-        res,
-        `Los km introducidos (${kmFin}) no pueden ser menores que los km actuales del vehículo (${fila.vehiculo_km_actual}). Si el dato es correcto, corrígelo desde la ficha del vehículo.`,
-        400
-      );
-    }
-
-    // Evidencias: fotos de INICIO + FIN de este vehículo en este trabajo
-    const [imgs] = await query(
-      'SELECT tipo_imagen, momento FROM vehicle_images WHERE vehicle_id = ? AND trabajo_id = ?',
-      [vehicleId, trabajoId]
-    );
-    const progreso = progresoDe(imgs);
-    if (!progreso.inicio.completo) {
-      return error(res,
-        `No se puede cerrar: faltan las fotos de INICIO de ${fila.matricula} (${progreso.inicio.faltantes.join(', ')}). Sube primero las fotos de inicio.`,
-        400
-      );
-    }
-    if (!progreso.fin.completo) {
-      return error(res,
-        `Faltan fotos de FIN de ${fila.matricula}: ${progreso.fin.faltantes.join(', ')}`, 400
-      );
-    }
-
-    const nuevoEstado = isAnticipado
-      ? TRABAJO_ESTADOS.FINALIZADO_ANTICIPADO
-      : TRABAJO_ESTADOS.FINALIZADO;
-
-    let estadoDelTrabajo;
-    await transaction(async (conn) => {
-      await conn.execute(
-        `UPDATE trabajo_vehiculos
-            SET estado = ?, kilometros_fin = ?, finalizado_at = ?,
-                motivo_finalizacion_anticipada = ?
-          WHERE id = ?`,
-        [nuevoEstado, kmFin, ahora(), isAnticipado ? motivo_finalizacion_anticipada.trim() : null, fila.id]
-      );
-      // El guard `<` queda de red para la carrera entre la validación y aquí
-      await conn.execute(
-        `UPDATE vehicles SET kilometros_actuales = ?, fecha_ultimo_servicio = ?,
-                             ${SQL_FIJAR_PROXIMO_MANTENIMIENTO}
-          WHERE id = ? AND kilometros_actuales < ?`,
-        [kmFin, fechaEnEspana(), vehicleId, kmFin]
-      );
-      ({ estado: estadoDelTrabajo } = await sincronizarEstadoTrabajo(conn, trabajoId));
-    });
-
-    logAudit({
-      userId:   req.user.id,
-      userInfo: req.user.username,
-      action:   'finalize_trabajo_vehiculo',
-      entityType: 'trabajo', entityId: trabajoId,
-      details:  { trabajo_vehiculo_id: fila.id, vehicle_id: vehicleId, matricula: fila.matricula,
-                  estado: nuevoEstado, anticipado: isAnticipado, estado_trabajo: estadoDelTrabajo },
-      ip: req.ip,
-    });
-    const t = await getTrabajoCompleto(trabajoId);
-    const mensaje = CERRADOS.includes(estadoDelTrabajo)
-      ? 'Vehículo cerrado. Era el último: el trabajo queda finalizado'
-      : 'Vehículo cerrado correctamente';
-    return success(res, vistaParaUsuario(t, req.user), mensaje);
-  } catch (err) {
-    next(err);
-  }
-}
-
-// ============================================================
-// POST /trabajos/:id/activar  y  /finalize
-// Solo para trabajos SIN vehículos (p. ej. una cobertura sin ambulancia): no
-// hay fila trabajo↔vehículo de la que colgar el ciclo de vida, así que lo lleva
-// gestión a mano. Con vehículos, cada uno se activa y se cierra por separado.
-// ============================================================
-async function cargarTrabajoSinVehiculos(id) {
-  const [rows] = await query(
-    `SELECT t.id, t.estado, t.fecha_inicio, t.fecha_fin, t.coordinador_user_id,
-            (SELECT COUNT(*) FROM trabajo_vehiculos tv WHERE tv.trabajo_id = t.id)
-            + (SELECT COUNT(*) FROM asignaciones_libres a WHERE a.trabajo_id = t.id) AS num_vehiculos
-     FROM trabajos t
-     WHERE t.id = ? AND t.deleted_at IS NULL`,
-    [id]
-  );
-  return rows[0] || null;
-}
-
-const MSG_CON_VEHICULOS =
-  'Este trabajo tiene vehículos: cada responsable activa y cierra el suyo por separado';
-
-/**
- * Activar y cerrar a mano es solo del v25 «sin vehículos». Un trabajo del
- * modelo nuevo (con coordinador, o que ha tenido ambulancias) arranca con su
- * primera ambulancia y lo cierra su coordinador: aunque se haya quedado sin
- * ambulancias (2026-10-10), por aquí gestión lo cerraría saltándose esa regla.
- * Uno previsto (v41) tampoco: es del modelo nuevo aunque aún no tenga nada.
- */
-function motivoNoManual(trabajo) {
-  if (trabajo.estado === TRABAJO_ESTADOS.PREVISTO) {
-    return 'Este trabajo está previsto: arranca con su primera ambulancia cuando tenga coordinador y ambulancias';
-  }
-  if (trabajo.coordinador_user_id) {
-    return 'Este trabajo arranca con su primera ambulancia y lo cierra su coordinador con «Cerrar trabajo»';
-  }
-  return trabajo.num_vehiculos > 0 ? MSG_CON_VEHICULOS : null;
-}
-
-async function activarTrabajo(req, res, next) {
-  try {
-    const id = parseInt(req.params.id);
-    const trabajo = await cargarTrabajoSinVehiculos(id);
-    if (!trabajo) return notFound(res, 'Trabajo');
-    if (motivoNoManual(trabajo)) return error(res, motivoNoManual(trabajo), 400);
-    if (trabajo.estado !== TRABAJO_ESTADOS.PROGRAMADO) {
-      return error(res, 'Solo se pueden activar trabajos programados', 400);
-    }
-
-    await query(
-      'UPDATE trabajos SET estado = ?, activado_por = ? WHERE id = ?',
-      [TRABAJO_ESTADOS.ACTIVO, req.user.id, id]
-    );
-
-    logAudit({
-      userId:   req.user.id,
-      userInfo: req.user.username,
-      action:   'activate_trabajo',
-      entityType: 'trabajo', entityId: id,
-      ip: req.ip,
-    });
-    const t = await getTrabajoCompleto(id);
-    return success(res, vistaParaUsuario(t, req.user), 'Trabajo activado');
-  } catch (err) {
-    next(err);
-  }
-}
-
-async function finalizeTrabajo(req, res, next) {
-  try {
-    const id = parseInt(req.params.id);
-    const trabajo = await cargarTrabajoSinVehiculos(id);
-    if (!trabajo) return notFound(res, 'Trabajo');
-    if (motivoNoManual(trabajo)) return error(res, motivoNoManual(trabajo), 400);
-    if (CERRADOS.includes(trabajo.estado)) {
-      return error(res, 'El trabajo ya está finalizado', 400);
-    }
-
-    const { motivo_finalizacion_anticipada } = req.body;
-    const isAnticipado = ahora() < new Date(trabajo.fecha_fin);
-    if (isAnticipado && !motivo_finalizacion_anticipada?.trim()) {
-      return error(res, 'Es obligatorio indicar el motivo de finalización anticipada', 400);
-    }
-    if (isAnticipado && errorMotivo(motivo_finalizacion_anticipada)) {
-      return error(res, errorMotivo(motivo_finalizacion_anticipada), 400);
-    }
-    const nuevoEstado = isAnticipado
-      ? TRABAJO_ESTADOS.FINALIZADO_ANTICIPADO
-      : TRABAJO_ESTADOS.FINALIZADO;
-
-    await query(
-      'UPDATE trabajos SET estado = ?, motivo_finalizacion_anticipada = ? WHERE id = ?',
-      [nuevoEstado, isAnticipado ? motivo_finalizacion_anticipada.trim() : null, id]
-    );
-
-    logAudit({
-      userId:   req.user.id,
-      userInfo: req.user.username,
-      action:   'finalize_trabajo',
-      entityType: 'trabajo', entityId: id,
-      details:  { estado: nuevoEstado, anticipado: isAnticipado },
-      ip: req.ip,
-    });
-    const t = await getTrabajoCompleto(id);
-    return success(res, vistaParaUsuario(t, req.user), 'Trabajo finalizado correctamente');
-  } catch (err) {
-    next(err);
-  }
-}
-
-// ============================================================
 // POST /trabajos/:id/cerrar
 // D3: lo cierra cualquiera de sus coordinadores (o gestión) cuando TODAS sus ambulancias han
 // finalizado. Es el único estado del trabajo que no se deriva: el resto lo
@@ -1810,9 +1255,7 @@ async function cerrarTrabajo(req, res, next) {
     const id = parseInt(req.params.id);
     const [rows] = await query(
       `SELECT t.id, t.identificador, t.nombre, t.estado, t.fecha_inicio, t.coordinador_user_id,
-              ${ES_COORDINADOR} AS soy_coordinador,
-              (SELECT COUNT(*) FROM trabajo_vehiculos tv WHERE tv.trabajo_id = t.id) AS num_vehiculos_v25,
-              (SELECT COUNT(*) FROM asignaciones_libres a WHERE a.trabajo_id = t.id) AS num_asignaciones
+              ${ES_COORDINADOR} AS soy_coordinador
        FROM trabajos t WHERE t.id = ? AND t.deleted_at IS NULL`,
       [req.user.id, id]
     );
@@ -1830,9 +1273,7 @@ async function cerrarTrabajo(req, res, next) {
     const [asigs] = await query(
       'SELECT estado FROM asignaciones_libres WHERE trabajo_id = ? AND deleted_at IS NULL', [id]
     );
-    // v25: con vehículos, o sin coordinador y sin haber tenido nunca una
-    // asignación (el «trabajo sin vehículos», que se cierra con /finalize)
-    const motivo = motivoNoSeCierra({ ...trabajo, v25: esV25(trabajo) }, asigs.map(a => a.estado));
+    const motivo = motivoNoSeCierra(trabajo, asigs.map(a => a.estado));
     if (motivo) return error(res, motivo, 400);
 
     // El WHERE repite la regla: «no cerrado», para que si dos personas pulsan
@@ -1888,9 +1329,7 @@ async function volverAProgramado(req, res, next) {
   try {
     const id = parseInt(req.params.id);
     const [rows] = await query(
-      `SELECT t.id, t.identificador, t.nombre, t.estado, t.coordinador_user_id,
-              (SELECT COUNT(*) FROM trabajo_vehiculos tv WHERE tv.trabajo_id = t.id) AS num_vehiculos_v25,
-              (SELECT COUNT(*) FROM asignaciones_libres a WHERE a.trabajo_id = t.id) AS num_asignaciones
+      `SELECT t.id, t.identificador, t.nombre, t.estado, t.coordinador_user_id
        FROM trabajos t WHERE t.id = ? AND t.deleted_at IS NULL`,
       [id]
     );
@@ -1899,7 +1338,7 @@ async function volverAProgramado(req, res, next) {
 
     const asigs = await leerAsignacionesDelTrabajo(id);
     const instante = ahora();
-    const motivo = motivoNoVuelveAProgramado({ ...trabajo, v25: esV25(trabajo) }, asigs, instante);
+    const motivo = motivoNoVuelveAProgramado(trabajo, asigs, instante);
     if (motivo) return error(res, motivo, 400);
 
     const activas = asigs.filter(a => a.estado === 'activa');
@@ -1936,109 +1375,6 @@ async function volverAProgramado(req, res, next) {
 
     const t = await getTrabajoCompleto(id);
     return success(res, vistaParaUsuario(t, req.user), 'El trabajo vuelve a estar programado');
-  } catch (err) {
-    next(err);
-  }
-}
-
-// ============================================================
-// POST /trabajos/:id/evidencias
-// Subida de evidencias (imágenes) para un vehículo del trabajo
-// ============================================================
-async function uploadEvidencia(req, res, next) {
-  try {
-    const trabajoId = parseInt(req.params.id);
-    const vehicleId = parseInt(req.body.vehicle_id);
-    const tipoImagen = req.body.tipo_imagen;
-    const momento    = req.body.momento || 'fin'; // 'inicio' | 'fin'
-
-    if (!vehicleId || isNaN(vehicleId)) {
-      return error(res, 'vehicle_id requerido', 400);
-    }
-    if (!['inicio', 'fin'].includes(momento)) {
-      return error(res, 'momento debe ser "inicio" o "fin"', 400);
-    }
-
-    const listaValida = momento === 'inicio' ? IMAGEN_TIPOS_INICIO : IMAGEN_TIPOS_FIN;
-    if (!listaValida.includes(tipoImagen)) {
-      return error(res,
-        `tipo_imagen "${tipoImagen}" no es válido para momento="${momento}". Válidos: ${listaValida.join(', ')}`,
-        400
-      );
-    }
-
-    // El candado es el del VEHÍCULO, no el del trabajo: con dos vehículos, el
-    // que ya cerró no admite más fotos aunque el otro siga en marcha.
-    const [rel] = await query(
-      `SELECT tv.id, tv.estado
-       FROM trabajo_vehiculos tv
-       JOIN trabajos t ON t.id = tv.trabajo_id
-       WHERE tv.trabajo_id = ? AND tv.vehicle_id = ? AND t.deleted_at IS NULL`,
-      [trabajoId, vehicleId]
-    );
-    if (!rel.length) return error(res, 'El vehículo no está asignado a este trabajo', 400);
-
-    if (CERRADOS.includes(rel[0].estado)) {
-      return error(res, 'Este vehículo ya ha cerrado su parte del trabajo: no admite más fotos', 400);
-    }
-
-    if (!req.processedFile) return error(res, 'No se recibió ninguna imagen', 400);
-
-    // Si ya existe una imagen de ese tipo+momento para este trabajo+vehículo, sobreescribir
-    const [existing] = await query(
-      `SELECT id, image_url FROM vehicle_images
-       WHERE vehicle_id = ? AND trabajo_id = ? AND tipo_imagen = ? AND momento = ?`,
-      [vehicleId, trabajoId, tipoImagen, momento]
-    );
-
-    // El instante lo pone Node (contrato de fechas), y al rehacer una foto se
-    // vuelve a sellar: la hora que se ve es la de la imagen que se conserva.
-    const tomadaEn = ahora();
-
-    let imageId;
-    if (existing.length) {
-      // Eliminar archivo viejo
-      const { deleteFile } = require('../middleware/upload.middleware');
-      deleteFile(existing[0].image_url);
-
-      await query(
-        'UPDATE vehicle_images SET image_url = ?, uploaded_by = ?, created_at = ? WHERE id = ?',
-        [req.processedFile.url, req.user.id, tomadaEn, existing[0].id]
-      );
-      imageId = existing[0].id;
-    } else {
-      const [result] = await query(
-        `INSERT INTO vehicle_images (vehicle_id, tipo_imagen, momento, image_url, trabajo_id, uploaded_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [vehicleId, tipoImagen, momento, req.processedFile.url, trabajoId, req.user.id, tomadaEn]
-      );
-      imageId = result.insertId;
-    }
-
-    // Calcular progreso del momento actual
-    const [progress] = await query(
-      `SELECT tipo_imagen FROM vehicle_images
-       WHERE vehicle_id = ? AND trabajo_id = ? AND momento = ?`,
-      [vehicleId, trabajoId, momento]
-    );
-    const tiposSubidos = progress.map(p => p.tipo_imagen);
-    const faltantes    = listaValida.filter(t => !tiposSubidos.includes(t));
-
-    return created(res, {
-      id:          imageId,
-      image_url:   req.processedFile.url,
-      tipo_imagen: tipoImagen,
-      momento,
-      vehicle_id:  vehicleId,
-      trabajo_id:  trabajoId,
-      created_at:  tomadaEn,
-      progreso: {
-        completado: tiposSubidos.length,
-        total:      listaValida.length,
-        faltantes,
-        completo:   faltantes.length === 0,
-      },
-    }, 'Evidencia subida correctamente');
   } catch (err) {
     next(err);
   }
@@ -2087,17 +1423,7 @@ async function misTrab(req, res, next) {
                        WHERE te.trabajo_id = t.id AND te.user_id = ?) AS en_equipo,
               (SELECT GROUP_CONCAT(COALESCE(v.alias, v.matricula, 'Solo personal') ORDER BY a.fecha_inicio, a.id SEPARATOR ', ')
                  FROM asignaciones_libres a LEFT JOIN vehicles v ON v.id = a.vehicle_id
-                WHERE a.trabajo_id = t.id AND a.deleted_at IS NULL AND a.estado <> 'cancelada') AS vehiculos_resumen,
-              -- Modelo v25 (convive hasta la fase 6): los vehículos que lleva y
-              -- aún no ha cerrado. Sin esto su tarjeta no dice que tiene algo
-              -- que hacer, y el trabajo no se cierra hasta que los cierre.
-              (SELECT GROUP_CONCAT(COALESCE(v.alias, v.matricula) ORDER BY tv.id SEPARATOR ', ')
-                 FROM trabajo_vehiculos tv
-                 JOIN trabajo_vehiculo_responsables tvr
-                   ON tvr.trabajo_vehiculo_id = tv.id AND tvr.user_id = ?
-                 JOIN vehicles v ON v.id = tv.vehicle_id
-                WHERE tv.trabajo_id = t.id
-                  AND tv.estado NOT IN ('finalizado', 'finalizado_anticipado')) AS mis_vehiculos_v25
+                WHERE a.trabajo_id = t.id AND a.deleted_at IS NULL AND a.estado <> 'cancelada') AS vehiculos_resumen
        FROM trabajos t
        ${where}
        -- Abiertos primero (en marcha, luego programados, por inicio); los
@@ -2105,7 +1431,7 @@ async function misTrab(req, res, next) {
        ORDER BY ${cerrado}, FIELD(t.estado, 'activo', 'pendiente_cierre', 'programado'),
                 IF(${cerrado}, NULL, t.fecha_inicio) ASC, t.fecha_inicio DESC, t.id
        LIMIT ? OFFSET ?`,
-      [uid, uid, uid, ...propios(uid), limit, offset]
+      [uid, uid, ...propios(uid), limit, offset]
     );
 
     // «Tu ambulancia»: la asignación en la que va este usuario en cada
@@ -2162,11 +1488,8 @@ async function misTrab(req, res, next) {
 module.exports = {
   listTrabajos, listTrabajosCalendario, miCalendario, getTrabajo,
   createTrabajo, updateTrabajo, deleteTrabajo, cerrarTrabajo, volverAProgramado,
-  activarVehiculo, finalizeVehiculo,
-  activarTrabajo, finalizeTrabajo,
-  uploadEvidencia, misTrab,
-  // Para los tests (el cálculo vive en services/estadoTrabajo.service)
-  estadoTrabajoDesde: estadoTrabajo.estadoTrabajoDesde,
-  sincronizarEstadoTrabajo, vistaParaUsuario, leerVehiculos, leerAmbulancias, motivoNoSeCierra,
+  misTrab,
+  // Para los tests
+  sincronizarEstadoTrabajo, vistaParaUsuario, leerAmbulancias, motivoNoSeCierra,
   motivoNoVuelveAProgramado,
 };

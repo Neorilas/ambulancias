@@ -11,7 +11,6 @@ const {
   generateAccessToken,
   generateRefreshToken,
   hashRefreshToken,
-  verifyAccessToken,
   refreshTokenExpiresAt,
 }                                     = require('../utils/jwt.utils');
 const { success, error, unauthorized } = require('../utils/response.utils');
@@ -133,7 +132,7 @@ async function login(req, res, next) {
     logger.info(`Login exitoso: ${username} desde ${ip}`);
 
     // Registrar en auditoría
-    const { logAudit } = require('./admin.controller');
+    const { logAudit } = require('../services/auditoria.service');
     logAudit({
       userId:   user.id,
       userInfo: `${user.username} (${user.nombre} ${user.apellidos})`,
@@ -287,7 +286,7 @@ async function finImpersonacion(req, res, next) {
       'UPDATE impersonaciones SET fin_at = ? WHERE jti = ? AND fin_at IS NULL',
       [ahora(), req.user.impersonacionJti]
     );
-    const { logAudit } = require('./admin.controller');
+    const { logAudit } = require('../services/auditoria.service');
     await logAudit({
       userId:     imp.id,
       userInfo:   imp.username,

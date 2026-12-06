@@ -10,11 +10,8 @@
  * manera, el padre se desincronizaría (riesgo anotado en el plan del trabajo
  * padre): por eso hay UNA función y todos la llaman.
  *
- * Conviven dos modelos hasta la fase 6 (MAPA_CODIGO.md §6.2):
- *  - nuevo (v33): las ambulancias son asignaciones con `trabajo_id`;
- *  - antiguo (v25): filas de `trabajo_vehiculos`, cada una con su ciclo.
- * Un trabajo con asignaciones se rige por ellas; uno sin ninguna, por el
- * antiguo.
+ * Las ambulancias son asignaciones con `trabajo_id` (v33). Un trabajo que
+ * nunca ha tenido ninguna no se toca desde aquí.
  */
 
 'use strict';
@@ -28,25 +25,7 @@ const { idsCoordinadores } = require('./coordinadores.service');
 const CERRADOS = [TRABAJO_ESTADOS.FINALIZADO, TRABAJO_ESTADOS.FINALIZADO_ANTICIPADO];
 
 /**
- * Modelo antiguo (v25), a partir de los estados de `trabajo_vehiculos`:
- *  - todos cerrados → finalizado (o finalizado_anticipado si alguno lo fue);
- *  - alguno activo o ya cerrado → activo (el trabajo está en marcha);
- *  - ninguno empezado → programado.
- * Sin vehículos devuelve null: ese trabajo se gestiona a mano (0 vehículos).
- */
-function estadoTrabajoDesde(estados) {
-  if (!estados.length) return null;
-  if (estados.every(e => CERRADOS.includes(e))) {
-    return estados.includes(TRABAJO_ESTADOS.FINALIZADO_ANTICIPADO)
-      ? TRABAJO_ESTADOS.FINALIZADO_ANTICIPADO
-      : TRABAJO_ESTADOS.FINALIZADO;
-  }
-  if (estados.some(e => e !== TRABAJO_ESTADOS.PROGRAMADO)) return TRABAJO_ESTADOS.ACTIVO;
-  return TRABAJO_ESTADOS.PROGRAMADO;
-}
-
-/**
- * Modelo nuevo (v33), a partir de los estados de sus asignaciones vivas (sin
+ * A partir de los estados de las asignaciones vivas del trabajo (sin
  * las borradas). Las canceladas no cuentan: una ambulancia que no va no
  * retiene ni cierra nada.
  *  - todas finalizadas → pendiente_cierre (D3: el trabajo NO se cierra solo;
@@ -111,24 +90,15 @@ async function sincronizarEstadoTrabajo(conn, trabajoId) {
   const [bloqueado] = await conn.execute(
     'SELECT id, estado FROM trabajos WHERE id = ? FOR UPDATE', [trabajoId]);
   const previsto = Array.isArray(bloqueado) && bloqueado[0]?.estado === TRABAJO_ESTADOS.PREVISTO;
-  // Todas, también las borradas: basta con que haya tenido UNA para saber que
-  // es del modelo nuevo, aunque ya no le quede ninguna viva. Un trabajo que
-  // nunca ha tenido ninguna (recién creado sin ambulancias, o uno v25) no se
-  // toca desde aquí.
+  // Todas, también las borradas: basta con que haya tenido UNA para derivar
+  // su estado, aunque ya no le quede ninguna viva. Un trabajo que nunca ha tenido
+  // ninguna (recién creado sin ambulancias) no se toca desde aquí.
   const [asigs] = await conn.execute(
     'SELECT estado, deleted_at IS NOT NULL AS borrada FROM asignaciones_libres WHERE trabajo_id = ?',
     [trabajoId]
   );
-  let estado;
-  if (Array.isArray(asigs) && asigs.length) {
-    estado = estadoTrabajoDesdeAsignaciones(asigs.filter(r => !Number(r.borrada)).map(r => r.estado));
-  } else {
-    const [rows] = await conn.execute(
-      'SELECT estado FROM trabajo_vehiculos WHERE trabajo_id = ?', [trabajoId]
-    );
-    estado = estadoTrabajoDesde((Array.isArray(rows) ? rows : []).map(r => r.estado));
-  }
-  if (!estado) return { estado: null, cambia: false };
+  if (!Array.isArray(asigs) || !asigs.length) return { estado: null, cambia: false };
+  const estado = estadoTrabajoDesdeAsignaciones(asigs.filter(r => !Number(r.borrada)).map(r => r.estado));
   // Previsto (v41): no pasa a programado hasta tener coordinador y alguna
   // ambulancia viva. Si una ya ha arrancado (activo, pendiente de cierre),
   // manda lo que pasa de verdad y deja de ser previsto.
@@ -169,7 +139,6 @@ async function avisarSiPendienteCierre(trabajoId, resultado) {
 module.exports = {
   CERRADOS,
   previstoCompleto,
-  estadoTrabajoDesde,
   estadoTrabajoDesdeAsignaciones,
   sincronizarEstadoTrabajo,
   avisarSiPendienteCierre,

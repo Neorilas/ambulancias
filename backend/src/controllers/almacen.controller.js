@@ -21,7 +21,7 @@
 const { query, transaction } = require('../config/database');
 const { success, created, error, notFound, paginated } = require('../utils/response.utils');
 const { ahora } = require('../utils/fecha.utils');
-const { logAudit } = require('./admin.controller');
+const { logAudit } = require('../services/auditoria.service');
 
 const MAX = { nombre: 150, presentacion: 30, destino: 150, notas: 255 };
 const MAX_CANTIDAD = 100000;

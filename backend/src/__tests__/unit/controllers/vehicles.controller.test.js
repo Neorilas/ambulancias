@@ -2,7 +2,7 @@
 
 const { query } = require('../../../config/database');
 
-jest.mock('../../../controllers/admin.controller', () => ({
+jest.mock('../../../services/auditoria.service', () => ({
   logAudit: jest.fn(),
   logError: jest.fn(),
 }));
@@ -28,21 +28,25 @@ const ADMIN_PERMS = ['manage_vehicles', 'manage_users', 'manage_trabajos',
   'view_all_trabajos', 'manage_incidencias'];
 
 describe('vehicles.controller', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => { jest.clearAllMocks(); query.mockReset(); });
 
   // ── listVehicles ───────────────────────────────────────
   describe('listVehicles', () => {
     // SEC-10: sin rol (o con un rol creado a mano) no es «operacional», y el
-    // recorte viejo colgaba de isOperacional: veía la flota entera.
-    it('recorta la flota a un usuario sin ningún rol', async () => {
-      query.mockResolvedValueOnce([[{ total: 0 }]]);
-      query.mockResolvedValueOnce([[]]);
+    // recorte viejo colgaba de isOperacional: veía la flota entera. Hoy solo la
+    // ve quien tiene permiso de flota; el resto recibe una lista vacía sin
+    // consultar nada (el acceso de técnicos colgaba del v25, retirado en v54).
+    it.each([
+      ['un usuario sin ningún rol', { id: 42, roles: [], permissions: [] }],
+      ['un técnico', { id: 5, roles: ['tecnico'] }],
+    ])('quien no ve la flota (%s) recibe una lista vacía sin consultar', async (_n, user) => {
+      const res = mockRes();
+      await listVehicles(mockReq({ query: { incidencias: 'abiertas' }, user }), res, mockNext());
 
-      const req = mockReq({ query: {}, user: { id: 42, roles: [], permissions: [] } });
-      await listVehicles(req, mockRes(), mockNext());
-
-      expect(query.mock.calls[0][0]).toMatch(/EXISTS/);
-      expect(query.mock.calls[0][1]).toContain(42);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res._json.data).toEqual([]);
+      expect(res._json.pagination?.total ?? res._json.total ?? 0).toBe(0);
+      expect(query).not.toHaveBeenCalled();
     });
 
     it('returns paginated list for admin', async () => {
@@ -54,20 +58,6 @@ describe('vehicles.controller', () => {
       await listVehicles(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res._json.data).toHaveLength(1);
-    });
-
-    it('filters for operacional (tecnico role) adds EXISTS clause', async () => {
-      query.mockResolvedValueOnce([[{ total: 1 }]]);
-      query.mockResolvedValueOnce([[{ id: 2, matricula: 'XYZ9999', alias: 'AMB-2' }]]);
-
-      const req = mockReq({ query: {}, user: { id: 5, roles: ['tecnico'] } });
-      const res = mockRes();
-      await listVehicles(req, res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(200);
-      // Both queries should include user id (5) as operacional param
-      expect(query).toHaveBeenCalledTimes(2);
-      const firstCallArgs = query.mock.calls[0];
-      expect(firstCallArgs[1]).toContain(5);
     });
 
     // Un administrador que ademas sale de servicio lleva el rol `tecnico`. Si
@@ -84,7 +74,7 @@ describe('vehicles.controller', () => {
 
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res._json.data).toHaveLength(2);
-      expect(query.mock.calls[0][0]).not.toContain('trabajo_vehiculos');
+      expect(query.mock.calls[0][0]).not.toContain('trabajo_vehiculo');
       expect(query.mock.calls[0][1]).not.toContain(7);
     });
 
@@ -118,19 +108,6 @@ describe('vehicles.controller', () => {
       expect(query.mock.calls[1][0]).toMatch(/EXISTS \(\s*SELECT 1 FROM vehicle_incidencias/);
     });
 
-    // La ficha le niega las incidencias (requireAdminOrGestor): el listado no
-    // puede contárselas por la puerta de atrás.
-    it('no calcula ni filtra incidencias para un técnico', async () => {
-      query.mockResolvedValueOnce([[{ total: 0 }]]);
-      query.mockResolvedValueOnce([[]]);
-
-      const req = mockReq({ query: { incidencias: 'abiertas' }, user: { id: 5, roles: ['tecnico'] } });
-      await listVehicles(req, mockRes(), mockNext());
-
-      expect(query.mock.calls[0][0]).not.toContain('vehicle_incidencias');
-      expect(query.mock.calls[1][0]).not.toContain('vehicle_incidencias');
-    });
-
     // En servicio o con un servicio por delante, a la vista en el listado.
     it('trae el estado de asignación (activa gana a programada) a quien ve la flota', async () => {
       query.mockResolvedValueOnce([[{ total: 1 }]]);
@@ -160,22 +137,6 @@ describe('vehicles.controller', () => {
       const sql = query.mock.calls[1][0];
       expect(sql).toMatch(/FROM asignacion_revisiones_material rm[\s\S]*rm\.faltan > 0 AND rm\.repuesto_at IS NULL\) AS material_faltan/);
       expect(res._json.data[0].material_faltan).toBe(2);
-
-      query.mockReset();
-      query.mockResolvedValueOnce([[{ total: 0 }]]);
-      query.mockResolvedValueOnce([[]]);
-      await listVehicles(mockReq({ query: {}, user: { id: 5, roles: ['tecnico'] } }), mockRes(), mockNext());
-      expect(query.mock.calls[1][0]).not.toContain('asignacion_revisiones_material');
-    });
-
-    it('no calcula el estado de asignación para un técnico', async () => {
-      query.mockResolvedValueOnce([[{ total: 0 }]]);
-      query.mockResolvedValueOnce([[]]);
-
-      const req = mockReq({ query: {}, user: { id: 5, roles: ['tecnico'] } });
-      await listVehicles(req, mockRes(), mockNext());
-
-      expect(query.mock.calls[1][0]).not.toContain('asignaciones_libres');
     });
 
     it('applies LIKE filter when search param provided', async () => {
@@ -276,43 +237,12 @@ describe('vehicles.controller', () => {
       expect(res.status).toHaveBeenCalledWith(404);
     });
 
-    it('returns vehicle for operacional with access', async () => {
-      // canOperacionalAccess query returns rows (has access)
-      query.mockResolvedValueOnce([[{ id: 1 }]]);
-      // vehicle query
-      query.mockResolvedValueOnce([[{ id: 1, matricula: 'ABC1234' }]]);
-      // images query
-      query.mockResolvedValueOnce([[{ id: 10, tipo_imagen: 'frontal', image_url: '/img.jpg' }]]);
-
-      const req = mockReq({ params: { id: '1' }, user: { id: 5, roles: ['tecnico'] } });
-      const res = mockRes();
-      await getVehicle(req, res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(200);
-    });
-
-    // El resumen lleva el nombre de quien tiene el vehiculo ahora mismo y lo
-    // pinta una ficha que es de admin/gestor: al operacional no se le sirve.
-    it('omits the assignment summary for operacional', async () => {
-      query.mockResolvedValueOnce([[{ id: 1 }]]);   // canOperacionalAccess
-      query.mockResolvedValueOnce([[{ id: 1, matricula: 'ABC1234' }]]);
-      query.mockResolvedValueOnce([[]]);            // images
-
-      const req = mockReq({ params: { id: '1' }, user: { id: 5, roles: ['tecnico'] } });
-      const res = mockRes();
-      await getVehicle(req, res, mockNext());
-
-      expect(res._json.data.asignaciones).toBeUndefined();
-      expect(query).toHaveBeenCalledTimes(3);       // no hay consultas de asignaciones
-    });
-
     it('returns 403 for operacional without access', async () => {
-      // canOperacionalAccess returns empty (no access)
-      query.mockResolvedValueOnce([[]]);
-
       const req = mockReq({ params: { id: '1' }, user: { id: 5, roles: ['tecnico'] } });
       const res = mockRes();
       await getVehicle(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(403);
+      expect(query).not.toHaveBeenCalled();
     });
   });
 
@@ -390,26 +320,22 @@ describe('vehicles.controller', () => {
   // ── getVehicleImages (extended) ────────────────────────
   describe('getVehicleImages (extended)', () => {
     it('returns 403 for operacional without access', async () => {
-      query.mockResolvedValueOnce([[]]); // canOperacionalAccess returns empty
-
       const req = mockReq({ params: { id: '1' }, query: {}, user: { id: 5, roles: ['tecnico'] } });
       const res = mockRes();
       await getVehicleImages(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(403);
+      expect(query).not.toHaveBeenCalled();
     });
 
-    it('applies trabajo_id filter when provided', async () => {
-      // admin, no operacional check; just the images query
+    it('ya no filtra por trabajo_id: las fotos de un vehículo no cuelgan de trabajos', async () => {
       query.mockResolvedValueOnce([[{ id: 1, tipo_imagen: 'frontal', image_url: '/img1.jpg' }]]);
 
       const req = mockReq({ params: { id: '1' }, query: { trabajo_id: '5' }, user: { id: 1, roles: ['administrador'], permissions: ADMIN_PERMS } });
       const res = mockRes();
       await getVehicleImages(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
-      // SQL should include trabajo_id param
-      const sqlCall = query.mock.calls[0][0];
-      expect(sqlCall).toContain('trabajo_id');
-      expect(query.mock.calls[0][1]).toContain(5);
+      expect(query.mock.calls[0][0]).not.toContain('trabajo_id');
+      expect(query.mock.calls[0][1]).toEqual([1]);
     });
   });
 
@@ -544,7 +470,6 @@ describe('vehicles.controller', () => {
 
     it('soft deletes vehicle', async () => {
       query.mockResolvedValueOnce([[{ id: 1 }]]); // exists
-      query.mockResolvedValueOnce([[]]); // no active jobs
       query.mockResolvedValueOnce([]); // soft delete
 
       const req = mockReq({ params: { id: '1' }, user: { id: 1, username: 'admin' }, ip: '1.1.1.1' });
@@ -552,87 +477,27 @@ describe('vehicles.controller', () => {
       await deleteVehicle(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
     });
-
-    it('returns 400 when vehicle has active jobs', async () => {
-      query.mockResolvedValueOnce([[{ id: 1 }]]);
-      query.mockResolvedValueOnce([[{ id: 10 }]]); // has active jobs
-      const res = mockRes();
-      await deleteVehicle(mockReq({ params: { id: '1' }, user: { id: 1, username: 'admin' } }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-    });
   });
 
   // ── uploadImages ───────────────────────────────────────
   describe('uploadImages', () => {
     it('uploads image for vehicle', async () => {
       query.mockResolvedValueOnce([[{ id: 1 }]]);      // vehicle exists
-      query.mockResolvedValueOnce([[{ ok: 1 }]]);      // el trabajo es de este vehiculo
-      query.mockResolvedValueOnce([[{ ok: 1 }]]);      // y es responsable en ese trabajo
       query.mockResolvedValueOnce([{ insertId: 20 }]); // insert image
 
       const req = mockReq({
         params: { id: '1' },
-        body: { trabajo_id: 5, tipo_imagen: 'frontal' },
+        body: { tipo_imagen: 'frontal' },
         processedFile: { url: '/uploads/test.jpg' },
         user: { id: 1, roles: ['tecnico'], permissions: [] },
       });
       const res = mockRes();
       await uploadImages(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(201);
-      expect(query.mock.calls[2][1]).toEqual([5, 1, 1]);
-    });
-
-    it('403 si el trabajo lleva el vehículo pero no es suyo (SEC-11)', async () => {
-      const { deleteFile } = require('../../../middleware/upload.middleware');
-      query.mockResolvedValueOnce([[{ id: 1 }]]);  // vehicle exists
-      query.mockResolvedValueOnce([[{ ok: 1 }]]);  // el trabajo lleva este vehiculo
-      query.mockResolvedValueOnce([[]]);           // pero no es responsable en él
-
-      const req = mockReq({
-        params: { id: '1' },
-        body: { trabajo_id: 5, tipo_imagen: 'frontal' },
-        processedFile: { url: '/uploads/test.jpg' },
-        user: { id: 9, roles: ['tecnico'], permissions: [] },
-      });
-      const res = mockRes();
-      await uploadImages(req, res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(403);
-      expect(deleteFile).toHaveBeenCalledWith('/uploads/test.jpg');
-      expect(query).toHaveBeenCalledTimes(3);
-    });
-
-    it('quien gestiona vehículos no necesita ser responsable del trabajo', async () => {
-      query.mockResolvedValueOnce([[{ id: 1 }]]);
-      query.mockResolvedValueOnce([[{ ok: 1 }]]);
-      query.mockResolvedValueOnce([{ insertId: 21 }]);
-
-      const req = mockReq({
-        params: { id: '1' },
-        body: { trabajo_id: 5, tipo_imagen: 'frontal' },
-        processedFile: { url: '/uploads/test.jpg' },
-        user: { id: 1, roles: ['administrador'], permissions: ADMIN_PERMS },
-      });
-      const res = mockRes();
-      await uploadImages(req, res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(201);
-      expect(query).toHaveBeenCalledTimes(3);
-    });
-
-    it('returns 400 when trabajo_id belongs to another vehicle (SEC-02)', async () => {
-      query.mockResolvedValueOnce([[{ id: 1 }]]);  // vehicle exists
-      query.mockResolvedValueOnce([[]]);           // ese trabajo no lleva este vehiculo
-
-      const req = mockReq({
-        params: { id: '1' },
-        body: { trabajo_id: 999, tipo_imagen: 'frontal' },
-        processedFile: { url: '/uploads/test.jpg' },
-        user: { id: 1 },
-      });
-      const res = mockRes();
-      await uploadImages(req, res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-      // no debe insertar nada
-      expect(query).toHaveBeenCalledTimes(2);
+      const [sql, params] = query.mock.calls[1];
+      expect(sql).not.toContain('trabajo_id');
+      expect(params.slice(0, 3)).toEqual([1, 'frontal', '/uploads/test.jpg']);
+      expect(res._json.data).not.toHaveProperty('trabajo_id');
     });
 
     it('uploads image without trabajo_id (foto suelta)', async () => {
@@ -689,16 +554,14 @@ describe('vehicles.controller', () => {
 
   // ── getVehicleImages ───────────────────────────────────
   describe('getVehicleImages', () => {
-    it('403 a un usuario sin rol que no lleva el vehículo (SEC-10)', async () => {
-      query.mockResolvedValueOnce([[]]); // canOperacionalAccess: no
-
+    it('403 a un usuario sin rol (SEC-10)', async () => {
       const res = mockRes();
       await getVehicleImages(
         mockReq({ params: { id: '1' }, query: {}, user: { id: 42, roles: [], permissions: [] } }),
         res, mockNext());
 
       expect(res.status).toHaveBeenCalledWith(403);
-      expect(query).toHaveBeenCalledTimes(1);
+      expect(query).not.toHaveBeenCalled();
     });
 
     it('returns images for vehicle', async () => {
@@ -733,23 +596,17 @@ describe('vehicles.controller', () => {
       expect(res.status).toHaveBeenCalledWith(404);
     });
 
-    it('builds trabajosMap when historial has rows with trabajo_id', async () => {
+    it('agrupa las fotos de una misma asignación en un solo grupo', async () => {
       query.mockResolvedValueOnce([[{ id: 1, matricula: 'ABC1234', alias: 'AMB-1', kilometros_actuales: 50000 }]]);
       query.mockResolvedValueOnce([[
         {
           id: 10, tipo_imagen: 'frontal', image_url: '/img1.jpg', foto_fecha: new Date(),
-          trabajo_id: 99, asignacion_id: null, trabajo_referencia: 'TRB-2026-0001', trabajo_nombre: 'Test',
-          trabajo_fecha_inicio: new Date(), trabajo_fecha_fin: new Date(),
-          trabajo_estado: 'finalizado', trabajo_km_fin: 55000, trabajo_km_inicio: 50000,
-          trabajo_responsable_id: 2, trabajo_responsable_nombre: 'Tec User',
+          asignacion_id: 7, asig_estado: 'finalizada',
           uploader_id: 2, uploader_nombre: 'Tec', uploader_apellidos: 'User', uploader_username: 'tec',
         },
         {
           id: 11, tipo_imagen: 'trasera', image_url: '/img2.jpg', foto_fecha: new Date(),
-          trabajo_id: 99, asignacion_id: null, trabajo_referencia: 'TRB-2026-0001', trabajo_nombre: 'Test',
-          trabajo_fecha_inicio: new Date(), trabajo_fecha_fin: new Date(),
-          trabajo_estado: 'finalizado', trabajo_km_fin: 55000, trabajo_km_inicio: 50000,
-          trabajo_responsable_id: 2, trabajo_responsable_nombre: 'Tec User',
+          asignacion_id: 7, asig_estado: 'finalizada',
           uploader_id: 2, uploader_nombre: 'Tec', uploader_apellidos: 'User', uploader_username: 'tec',
         },
       ]]);
@@ -757,10 +614,12 @@ describe('vehicles.controller', () => {
       const res = mockRes();
       await getVehicleHistorial(mockReq({ params: { id: '1' } }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
-      // Should have one trabajo entry with two fotos
       expect(res._json.data.trabajos).toHaveLength(1);
-      expect(res._json.data.trabajos[0].tipo).toBe('trabajo');
+      expect(res._json.data.trabajos[0].tipo).toBe('asignacion');
+      expect(res._json.data.trabajos[0].trabajo_id).toBeNull();
       expect(res._json.data.trabajos[0].fotos).toHaveLength(2);
+      // Ya no se cruza con trabajos ni trabajo_vehiculos
+      expect(query.mock.calls[1][0]).not.toContain('trabajo_vehiculo');
     });
 
     it('groups asignación photos and sorts most-recent activity first', async () => {
@@ -768,12 +627,10 @@ describe('vehicles.controller', () => {
       const older  = new Date('2026-06-01T10:00:00Z');
       const newer  = new Date('2026-06-20T10:00:00Z');
       query.mockResolvedValueOnce([[
-        // Trabajo antiguo
+        // Asignación antigua
         {
           id: 10, tipo_imagen: 'frontal', image_url: '/t.jpg', foto_fecha: older,
-          trabajo_id: 99, asignacion_id: null, trabajo_referencia: 'TRB-1',
-          trabajo_estado: 'finalizado', trabajo_km_fin: 51000, trabajo_km_inicio: 50000,
-          trabajo_responsable_id: 2, trabajo_responsable_nombre: 'Tec User',
+          asignacion_id: 6, asig_estado: 'finalizada', asig_km_fin: 51000, asig_km_inicio: 50000,
           uploader_id: 2, uploader_nombre: 'Tec', uploader_apellidos: 'User', uploader_username: 'tec',
         },
         // Asignación libre recién finalizada (foto más nueva → debe ir arriba)
@@ -797,7 +654,7 @@ describe('vehicles.controller', () => {
       expect(grupos[0].asignacion_id).toBe(7);
       expect(grupos[0].responsable_nombre).toBe('Jose Lopez');
       expect(grupos[0].estado).toBe('finalizada');
-      expect(grupos[1].tipo).toBe('trabajo');
+      expect(grupos[1].asignacion_id).toBe(6);
     });
 
     it('cada foto lleva momento y hora, y el SQL las pide en orden cronológico', async () => {
@@ -841,6 +698,8 @@ describe('vehicles.controller', () => {
       const res = mockRes();
       await listIncidencias(mockReq({ params: { id: '1' } }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
+      expect(query.mock.calls[1][0]).not.toContain('trabajo_vehiculo');
+      expect(res._json.data[0]).not.toHaveProperty('trabajo');
     });
 
     it('adjunta los comentarios de cada incidencia', async () => {
@@ -963,6 +822,9 @@ describe('vehicles.controller', () => {
       const res = mockRes();
       await createIncidencia(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(201);
+      // Ya no lleva trabajo_id (columna retirada en v54)
+      expect(query.mock.calls[1][0]).not.toContain('trabajo_id');
+      expect(query.mock.calls[1][1]).toEqual([1, 1, 'dano_exterior', 'leve', 'Rayón lateral']);
     });
   });
 
@@ -1337,7 +1199,7 @@ describe('vehicles.controller', () => {
     });
 
     it('queda en la auditoría, con el próximo del vehículo si lo ha movido', async () => {
-      const { logAudit } = require('../../../controllers/admin.controller');
+      const { logAudit } = require('../../../services/auditoria.service');
       query.mockResolvedValueOnce([[{ id: 8, tipo: 'mantenimiento', fecha_revision: '2026-10-12', km: 15300, km_proximo: 30300 }]]);
       query.mockResolvedValueOnce([]);
       query.mockResolvedValueOnce([[]]);
@@ -1356,7 +1218,7 @@ describe('vehicles.controller', () => {
     });
 
     it('sin mover el vehículo, la auditoría no dice que lo moviera', async () => {
-      const { logAudit } = require('../../../controllers/admin.controller');
+      const { logAudit } = require('../../../services/auditoria.service');
       query.mockResolvedValueOnce([[{ id: 8, tipo: 'itv', fecha_revision: '2026-10-12', km: null, km_proximo: null }]]);
       query.mockResolvedValueOnce([]);
       query.mockResolvedValueOnce([[{ id: 8 }]]);
@@ -1370,7 +1232,7 @@ describe('vehicles.controller', () => {
     });
 
     it('la auditoría solo guarda nombres de campos conocidos y el tipo de antes si cambia', async () => {
-      const { logAudit } = require('../../../controllers/admin.controller');
+      const { logAudit } = require('../../../services/auditoria.service');
       query.mockResolvedValueOnce([[{ id: 8, tipo: 'mantenimiento', fecha_revision: '2026-10-12', km: 15300, km_proximo: 30300 }]]);
       query.mockResolvedValueOnce([]);
       query.mockResolvedValueOnce([[{ id: 8 }]]);
@@ -1424,7 +1286,7 @@ describe('vehicles.controller', () => {
     });
 
     it('lo borrado queda en la auditoría con lo que era', async () => {
-      const { logAudit } = require('../../../controllers/admin.controller');
+      const { logAudit } = require('../../../services/auditoria.service');
       query.mockResolvedValueOnce([[{ id: 8, tipo: 'mantenimiento', fecha_revision: '2026-10-12', km: 15300, km_proximo: 20300 }]]);
       query.mockResolvedValueOnce([]);
 
@@ -1437,7 +1299,7 @@ describe('vehicles.controller', () => {
     });
 
     it('la fecha que llega de MySQL como Date queda en la auditoría como día', async () => {
-      const { logAudit } = require('../../../controllers/admin.controller');
+      const { logAudit } = require('../../../services/auditoria.service');
       query.mockResolvedValueOnce([[{ id: 8, tipo: 'itv', fecha_revision: new Date('2026-10-12T00:00:00Z'), km: null, km_proximo: null }]]);
       query.mockResolvedValueOnce([]);
 

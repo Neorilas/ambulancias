@@ -27,7 +27,7 @@ async function toggleFeature(req, res, next) {
       return res.status(404).json({ success: false, message: 'Feature no encontrada' });
     }
 
-    const { logAudit } = require('./admin.controller');
+    const { logAudit } = require('../services/auditoria.service');
     logAudit({
       userId: req.user.id,
       userInfo: `${req.user.username} (${req.user.nombre || ''})`,

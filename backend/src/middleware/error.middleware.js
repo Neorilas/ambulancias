@@ -25,7 +25,7 @@ function notFound(req, res) {
  * fallos solo salían en el log del contenedor.
  */
 function registrarErrorServidor(req, err, status = 500) {
-  const { logError } = require('../controllers/admin.controller');
+  const { logError } = require('../services/auditoria.service');
   logError({
     method:       req.method,
     url:          req.originalUrl,

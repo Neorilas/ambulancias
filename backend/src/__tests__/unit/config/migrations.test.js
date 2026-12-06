@@ -1,7 +1,7 @@
 'use strict';
 
 const { query, transaction } = require('../../../config/database');
-const { runMigrations, MIGRATIONS } = require('../../../config/migrations');
+const { runMigrations, MIGRATIONS, TODAS_LAS_MIGRACIONES, PENDIENTES_DE_TANDA } = require('../../../config/migrations');
 
 const TODAS = MIGRATIONS.map(m => m.name);
 
@@ -48,10 +48,14 @@ function hasta(nombre) {
  * @param {boolean}  existeUser1 si users tiene el id 1
  * @param {object}   colaciones  collation por tabla (v40); sin dato, la que pone MySQL 8 por defecto
  * @param {number}   rolDePrueba id del rol test_rol_api sin usuarios (v40); null = no está
+ * @param {object}   fks        v54: nombres de FK por 'tabla.columna'
+ * @param {object}   indicesDeColumna  v54: índices de solo esa columna, por 'tabla.columna'
+ * @param {object}   conteos    v54: filas por 'tabla' o con valor por 'tabla.columna'
  * @param {string}   fallarEn   fragmento de SQL que debe lanzar error
  */
 function mockDb({
   aplicadas = [], columnas = [], indices = [], tablas = [], filas = {},
+  fks = {}, indicesDeColumna = {}, conteos = {},
   autoActualizan = [],
   permisosSembrados = 0, existeUser1 = false, colaciones = {}, rolDePrueba = null, fallarEn = null,
 } = {}) {
@@ -72,6 +76,20 @@ function mockDb({
     }
     if (sql.includes("r.nombre = 'test_rol_api'")) {
       return [rolDePrueba ? [{ id: rolDePrueba }] : []];
+    }
+
+    // v54: las FK y los índices de una columna, y los conteos de comprobación.
+    // Antes de las ramas genéricas de information_schema de abajo.
+    if (sql.includes('information_schema.KEY_COLUMN_USAGE')) {
+      return [(fks[`${params[0]}.${params[1]}`] || []).map(nombre => ({ nombre }))];
+    }
+    if (sql.includes('information_schema.STATISTICS') && sql.includes('GROUP BY INDEX_NAME')) {
+      return [(indicesDeColumna[`${params[0]}.${params[1]}`] || []).map(nombre => ({ nombre }))];
+    }
+    const conteo = sql.match(/^SELECT COUNT\(\*\) AS n FROM (\w+)(?: WHERE (\w+) IS NOT NULL)?/);
+    if (conteo) {
+      const clave = conteo[2] ? `${conteo[1]}.${conteo[2]}` : conteo[1];
+      return [[{ n: conteos[clave] || 0 }]];
     }
 
     // v16 pregunta primero si la tabla existe, luego qué columnas DATETIME
@@ -1400,5 +1418,95 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const flag = ejecutadas.find(q => q.includes("'menu_chat'"));
     expect(flag).toContain('INSERT IGNORE INTO app_features');
     expect(flag).toMatch(/'menu', 1, 99/);
+  });
+
+  // Tanda 2 de la retirada del v25: hasta entonces la v54 está escrita pero no se aplica.
+  it('la v54 está escrita pero fuera de MIGRATIONS hasta la tanda 2', () => {
+    expect(TODAS_LAS_MIGRACIONES.map(m => m.name)).toContain('v54_retirar_v25');
+    expect(MIGRATIONS.map(m => m.name)).not.toContain('v54_retirar_v25');
+    expect([...PENDIENTES_DE_TANDA]).toEqual(['v54_retirar_v25']);
+  });
+
+  // ── v54: fuera el modelo v25 ──────────────────────────────
+  describe('v54_retirar_v25', () => {
+    const COLUMNAS_V25 = ['trabajos.activado_por', 'trabajos.motivo_finalizacion_anticipada',
+                          'vehicle_images.trabajo_id', 'vehicle_incidencias.trabajo_id'];
+    const TABLAS_V25 = ['trabajo_vehiculo_responsables', 'trabajo_vehiculos'];
+    const completo = (extra = {}) => mockDb({
+      aplicadas: hasta('v53_chat'),
+      tablas: TABLAS_V25, columnas: COLUMNAS_V25,
+      fks: {
+        'vehicle_incidencias.trabajo_id': ['vehicle_incidencias_ibfk_2'],
+        'trabajos.activado_por': ['fk_trabajos_activado_por'],
+        'vehicle_images.trabajo_id': ['fk_vi_trabajo'],
+      },
+      indicesDeColumna: {
+        'vehicle_images.trabajo_id': ['idx_vi_trabajo'],
+        'trabajos.activado_por': ['fk_trabajos_activado_por'],
+        'vehicle_incidencias.trabajo_id': ['vehicle_incidencias_ibfk_2'],
+      },
+      ...extra,
+    });
+
+    it('con todo vacío quita las tablas (la de responsables primero), y por columna FK, índice y columna', async () => {
+      const { ejecutadas, ledger } = completo();
+      const { aplicadas, fallida } = await runMigrations(TODAS_LAS_MIGRACIONES);
+
+      expect(fallida).toBeNull();
+      expect(aplicadas).toEqual(['v54_retirar_v25']);
+      expect(ledger).toContain('v54_retirar_v25');
+      const ddl = ejecutadas.filter(q => /^(DROP|ALTER)/.test(q));
+      const pos = (frag) => ddl.findIndex(q => q.includes(frag));
+      expect(pos('DROP TABLE IF EXISTS trabajo_vehiculo_responsables')).toBeGreaterThan(-1);
+      expect(pos('DROP TABLE IF EXISTS trabajo_vehiculo_responsables'))
+        .toBeLessThan(pos('DROP TABLE IF EXISTS trabajo_vehiculos'));
+      // Cada FK antes que su índice y que su columna
+      for (const [tabla, col, fk, idx] of [
+        ['vehicle_incidencias', 'trabajo_id', 'vehicle_incidencias_ibfk_2', 'vehicle_incidencias_ibfk_2'],
+        ['trabajos', 'activado_por', 'fk_trabajos_activado_por', 'fk_trabajos_activado_por'],
+        ['vehicle_images', 'trabajo_id', 'fk_vi_trabajo', 'idx_vi_trabajo'],
+      ]) {
+        const iFk  = pos(`ALTER TABLE ${tabla} DROP FOREIGN KEY \`${fk}\``);
+        const iIdx = pos(`ALTER TABLE ${tabla} DROP INDEX \`${idx}\``);
+        const iCol = pos(`ALTER TABLE ${tabla} DROP COLUMN ${col}`);
+        expect(iFk).toBeGreaterThan(-1);
+        expect(iIdx).toBeGreaterThan(iFk);
+        expect(iCol).toBeGreaterThan(iIdx);
+      }
+      expect(pos('ALTER TABLE trabajos DROP COLUMN motivo_finalizacion_anticipada')).toBeGreaterThan(-1);
+      // Primero se comprueba todo y luego se borra: ningún DDL antes del último conteo
+      const ultimoConteo = ejecutadas.map(q => q.startsWith('SELECT COUNT(*) AS n')).lastIndexOf(true);
+      const primerDdl = ejecutadas.findIndex(q => /^(DROP|ALTER)/.test(q));
+      expect(ultimoConteo).toBeLessThan(primerDdl);
+    });
+
+    it('si quedan filas en una tabla se para antes de tocar nada y no queda apuntada', async () => {
+      const { ejecutadas, ledger } = completo({ conteos: { trabajo_vehiculos: 3 } });
+      const { aplicadas, fallida } = await runMigrations(TODAS_LAS_MIGRACIONES);
+
+      expect(fallida).toBe('v54_retirar_v25');
+      expect(aplicadas).toEqual([]);
+      expect(ledger).not.toContain('v54_retirar_v25');
+      expect(ejecutadas.some(q => /^(DROP|ALTER)/.test(q))).toBe(false);
+    });
+
+    it('si queda algún valor en una columna se para antes de tocar nada', async () => {
+      const { ejecutadas, ledger } = completo({ conteos: { 'vehicle_images.trabajo_id': 1 } });
+      const { fallida } = await runMigrations(TODAS_LAS_MIGRACIONES);
+
+      expect(fallida).toBe('v54_retirar_v25');
+      expect(ledger).not.toContain('v54_retirar_v25');
+      expect(ejecutadas.some(q => /^(DROP|ALTER)/.test(q))).toBe(false);
+    });
+
+    it('ya retirado (sin tablas ni columnas) se apunta sin ningún DROP ni ALTER', async () => {
+      const { ejecutadas, ledger } = mockDb({ aplicadas: hasta('v53_chat') });
+      const { aplicadas, fallida } = await runMigrations(TODAS_LAS_MIGRACIONES);
+
+      expect(fallida).toBeNull();
+      expect(aplicadas).toEqual(['v54_retirar_v25']);
+      expect(ledger).toContain('v54_retirar_v25');
+      expect(ejecutadas.some(q => /^(DROP|ALTER)/.test(q))).toBe(false);
+    });
   });
 });

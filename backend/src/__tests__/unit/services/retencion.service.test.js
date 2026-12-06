@@ -13,12 +13,12 @@
  */
 
 jest.mock('../../../middleware/upload.middleware', () => ({ deleteFile: jest.fn() }));
-jest.mock('../../../controllers/admin.controller', () => ({ logAudit: jest.fn() }));
+jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn() }));
 jest.mock('../../../services/informes.service', () => ({ archivarMeses: jest.fn() }));
 
 const { query, transaction } = require('../../../config/database');
 const { deleteFile } = require('../../../middleware/upload.middleware');
-const { logAudit }   = require('../../../controllers/admin.controller');
+const { logAudit }   = require('../../../services/auditoria.service');
 const { archivarMeses } = require('../../../services/informes.service');
 const { purgarAsignacionesAntiguas, corteRetencion } = require('../../../services/retencion.service');
 
@@ -247,8 +247,8 @@ describe('retencion.service', () => {
       const borraTrabajo = ejecutadas.find(e => e.sql.startsWith('DELETE FROM trabajos'));
       expect(borraTrabajo.sql).toContain("estado IN ('finalizado', 'finalizado_anticipado') OR deleted_at IS NOT NULL");
       expect(borraTrabajo.sql).toContain('NOT EXISTS (SELECT 1 FROM asignaciones_libres WHERE trabajo_id = ?)');
-      expect(borraTrabajo.sql).toContain('NOT EXISTS (SELECT 1 FROM trabajo_vehiculos  WHERE trabajo_id = ?)');
-      expect(borraTrabajo.params).toEqual([40, 40, 40]);
+      expect(borraTrabajo.sql).not.toContain('trabajo_vehiculos');
+      expect(borraTrabajo.params).toEqual([40, 40]);
       // Después de borrar la asignación, que es lo que deja al trabajo sin ninguna
       const orden = ejecutadas.map(e => e.sql.trim().split(/\s+/).slice(0, 3).join(' '));
       expect(orden.indexOf('DELETE FROM trabajos')).toBeGreaterThan(orden.indexOf('DELETE FROM asignaciones_libres'));

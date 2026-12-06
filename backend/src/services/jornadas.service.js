@@ -24,8 +24,8 @@
 const { query } = require('../config/database');
 const { instanteUtc, diaYHoraEnEspana, fechaEnEspana } = require('../utils/fecha.utils');
 
-/** Tope de tramos por horario: dos meses con un tramo al día, de sobra. */
-const MAX_TRAMOS = 62;
+/** Tope de tramos por horario (config/constants.js). */
+const { MAX_TRAMOS } = require('../config/constants');
 /** Un tramo no dura más de un día: lo que pase de ahí es un error al teclear. */
 const DURACION_MAX_MS = 24 * 60 * 60 * 1000;
 

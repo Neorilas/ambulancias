@@ -9,7 +9,7 @@
  * subir y borrar queden en la auditoría.
  */
 
-jest.mock('../../../controllers/admin.controller', () => ({ logAudit: jest.fn(), logError: jest.fn() }));
+jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn(), logError: jest.fn() }));
 jest.mock('../../../services/buzonFacturas.service', () => ({
   estado: jest.fn(() => ({ configurado: true, buzon: 'facturas@vapss.net', ultima: null })),
   configurado: jest.fn(() => true),
@@ -19,7 +19,7 @@ jest.mock('../../../services/buzonFacturas.service', () => ({
 jest.mock('../../../services/lectorFacturas.service', () => ({ leerFactura: jest.fn() }));
 
 const { query } = require('../../../config/database');
-const { logAudit } = require('../../../controllers/admin.controller');
+const { logAudit } = require('../../../services/auditoria.service');
 const ctrl = require('../../../controllers/facturas.controller');
 const buzon = require('../../../services/buzonFacturas.service');
 const lector = require('../../../services/lectorFacturas.service');
@@ -42,36 +42,7 @@ describe('facturas.controller', () => {
     logAudit.mockReset();
   });
 
-  describe('importeValido', () => {
-    it.each([
-      ['65,23', 65.23], ['65.23', 65.23], ['1.234,56', 1234.56], ['1.234', 1234], ['70', 70], [' 12,5 € ', 12.5],
-    ])('%s → %s', (entrada, esperado) => {
-      expect(ctrl.importeValido(entrada)).toBe(esperado);
-    });
-    it('vacío es «no viene» (es opcional)', () => {
-      expect(ctrl.importeValido('')).toBeUndefined();
-      expect(ctrl.importeValido(undefined)).toBeUndefined();
-    });
-    it.each(['abc', '-5', '1,234', '12.345.678.901,00'])('%s no se entiende', (entrada) => {
-      expect(ctrl.importeValido(entrada)).toBeNaN();
-    });
-  });
-
-  describe('fechaValida', () => {
-    it('acepta una fecha que existe y rechaza las que no', () => {
-      expect(ctrl.fechaValida('2026-09-30')).toBe('2026-09-30');
-      expect(ctrl.fechaValida('2026-02-30')).toBeNull();
-      expect(ctrl.fechaValida('30/09/2026')).toBeNull();
-      expect(ctrl.fechaValida('')).toBeNull();
-    });
-  });
-
-  describe('esPdf y nombreDescarga', () => {
-    it('mira la cabecera del fichero', () => {
-      expect(ctrl.esPdf(PDF)).toBe(true);
-      expect(ctrl.esPdf(Buffer.from('<html>'))).toBe(false);
-      expect(ctrl.esPdf(null)).toBe(false);
-    });
+  describe('nombreDescarga', () => {
     it('el nombre de descarga no lleva nada que rompa la cabecera', () => {
       expect(ctrl.nombreDescarga({ id: 1, proveedor: 'Google Ads', numero: '57/05"69' }))
         .toBe('Factura_Google_Ads_57_05_69.pdf');

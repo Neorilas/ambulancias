@@ -274,7 +274,7 @@ function TrabajoCard({ trabajo }) {
 function TabIncidencias({ vehicleId, incidencias, users, recargar, pedirUsuarios }) {
   const { notify } = useNotification();
   const [showForm,    setShowForm]    = useState(false);
-  const [form,        setForm]        = useState({ tipo: 'dano_exterior', gravedad: 'leve', descripcion: '', trabajo_id: '' });
+  const [form,        setForm]        = useState({ tipo: 'dano_exterior', gravedad: 'leve', descripcion: '' });
   const [saving,      setSaving]      = useState(false);
   const [updatingId,  setUpdatingId]  = useState(null);
   const [reasignId,   setReasignId]   = useState(null);
@@ -311,11 +311,10 @@ function TabIncidencias({ vehicleId, incidencias, users, recargar, pedirUsuarios
         tipo: form.tipo,
         gravedad: form.gravedad,
         descripcion: form.descripcion,
-        trabajo_id: form.trabajo_id || undefined,
       });
       notify.success('Incidencia registrada');
       setShowForm(false);
-      setForm({ tipo: 'dano_exterior', gravedad: 'leve', descripcion: '', trabajo_id: '' });
+      setForm({ tipo: 'dano_exterior', gravedad: 'leve', descripcion: '' });
       load();
     } catch (err) {
       notify.error(err.response?.data?.message || 'Error al guardar');
@@ -380,12 +379,6 @@ function TabIncidencias({ vehicleId, incidencias, users, recargar, pedirUsuarios
               value={form.descripcion}
               onChange={e => setForm(f => ({ ...f, descripcion: e.target.value }))} />
           </div>
-          <div>
-            <label className="text-xs text-neutral-500 block mb-1">ID trabajo asociado (opcional)</label>
-            <input className="input text-sm" type="number" min="1" placeholder="ID del trabajo"
-              value={form.trabajo_id}
-              onChange={e => setForm(f => ({ ...f, trabajo_id: e.target.value }))} />
-          </div>
           <div className="flex gap-2">
             <button type="submit" disabled={saving} className="btn-primary text-sm flex-1">
               {saving ? 'Guardando...' : 'Guardar incidencia'}
@@ -429,13 +422,6 @@ function TabIncidencias({ vehicleId, incidencias, users, recargar, pedirUsuarios
 
               {/* Responsable y origen */}
               <div className="text-xs text-neutral-500 space-y-0.5">
-                {inc.trabajo && (
-                  <p>
-                    <Link to={`/trabajos/${inc.trabajo.id}`} className="text-primary-600 hover:underline">
-                      {inc.trabajo.referencia || `Trabajo #${inc.trabajo.id}`}
-                    </Link>
-                  </p>
-                )}
                 {inc.asignacion_id && (
                   <p>Detectada en la asignación #{inc.asignacion_id}</p>
                 )}

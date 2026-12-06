@@ -1,4 +1,5 @@
 import { diaEnEspana, formatDateTimeShort, formatHora } from './dateUtils.js';
+import { FLOTA_ESTADOS } from './constants.js';
 
 /**
  * utils/flota.js
@@ -12,17 +13,12 @@ import { diaEnEspana, formatDateTimeShort, formatHora } from './dateUtils.js';
  *
  * **Espejo de** `backend/src/utils/flota.utils.js`: los estados los calcula el
  * backend y aquí solo se pintan. Si allí se añade uno, aquí hay que darle
- * nombre y color o saldrá con la etiqueta en crudo.
+ * nombre y color o saldrá con la etiqueta en crudo. Los estados viven en
+ * `utils/constants.js` (`FLOTA_ESTADOS`) y los compara `scripts/espejos.test.mjs`.
  */
 
 // ── Estados (los decide el backend; ver flota.utils.js) ───────────────────
-export const ESTADOS = {
-  MOVIMIENTO:      'movimiento',
-  PARADO_CONTACTO: 'parado_contacto',
-  APAGADO:         'apagado',
-  SIN_SENAL:       'sin_senal',
-  SIN_GPS:         'sin_gps',
-};
+export const ESTADOS = FLOTA_ESTADOS;
 
 /**
  * Nombre, badge y color de cada estado.

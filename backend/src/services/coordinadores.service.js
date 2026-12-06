@@ -6,10 +6,8 @@
  * `trabajo_coordinadores` y el primero (`orden` 0) se copia en
  * `trabajos.coordinador_user_id`, el coordinador PRINCIPAL.
  *
- * El principal se conserva porque «tiene coordinador» es lo que separa el
- * modelo nuevo del v25 (`esV25`, `motivoNoManual`, el cron de server.js) y
- * porque una PWA sin actualizar sigue mandando y leyendo el coordinador
- * suelto. **Quién coordina lo dice la lista, nunca la columna**: con varios,
+ * El principal se conserva porque una PWA sin actualizar sigue mandando y
+ * leyendo el coordinador suelto, y por `cambiarPrincipal`. **Quién coordina lo dice la lista, nunca la columna**: con varios,
  * mirar solo la columna dejaría fuera a todos menos al primero.
  *
  * Vive fuera de los controladores porque lo leen trabajos.controller (ficha,

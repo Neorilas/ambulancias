@@ -11,61 +11,8 @@ const { success, paginated, error, notFound, forbidden } = require('../utils/res
 const { PAGINATION, ROLES } = require('../config/constants');
 const { generateImpersonationToken, decodeToken, IMPERSONATION_EXPIRY_MIN } = require('../utils/jwt.utils');
 const { inicioDelDiaEnEspana, haceHoras } = require('../utils/fecha.utils');
-const { contextoActual } = require('../utils/contextoPeticion.utils');
+const { logAudit } = require('../services/auditoria.service');
 
-// ── Helper: log de auditoría ──────────────────────────────────────────────────
-// Exportamos para que otros controladores puedan llamarlo.
-//
-// Si la petición la hace un superadmin impersonando a otro usuario, la fila
-// sigue siendo del usuario impersonado (es su vista y sus datos los que se
-// tocan) pero lleva al superadmin en `user_info` («jlopez (vía findelias)») y
-// en `details.impersonado_por`. Sin esto, el historial diría que el técnico
-// hizo algo que no hizo. `impersonadoPor` se puede pasar a mano para lo que
-// corre fuera del contexto de la petición (el 403 se audita en 'finish').
-async function logAudit({ userId, userInfo, action, entityType = null, entityId = null, details = null, ip = null, userAgent = null, impersonadoPor }) {
-  try {
-    const imp = impersonadoPor !== undefined ? impersonadoPor : contextoActual()?.impersonadoPor;
-    if (imp && imp.id !== userId) {
-      userInfo = `${userInfo || ''} (vía ${imp.username})`.slice(0, 200);
-      details  = { ...(details || {}), impersonado_por: { id: imp.id, username: imp.username } };
-    }
-    await query(
-      `INSERT INTO audit_logs (user_id, user_info, action, entity_type, entity_id, details, ip_address, user_agent)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [userId || null, userInfo || 'sistema', action, entityType, entityId,
-       details ? JSON.stringify(details) : null, ip, userAgent?.substring(0, 500) || null]
-    );
-  } catch (err) {
-    // No propagamos — un fallo de log no debe romper la operación principal
-    console.error('[AUDIT] Error guardando audit log:', err.message);
-  }
-}
-
-// ── Helper: log de error ───────────────────────────────────────────────────────
-// `origen` = 'servidor' para los 5xx de errorHandler; 'cliente' para lo que
-// manda la app (erroresCliente.controller). No lanza nunca (devuelve si ha
-// grabado), pero un fallo al
-// grabar sí sale en el log: si no, el panel se queda vacío sin que nadie sepa
-// por qué. Los textos se recortan a 16000 caracteres: TEXT son 65535 BYTES y
-// en utf8mb4 un carácter puede ocupar 4 (el recorte anterior, a 65535
-// caracteres, dejaba pasar textos que MySQL rechaza en modo estricto).
-async function logError({ method, url, statusCode, errorMessage, stackTrace, userId, userInfo, ip,
-  origen = 'servidor', userAgent = null, ocurridoAt = null }) {
-  try {
-    await query(
-      `INSERT INTO error_logs (origen, method, url, status_code, error_message, stack_trace, user_id, user_info, ip_address, user_agent, ocurrido_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [origen, method || null, url?.substring(0, 1000) || null, statusCode || null,
-       errorMessage?.substring(0, 16000) || null, stackTrace?.substring(0, 16000) || null,
-       userId || null, userInfo || null, ip || null, userAgent?.substring(0, 500) || null,
-       ocurridoAt, new Date()]
-    );
-    return true;
-  } catch (err) {
-    console.error('[ERROR_LOG] No se pudo guardar en error_logs:', err.message);
-    return false;
-  }
-}
 
 // ============================================================
 // GET /admin/audit  — historial de acciones
@@ -286,4 +233,4 @@ async function impersonar(req, res, next) {
   } catch (err) { next(err); }
 }
 
-module.exports = { logAudit, logError, listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar };
+module.exports = { listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar };

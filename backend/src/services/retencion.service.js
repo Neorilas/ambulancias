@@ -29,7 +29,7 @@
  * de ese mes ya no saldría. Si no se puede archivar, esta pasada no purga.
  *
  * El trabajo (v33) se va con su última ambulancia: si ya está cerrado (o
- * borrado) y no le queda ninguna, ni del modelo v25. Sus FK lo permiten:
+ * borrado) y no le queda ninguna. Sus FK lo permiten:
  * asignaciones_libres es RESTRICT (y ya no queda ninguna), el resto CASCADE o
  * SET NULL.
  *
@@ -100,9 +100,8 @@ async function purgarUna(asig) {
         `DELETE FROM trabajos
           WHERE id = ?
             AND (estado IN ('finalizado', 'finalizado_anticipado') OR deleted_at IS NOT NULL)
-            AND NOT EXISTS (SELECT 1 FROM asignaciones_libres WHERE trabajo_id = ?)
-            AND NOT EXISTS (SELECT 1 FROM trabajo_vehiculos  WHERE trabajo_id = ?)`,
-        [asig.trabajo_id, asig.trabajo_id, asig.trabajo_id]
+            AND NOT EXISTS (SELECT 1 FROM asignaciones_libres WHERE trabajo_id = ?)`,
+        [asig.trabajo_id, asig.trabajo_id]
       );
       trabajoPurgado = (resT?.affectedRows || 0) > 0;
     }
@@ -192,7 +191,7 @@ async function purgarAsignacionesAntiguas({ meses = RETENCION_ASIGNACIONES_MESES
     // Con su propio try: la purga ya está hecha y confirmada; un fallo aquí no
     // puede convertirla en «error en retención» en el log del cron.
     try {
-      const { logAudit } = require('../controllers/admin.controller');
+      const { logAudit } = require('./auditoria.service');
       await logAudit({
       userId: null,
       userInfo: 'sistema (retención)',

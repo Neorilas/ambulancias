@@ -21,7 +21,6 @@ import {
   faltaParaProgramado, textoEvento,
 } from '../../utils/trabajos.js';
 import TrabajoForm from './TrabajoForm.jsx';
-import TrabajoV25 from './TrabajoV25.jsx';
 import AsignacionForm from '../asignaciones/AsignacionForm.jsx';
 import AsignacionDetalle from '../asignaciones/AsignacionDetalle.jsx';
 import { useVolver, usePanelEnUrl } from '../../hooks/useNavegacion.js';
@@ -38,10 +37,6 @@ import { useVolver, usePanelEnUrl } from '../../hooks/useNavegacion.js';
  * Aquí no se opera ninguna ambulancia: «Tu ambulancia» y cada tarjeta abren el
  * detalle de la asignación de siempre, que es donde están el inicio, las
  * fotos, la llegada y el cierre (D7).
- *
- * Un trabajo del modelo v25 (`v25: true` en la API) se pinta con `TrabajoV25`,
- * que sí opera sus vehículos: los dos modelos conviven hasta la fase 6 para
- * que los trabajos antiguos a medias se puedan terminar.
  */
 
 // Solo personal (v43): un grupo sin ambulancia, sin matrícula ni fotos
@@ -201,13 +196,6 @@ export default function TrabajoDetail() {
 
   if (loading) return <PageLoading />;
   if (!trabajo) return null;
-  // Recarga con la pantalla de carga, como antes de la fase 4: sin ella, tras
-  // cerrar un vehículo seguía un momento con «Cerrar vehículo» activo y otra
-  // pulsación daba 400 (revisión del 2026-10-10)
-  if (trabajo.v25) {
-    return <TrabajoV25 trabajo={trabajo} onRecargar={() => { setLoading(true); return load(); }} />;
-  }
-
   const cerrado      = estaCerrado(trabajo.estado);
   const gestion      = canManageTrabajos();
   const ambulancias  = trabajo.asignaciones || [];

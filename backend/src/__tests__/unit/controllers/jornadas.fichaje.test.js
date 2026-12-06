@@ -8,7 +8,7 @@
 
 const { query, transaction } = require('../../../config/database');
 
-jest.mock('../../../controllers/admin.controller', () => ({ logAudit: jest.fn() }));
+jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn() }));
 jest.mock('../../../services/avisosAsignacion.service', () => ({
   avisarInicioJornada: jest.fn(),
   avisarFinJornada:    jest.fn(),
@@ -20,10 +20,10 @@ jest.mock('../../../services/avisosAsignacion.service', () => ({
 
 const {
   iniciarJornada, finalizarJornada, registrarLlegada, registrarFinServicio, finalizarAsignacion,
-  marcarFinEventoEnBase,
 } = require('../../../controllers/asignaciones.controller');
+const { marcarFinEventoEnBase } = require('../../../services/revisionFinEvento.service');
 const avisos = require('../../../services/avisosAsignacion.service');
-const { logAudit } = require('../../../controllers/admin.controller');
+const { logAudit } = require('../../../services/auditoria.service');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 const { IMAGEN_TIPOS_INICIO } = require('../../../config/constants');
 

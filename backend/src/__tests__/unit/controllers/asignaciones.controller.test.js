@@ -2,7 +2,7 @@
 
 const { query, transaction } = require('../../../config/database');
 
-jest.mock('../../../controllers/admin.controller', () => ({
+jest.mock('../../../services/auditoria.service', () => ({
   logAudit: jest.fn(),
   logError: jest.fn(),
 }));
@@ -30,12 +30,13 @@ jest.mock('../../../services/avisosAsignacion.service', () => ({
 const {
   listAsignaciones, listAlarmas, getAsignacion, createAsignacion, updateAsignacion,
   catalogoMaterial, deleteAsignacion, activarAsignacion, registrarLlegada, registrarFinServicio, finalizarAsignacion, uploadEvidencia,
-  crearIncidenciaDesdeAsignacion, rolEnAsignacion, esCoordinador, leerMiembros,
+  crearIncidenciaDesdeAsignacion,
   registrarRevisionInicio, productosRevision,
 } = require('../../../controllers/asignaciones.controller');
+const { leerMiembros, rolEnAsignacion, esCoordinador } = require('../../../services/asignaciones.service');
 const avisos = require('../../../services/avisosAsignacion.service');
 const { deleteFile } = require('../../../middleware/upload.middleware');
-const { logAudit } = require('../../../controllers/admin.controller');
+const { logAudit } = require('../../../services/auditoria.service');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 const { IMAGEN_TIPOS_REQUERIDOS, IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN } =
   require('../../../config/constants');
@@ -355,7 +356,7 @@ describe('asignaciones.controller', () => {
       });
 
       it('en SQL (listado, «A revisar» e informe), la misma regla', () => {
-        const { SQL_REVISAR_FIN_EVENTO } = require('../../../controllers/asignaciones.controller');
+        const { SQL_REVISAR_FIN_EVENTO } = require('../../../services/revisionFinEvento.service');
         // Las dos ramas de «pegado» (evento y jornadas) excluyen las de solo personal
         expect(SQL_REVISAR_FIN_EVENTO.match(/al\.solo_personal = 0\s+AND al\.finalizado_at <=/g)).toHaveLength(2);
         expect(SQL_REVISAR_FIN_EVENTO.match(/THEN 'pegado'/g)).toHaveLength(2);
@@ -814,7 +815,7 @@ describe('asignaciones.controller', () => {
     });
 
     it('audita la edición con el antes y el después, notas incluidas', async () => {
-      const { logAudit } = require('../../../controllers/admin.controller');
+      const { logAudit } = require('../../../services/auditoria.service');
       mockAsignacionCompleta({ estado: 'activa', notas: 'viejas' });
       query.mockResolvedValueOnce([]); // UPDATE
       mockAsignacionCompleta({ estado: 'activa', notas: null }); // recarga
@@ -829,7 +830,7 @@ describe('asignaciones.controller', () => {
     });
 
     it('una edición que no cambia nada no deja rastro en auditoría', async () => {
-      const { logAudit } = require('../../../controllers/admin.controller');
+      const { logAudit } = require('../../../services/auditoria.service');
       const fijas = { estado: 'activa', notas: 'igual', fecha_inicio: new Date('2026-09-25T06:00:00Z'),
         fecha_fin: new Date('2026-09-25T14:00:00Z') };
       mockAsignacionCompleta(fijas);
@@ -2644,16 +2645,15 @@ describe('asignaciones.controller', () => {
       expect(sqlSolape).toContain('al.id <> ?');
     });
 
-    // La ambulancia también puede estar ya cogida: otra asignación abierta o
-    // un trabajo sin cerrar en esas fechas. Aviso, no bloqueo.
+    // La ambulancia también puede estar ya cogida: otra asignación abierta en
+    // esas fechas. Aviso, no bloqueo.
     describe('ambulancia ya ocupada en esas fechas', () => {
       const OCUPADA = [
         { origen: 'asignacion', id: 4, nombre: null, fecha_inicio: '2026-04-15T06:00:00Z', fecha_fin: '2026-04-15T14:00:00Z' },
-        { origen: 'trabajo', id: 8, nombre: 'Concierto', fecha_inicio: '2026-04-15T10:00:00Z', fecha_fin: '2026-04-15T22:00:00Z' },
       ];
-      const sqlOcupada = () => query.mock.calls.find(([q]) => q.includes('FROM trabajo_vehiculos tv'));
+      const sqlOcupada = () => query.mock.calls.find(([q]) => q.includes("SELECT 'asignacion' AS origen"));
 
-      it('al crear se AVISA y no bloquea; mira asignaciones abiertas y trabajos sin cerrar', async () => {
+      it('al crear se AVISA y no bloquea; mira las asignaciones abiertas', async () => {
         query.mockResolvedValueOnce([[{ id: 1 }]]);
         query.mockResolvedValueOnce([[{ id: 2 }]]);
         query.mockResolvedValueOnce([{ insertId: 5 }]);
@@ -2675,12 +2675,11 @@ describe('asignaciones.controller', () => {
         expect(res._json.data.vehiculo_ocupado).toEqual(OCUPADA);
         const [sql, params] = sqlOcupada();
         expect(sql).toContain("al.estado IN ('programada','activa')");
-        expect(sql).toContain("tv.estado IN ('programado','activo')");
-        expect(sql).toContain('t.deleted_at IS NULL');
-        // [vehículo, excluir esta asignación, fin, inicio] ×2 (sin excluir en trabajos)
+        expect(sql).not.toContain('trabajo_vehiculos');
+        // [vehículo, excluir esta asignación, fin, inicio]
         expect(params[0]).toBe(1);
         expect(params[1]).toBe(5);
-        expect(params[4]).toBe(1);
+        expect(params).toHaveLength(4);
       });
 
       const ADMIN = { id: 1, roles: ['administrador'], permissions: ['manage_trabajos'] };
@@ -2826,7 +2825,7 @@ describe('asignación dentro de un trabajo (v33)', () => {
       ['SELECT tipo_imagen, momento FROM vehicle_images WHERE asignacion_id', [evidencias]],
       ['AS borrada FROM asignaciones_libres WHERE trabajo_id', [estadosTrabajo.map(estado => ({ estado, borrada: 0 }))]],
       ['SELECT id, identificador, nombre, coordinador_user_id FROM trabajos', [[TRABAJO_40]]],
-      ['AS v25', (params) => [[{ ...TRABAJO_40, id: params[0] }]]],
+      ['t.fecha_fin\n     FROM trabajos t WHERE t.id = ?', (params) => [[{ ...TRABAJO_40, id: params[0] }]]],
       ['SELECT id FROM vehicles WHERE id = ?', (params) => [[{ id: Number(params[0]) }]]],
       ['SELECT id FROM users', (params) => [params.map(id => ({ id }))]],
       ['INSERT INTO asignaciones_libres', [{ insertId: 10 }]],
@@ -2966,19 +2965,11 @@ describe('asignación dentro de un trabajo (v33)', () => {
     });
 
     it('trabajo inexistente → 404; cerrado → 400; en ninguno se inserta', async () => {
-      bd([['AS v25', [[]]]]);
+      bd([['t.fecha_fin\n     FROM trabajos t WHERE t.id = ?', [[]]]]);
       expect((await crear()).status).toHaveBeenCalledWith(404);
 
-      bd([['AS v25', [[{ ...TRABAJO_40, estado: 'finalizado' }]]]]);
+      bd([['t.fecha_fin\n     FROM trabajos t WHERE t.id = ?', [[{ ...TRABAJO_40, estado: 'finalizado' }]]]]);
       expect((await crear()).status).toHaveBeenCalledWith(400);
-      expect(llamadas('INSERT INTO asignaciones_libres')).toHaveLength(0);
-    });
-
-    it('no se cuelga una ambulancia de un trabajo del modelo anterior (v25)', async () => {
-      bd([['AS v25', [[{ ...TRABAJO_40, v25: 1 }]]]]);
-      const res = await crear();
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res._json.message).toContain('modelo anterior');
       expect(llamadas('INSERT INTO asignaciones_libres')).toHaveLength(0);
     });
 
@@ -2987,7 +2978,7 @@ describe('asignación dentro de un trabajo (v33)', () => {
       const { trabajo_id, ...suelta } = CUERPO;
       const res = await crear(suelta);
       expect(res.status).toHaveBeenCalledWith(201);
-      expect(llamadas('AS v25')).toHaveLength(0);
+      expect(llamadas('FROM trabajos t WHERE t.id = ?')).toHaveLength(0);
       expect(llamadas('UPDATE trabajos')).toHaveLength(0);
     });
   });

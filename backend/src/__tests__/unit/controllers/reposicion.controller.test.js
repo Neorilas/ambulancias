@@ -9,10 +9,10 @@
  * que todo cambio quede en la auditoría.
  */
 
-jest.mock('../../../controllers/admin.controller', () => ({ logAudit: jest.fn(), logError: jest.fn() }));
+jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn(), logError: jest.fn() }));
 
 const { query } = require('../../../config/database');
-const { logAudit } = require('../../../controllers/admin.controller');
+const { logAudit } = require('../../../services/auditoria.service');
 const ctrl = require('../../../controllers/reposicion.controller');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 
