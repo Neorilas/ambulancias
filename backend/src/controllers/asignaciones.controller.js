@@ -465,23 +465,17 @@ const MSG_SOLO_PERSONAL_SIN_VEHICULO = 'Esta asignación es solo de personal: no
 
 /**
  * El trabajo al que se quiere colgar una ambulancia. `abierto` es falso si ya
- * lo cerró el coordinador: entonces no admite ambulancias nuevas. `v25` dice
- * si lleva vehículos del modelo anterior (trabajo_vehiculos): con una
- * asignación dentro, su estado pasaría a calcularse por ella y ya no se podría
- * cerrar por ninguna vía.
+ * lo cerró el coordinador: entonces no admite ambulancias nuevas.
  */
 async function cargarTrabajo(trabajoId) {
   const [rows] = await query(
-    `SELECT t.id, t.nombre, t.estado, t.fecha_inicio, t.fecha_fin,
-            EXISTS (SELECT 1 FROM trabajo_vehiculos tv WHERE tv.trabajo_id = t.id) AS v25
+    `SELECT t.id, t.nombre, t.estado, t.fecha_inicio, t.fecha_fin
      FROM trabajos t WHERE t.id = ? AND t.deleted_at IS NULL`,
     [trabajoId]
   );
   if (!rows.length) return null;
-  return { ...rows[0], v25: !!Number(rows[0].v25), abierto: !estadoTrabajo.CERRADOS.includes(rows[0].estado) };
+  return { ...rows[0], abierto: !estadoTrabajo.CERRADOS.includes(rows[0].estado) };
 }
-
-const MSG_TRABAJO_V25 = 'Es un trabajo del modelo anterior: no admite ambulancias nuevas';
 
 /**
  * D5: la misma ambulancia no va dos veces en un trabajo. Cuentan las
@@ -630,7 +624,7 @@ async function buscarSolapes(userIds, fechaInicio, fechaFin, excluirId = 0) {
 
 /**
  * Lo mismo que buscarSolapes, pero para la ambulancia: otras asignaciones
- * abiertas y vehículos de trabajos sin cerrar que la usan en [inicio, fin).
+ * abiertas que la usan en [inicio, fin).
  * También es solo un AVISO: a veces se encadenan servicios y la hora de fin
  * prevista no es la real.
  */
@@ -644,16 +638,8 @@ async function buscarVehiculoOcupado(vehicleId, fechaInicio, fechaFin, excluirId
        AND al.deleted_at IS NULL
        AND al.estado IN ('programada','activa')
        AND al.fecha_inicio < ? AND al.fecha_fin > ?
-     UNION ALL
-     SELECT 'trabajo' AS origen, t.id, t.nombre, t.fecha_inicio, t.fecha_fin
-     FROM trabajo_vehiculos tv
-     JOIN trabajos t ON t.id = tv.trabajo_id
-     WHERE tv.vehicle_id = ?
-       AND t.deleted_at IS NULL
-       AND tv.estado IN ('programado','activo')
-       AND t.fecha_inicio < ? AND t.fecha_fin > ?
-     ORDER BY fecha_inicio ASC`,
-    [vehicleId, excluirId, fin, inicio, vehicleId, fin, inicio]
+     ORDER BY al.fecha_inicio ASC`,
+    [vehicleId, excluirId, fin, inicio]
   );
   return rows || [];
 }
@@ -921,7 +907,6 @@ async function createAsignacion(req, res, next) {
       trabajo = await cargarTrabajo(trabajoId);
       if (!trabajo) return notFound(res, 'Trabajo');
       if (!trabajo.abierto) return error(res, 'El trabajo ya está cerrado: no admite más ambulancias', 400);
-      if (trabajo.v25) return error(res, MSG_TRABAJO_V25, 400);
       // D5 es de ambulancias: puede haber varios grupos de solo personal
       if (!soloPersonal && await vehiculoYaEnTrabajo(trabajoId, vehicle_id)) {
         return error(res, 'Esa ambulancia ya va en este trabajo', 400);
@@ -1205,7 +1190,6 @@ async function updateAsignacion(req, res, next) {
       trabajoDestino = await cargarTrabajo(Number(trabajoPedido));
       if (!trabajoDestino) return notFound(res, 'Trabajo');
       if (!trabajoDestino.abierto) return error(res, 'El trabajo ya está cerrado: no admite más ambulancias', 400);
-      if (trabajoDestino.v25) return error(res, MSG_TRABAJO_V25, 400);
     }
     // D5, en el trabajo en el que queda: con otra ambulancia o en otro trabajo
     if ((cambiaVehiculo || cambiaTrabajo) && trabajoDestino && !asig.solo_personal &&
@@ -2298,9 +2282,9 @@ async function crearIncidenciaDesdeAsignacion(req, res, next) {
 
     const [result] = await query(
       `INSERT INTO vehicle_incidencias
-         (vehicle_id, trabajo_id, asignacion_id, reported_by, responsable_user_id,
+         (vehicle_id, asignacion_id, reported_by, responsable_user_id,
           tipo, gravedad, descripcion)
-       VALUES (?, NULL, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [
         asig.vehicle_id,
         asig.id,

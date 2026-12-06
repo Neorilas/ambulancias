@@ -24,23 +24,13 @@ const { PERMISSIONS } = require('../config/constants');
 
 /**
  * ¿Tiene este usuario el vehículo en la mano ahora mismo?
- * Vale tanto por un trabajo activo como por una asignación libre activa: son
- * las dos formas que tiene un operacional de llevar una ambulancia. En los dos
- * casos solo cuentan los RESPONSABLES: el equipo de un trabajo y el personal de
- * una asignación ven el servicio, pero no suben la evidencia del vehículo. En
- * el trabajo se mira el estado de ESA fila trabajo↔vehículo, no el del trabajo:
- * cada vehículo tiene su propio ciclo de vida (v25).
+ * Vale por una asignación viva (programada o activa). Solo cuentan los
+ * RESPONSABLES: el personal de una asignación ve el servicio, pero no sube la
+ * evidencia del vehículo.
  */
 async function tieneElVehiculoAsignado(userId, vehicleId) {
   const [rows] = await query(
     `SELECT 1 AS ok
-     FROM trabajo_vehiculos tv
-     JOIN trabajos t ON tv.trabajo_id = t.id
-     JOIN trabajo_vehiculo_responsables tvr ON tvr.trabajo_vehiculo_id = tv.id
-     WHERE tv.vehicle_id = ? AND tvr.user_id = ?
-       AND tv.estado = 'activo' AND t.deleted_at IS NULL
-     UNION
-     SELECT 1 AS ok
      FROM asignaciones_libres al
      WHERE al.vehicle_id = ?
        AND al.estado IN ('programada', 'activa') AND al.deleted_at IS NULL
@@ -48,7 +38,7 @@ async function tieneElVehiculoAsignado(userId, vehicleId) {
              SELECT 1 FROM asignacion_usuarios au
              WHERE au.asignacion_id = al.id AND au.user_id = ? AND au.rol = 'responsable'))
      LIMIT 1`,
-    [vehicleId, userId, vehicleId, userId, userId]
+    [vehicleId, userId, userId]
   );
   return rows.length > 0;
 }

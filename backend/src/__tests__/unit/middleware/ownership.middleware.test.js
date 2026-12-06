@@ -16,7 +16,7 @@ describe('ownership.middleware', () => {
   beforeEach(() => { query.mockReset(); });
 
   describe('tieneElVehiculoAsignado', () => {
-    it('true cuando hay trabajo o asignación que lo vincula', async () => {
+    it('true cuando una asignación viva lo vincula', async () => {
       query.mockResolvedValueOnce([[{ ok: 1 }]]);
       await expect(tieneElVehiculoAsignado(20, 3)).resolves.toBe(true);
     });
@@ -29,15 +29,13 @@ describe('ownership.middleware', () => {
       expect(sql).toContain("au.rol = 'responsable'");
     });
 
-    it('en el trabajo cuentan los responsables de ESE vehículo y el estado del vehículo', async () => {
-      // El equipo del trabajo ve la ficha, no sube evidencia; y cada vehículo
-      // tiene su propio ciclo de vida (v25), así que no vale el estado del trabajo.
+    it('solo mira asignaciones: el modelo v25 (trabajo_vehiculos) se retiró en v54', async () => {
       query.mockResolvedValueOnce([[]]);
       await tieneElVehiculoAsignado(20, 3);
-      const sql = query.mock.calls[0][0];
-      expect(sql).toContain('trabajo_vehiculo_responsables tvr');
-      expect(sql).toContain("tv.estado = 'activo'");
+      const [sql, params] = query.mock.calls[0];
+      expect(sql).not.toContain('trabajo_vehiculo');
       expect(sql).not.toContain('trabajo_usuarios');
+      expect(params).toEqual([3, 20, 20]);
     });
 
     it('false cuando no hay ninguno', async () => {

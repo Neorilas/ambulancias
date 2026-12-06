@@ -34,8 +34,8 @@ const ORDEN_POR_NOMBRE = `
 
 /**
  * Ve la flota entera: quien gestiona vehículos o servicios (superadmin
- * incluido, `hasPermission` lo deja pasar). El resto, solo los vehículos de
- * los que es responsable ahora mismo.
+ * incluido, `hasPermission` lo deja pasar). El resto no ve ninguno: el acceso
+ * por «responsable del vehículo» colgaba del modelo v25 (retirado en v54).
  *
  * Es una lista BLANCA a propósito. Antes el recorte colgaba de
  * `isOperacional` (lista negra de roles de campo) y un usuario sin ningún rol
@@ -51,8 +51,7 @@ const veFlota = (user) =>
 /**
  * Quién ve las incidencias en el listado: los mismos que pueden abrirlas
  * (`GET /:id/incidencias` va con `requireAdminOrGestor`) más el superadmin.
- * No es `veFlota`: un técnico responsable de un trabajo lista su vehículo y
- * no debe enterarse por aquí de lo que la ficha le niega.
+ * No es `veFlota`: lo ven solo administrador, gestor y superadmin.
  */
 const veIncidencias = (user) =>
   [ROLES.ADMINISTRADOR, ROLES.GESTOR, ROLES.SUPERADMIN]
@@ -62,22 +61,6 @@ const veIncidencias = (user) =>
 const INCIDENCIAS_ABIERTAS = `
   SELECT 1 FROM vehicle_incidencias vi
   WHERE vi.vehicle_id = v.id AND vi.estado <> 'resuelto'`;
-
-// ── Helper: ¿puede quien no ve la flota acceder a este vehículo? ────
-async function canOperacionalAccess(userId, vehicleId) {
-  const [rows] = await query(
-    `SELECT tv.id
-     FROM trabajo_vehiculos tv
-     JOIN trabajos t ON tv.trabajo_id = t.id
-     JOIN trabajo_vehiculo_responsables tvr ON tvr.trabajo_vehiculo_id = tv.id
-     WHERE tv.vehicle_id = ?
-       AND tvr.user_id   = ?
-       AND tv.estado     = 'activo'
-       AND t.deleted_at  IS NULL`,
-    [vehicleId, userId]
-  );
-  return rows.length > 0;
-}
 
 // ============================================================
 // GET /vehicles
@@ -89,25 +72,13 @@ async function listVehicles(req, res, next) {
     const offset = (page - 1) * limit;
     const search = req.query.search ? `%${req.query.search}%` : null;
 
+    // Solo quien ve la flota. El acceso de los técnicos a «su» vehículo colgaba
+    // del modelo v25 (trabajo_vehiculos, retirado en v54) y llevaba tiempo sin
+    // dar a nadie nada: queda sin acceso, como estaba (ver el plan, preguntas).
+    if (!veFlota(req.user)) return paginated(res, { data: [], total: 0, page, limit });
+
     let where  = 'WHERE v.deleted_at IS NULL';
     const params = [];
-
-    // Sin permiso de gestión: solo ven los vehículos de los que son responsables en un
-    // trabajo, con ese vehículo ACTIVO ahora mismo. El equipo del trabajo no:
-    // ve la ficha del trabajo, no la del vehículo (§6.2 del mapa).
-    if (!veFlota(req.user)) {
-      where += `
-        AND EXISTS (
-          SELECT 1 FROM trabajo_vehiculos tv
-          JOIN trabajos t ON tv.trabajo_id = t.id
-          JOIN trabajo_vehiculo_responsables tvr ON tvr.trabajo_vehiculo_id = tv.id
-          WHERE tv.vehicle_id = v.id
-            AND tvr.user_id   = ?
-            AND tv.estado     = 'activo'
-            AND t.deleted_at  IS NULL
-        )`;
-      params.push(req.user.id);
-    }
 
     if (search) {
       // La matrícula se guarda sin separadores, así que buscar "1234 BCD" solo
@@ -201,10 +172,7 @@ async function getVehicle(req, res, next) {
   try {
     const vehicleId = parseInt(req.params.id);
 
-    if (!veFlota(req.user)) {
-      const ok = await canOperacionalAccess(req.user.id, vehicleId);
-      if (!ok) return forbidden(res, 'No tienes acceso a este vehículo');
-    }
+    if (!veFlota(req.user)) return forbidden(res, 'No tienes acceso a este vehículo');
 
     const [rows] = await query(
       `SELECT id, matricula, alias, kilometros_actuales, km_proximo_mantenimiento,
@@ -217,7 +185,7 @@ async function getVehicle(req, res, next) {
     if (!rows.length) return notFound(res, 'Vehículo');
 
     const [images] = await query(
-      `SELECT id, tipo_imagen, image_url, trabajo_id, created_at
+      `SELECT id, tipo_imagen, image_url, created_at
        FROM vehicle_images
        WHERE vehicle_id = ?
        ORDER BY created_at DESC`,
@@ -228,13 +196,8 @@ async function getVehicle(req, res, next) {
     // mismo lo lleva alguien. El historial fotográfico no sirve para esto,
     // porque solo recoge las asignaciones que llegaron a tener fotos.
     //
-    // Solo para quien gestiona: lo pinta la ficha, que es de admin/gestor, y
-    // lleva el nombre de quién tiene el vehículo ahora mismo. Un operacional
-    // llega aquí por su propio vehículo y no tiene por qué ver eso.
-    if (!veFlota(req.user)) {
-      return success(res, { ...rows[0], images });
-    }
-
+    // Solo llega aquí quien ve la flota: la ficha es de admin/gestor y lleva el
+    // nombre de quién tiene el vehículo ahora mismo.
     // Las vivas + las que ya borró la retención (v27): el total es de toda la
     // vida del vehículo, no de lo que queda en el servidor.
     const [asigTotal] = await query(
@@ -405,16 +368,6 @@ async function deleteVehicle(req, res, next) {
     );
     if (!existing.length) return notFound(res, 'Vehículo');
 
-    const [activeJobs] = await query(
-      `SELECT t.id FROM trabajo_vehiculos tv
-       JOIN trabajos t ON tv.trabajo_id = t.id
-       WHERE tv.vehicle_id = ? AND tv.estado IN ('programado','activo') AND t.deleted_at IS NULL`,
-      [id]
-    );
-    if (activeJobs.length) {
-      return error(res, 'No se puede eliminar: el vehículo tiene trabajos activos asignados', 400);
-    }
-
     // Al hacer soft-delete, liberar la matrícula añadiendo sufijo __del_ID
     // para que el UNIQUE KEY de MySQL no bloquee futuras matrículas iguales.
     await query(
@@ -441,24 +394,12 @@ async function getVehicleImages(req, res, next) {
   try {
     const vehicleId = parseInt(req.params.id);
 
-    if (!veFlota(req.user)) {
-      const ok = await canOperacionalAccess(req.user.id, vehicleId);
-      if (!ok) return forbidden(res, 'No tienes acceso a este vehículo');
-    }
+    if (!veFlota(req.user)) return forbidden(res, 'No tienes acceso a este vehículo');
 
-    const trabajoId = req.query.trabajo_id ? parseInt(req.query.trabajo_id) : undefined;
-
-    let sql    = 'SELECT * FROM vehicle_images WHERE vehicle_id = ?';
-    const vals = [vehicleId];
-
-    if (trabajoId !== undefined) {
-      sql += ' AND trabajo_id = ?';
-      vals.push(trabajoId);
-    }
-
-    sql += ' ORDER BY created_at DESC';
-
-    const [rows] = await query(sql, vals);
+    const [rows] = await query(
+      'SELECT * FROM vehicle_images WHERE vehicle_id = ? ORDER BY created_at DESC',
+      [vehicleId]
+    );
     return success(res, rows);
   } catch (err) {
     next(err);
@@ -471,10 +412,6 @@ async function getVehicleImages(req, res, next) {
 async function uploadImages(req, res, next) {
   try {
     const vehicleId = parseInt(req.params.id);
-    const trabajoIdRaw = req.body.trabajo_id;
-    const trabajoId = (trabajoIdRaw === undefined || trabajoIdRaw === null || trabajoIdRaw === '')
-      ? null
-      : parseInt(trabajoIdRaw);
     const tipoImagen = req.body.tipo_imagen;
 
     const [veh] = await query(
@@ -496,49 +433,13 @@ async function uploadImages(req, res, next) {
       return error(res, 'No se recibió ninguna imagen', 400);
     }
 
-    // El `trabajo_id` llega del cliente: si viene, tiene que ser un trabajo de
-    // verdad y de este vehículo. Si no, la foto acabaría colgando de un
-    // trabajo ajeno en el historial, que es lo que mira el admin para dar por
-    // buena la evidencia.
-    if (trabajoId !== null) {
-      const [rel] = await query(
-        `SELECT 1 AS ok
-         FROM trabajo_vehiculos tv
-         JOIN trabajos t ON tv.trabajo_id = t.id
-         WHERE tv.trabajo_id = ? AND tv.vehicle_id = ? AND t.deleted_at IS NULL`,
-        [trabajoId, vehicleId]
-      );
-      if (!rel.length) {
-        deleteFile(req.processedFile.url);
-        return error(res, 'El vehículo no está asignado a ese trabajo', 400);
-      }
-
-      // Y tiene que ser SU trabajo. El middleware deja subir a quien lleva el
-      // vehículo en cualquier servicio; sin esto, un técnico podía colgar fotos
-      // en el trabajo de otro equipo que lleva el mismo vehículo.
-      if (!hasPermission(req.user, PERMISSIONS.MANAGE_VEHICLES) &&
-          !hasPermission(req.user, PERMISSIONS.MANAGE_TRABAJOS)) {
-        const [mio] = await query(
-          `SELECT 1 AS ok
-           FROM trabajo_vehiculos tv
-           JOIN trabajo_vehiculo_responsables tvr ON tvr.trabajo_vehiculo_id = tv.id
-           WHERE tv.trabajo_id = ? AND tv.vehicle_id = ? AND tvr.user_id = ?`,
-          [trabajoId, vehicleId, req.user.id]
-        );
-        if (!mio.length) {
-          deleteFile(req.processedFile.url);
-          return forbidden(res, 'No eres el responsable de este vehículo en ese trabajo');
-        }
-      }
-    }
-
     // El instante lo pone Node, no la BD (contrato de fechas).
     const tomadaEn = ahora();
 
     const [result] = await query(
-      `INSERT INTO vehicle_images (vehicle_id, tipo_imagen, image_url, trabajo_id, uploaded_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [vehicleId, tipoImagen, req.processedFile.url, trabajoId, req.user.id, tomadaEn]
+      `INSERT INTO vehicle_images (vehicle_id, tipo_imagen, image_url, uploaded_by, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
+      [vehicleId, tipoImagen, req.processedFile.url, req.user.id, tomadaEn]
     );
 
     return created(res, {
@@ -546,7 +447,6 @@ async function uploadImages(req, res, next) {
       vehicle_id:  vehicleId,
       tipo_imagen: tipoImagen,
       image_url:   req.processedFile.url,
-      trabajo_id:  trabajoId,
       created_at:  tomadaEn,
     }, 'Imagen subida correctamente');
 
@@ -575,18 +475,7 @@ async function getVehicleHistorial(req, res, next) {
         vi.momento,
         vi.image_url,
         vi.created_at               AS foto_fecha,
-        vi.trabajo_id,
         vi.asignacion_id,
-        -- Datos del trabajo (si la foto pertenece a un trabajo)
-        t.identificador             AS trabajo_referencia,
-        t.nombre                    AS trabajo_nombre,
-        t.fecha_inicio              AS trabajo_fecha_inicio,
-        t.fecha_fin                 AS trabajo_fecha_fin,
-        t.estado                    AS trabajo_estado,
-        tv_km.kilometros_fin        AS trabajo_km_fin,
-        tv_km.kilometros_inicio     AS trabajo_km_inicio,
-        tv_km.responsable_user_id   AS trabajo_responsable_id,
-        CONCAT(resp.nombre,' ',resp.apellidos) AS trabajo_responsable_nombre,
         -- Datos de la asignación libre (si la foto pertenece a una asignación)
         al.fecha_inicio             AS asig_fecha_inicio,
         al.fecha_fin                AS asig_fecha_fin,
@@ -608,11 +497,6 @@ async function getVehicleHistorial(req, res, next) {
         u.apellidos                 AS uploader_apellidos,
         u.username                  AS uploader_username
       FROM vehicle_images vi
-      LEFT JOIN trabajos t           ON vi.trabajo_id = t.id
-      LEFT JOIN trabajo_vehiculos tv_km
-                                     ON tv_km.trabajo_id = vi.trabajo_id
-                                    AND tv_km.vehicle_id  = vi.vehicle_id
-      LEFT JOIN users resp           ON tv_km.responsable_user_id = resp.id
       LEFT JOIN asignaciones_libres al ON vi.asignacion_id = al.id
       LEFT JOIN users au             ON al.user_id = au.id
       LEFT JOIN users u              ON vi.uploaded_by = u.id
@@ -622,26 +506,10 @@ async function getVehicleHistorial(req, res, next) {
 
     const gruposMap = new Map();
     for (const row of rows) {
-      // Clave de grupo: cada trabajo y cada asignación forman su propio grupo.
+      // Clave de grupo: cada asignación forma su propio grupo. `trabajo_id`
+      // se queda en null: el frontend lo usa en `claveGrupo`.
       let key, grupo;
-      if (row.trabajo_id) {
-        key = `t${row.trabajo_id}`;
-        grupo = {
-          tipo:                'trabajo',
-          trabajo_id:          row.trabajo_id,
-          asignacion_id:       null,
-          referencia:          row.trabajo_referencia,
-          nombre:              row.trabajo_nombre,
-          fecha_inicio:        row.trabajo_fecha_inicio,
-          fecha_fin:           row.trabajo_fecha_fin,
-          estado:              row.trabajo_estado,
-          km_inicio:           row.trabajo_km_inicio,
-          km_fin:              row.trabajo_km_fin,
-          material_usado:      null,
-          responsable_nombre:  row.trabajo_responsable_nombre,
-          responsable_user_id: row.trabajo_responsable_id,
-        };
-      } else if (row.asignacion_id) {
+      if (row.asignacion_id) {
         key = `a${row.asignacion_id}`;
         grupo = {
           tipo:                'asignacion',
@@ -769,9 +637,7 @@ async function listIncidencias(req, res, next) {
       SELECT
         vi.id, vi.tipo, vi.gravedad, vi.descripcion, vi.estado,
         vi.created_at, vi.resuelto_at,
-        vi.trabajo_id, vi.asignacion_id,
-        t.identificador  AS trabajo_referencia,
-        t.nombre         AS trabajo_nombre,
+        vi.asignacion_id,
         rep.id           AS reporter_id,
         rep.nombre       AS reporter_nombre,
         rep.apellidos    AS reporter_apellidos,
@@ -781,15 +647,8 @@ async function listIncidencias(req, res, next) {
         -- responsable directo de la incidencia (técnico de la asignación)
         rsp.id           AS responsable_id,
         rsp.nombre       AS responsable_nombre,
-        rsp.apellidos    AS responsable_apellidos,
-        -- responsable del vehículo en ese trabajo (fallback histórico)
-        CONCAT(tresp.nombre,' ',tresp.apellidos) AS trabajo_responsable_nombre,
-        tv.responsable_user_id AS trabajo_responsable_id
+        rsp.apellidos    AS responsable_apellidos
       FROM vehicle_incidencias vi
-      LEFT JOIN trabajos t          ON vi.trabajo_id = t.id
-      LEFT JOIN trabajo_vehiculos tv ON vi.trabajo_id = tv.trabajo_id
-                                    AND tv.vehicle_id = vi.vehicle_id
-      LEFT JOIN users tresp         ON tv.responsable_user_id = tresp.id
       LEFT JOIN users rsp           ON vi.responsable_user_id = rsp.id
       LEFT JOIN users rep           ON vi.reported_by  = rep.id
       LEFT JOIN users res           ON vi.resuelto_by  = res.id
@@ -812,20 +671,10 @@ async function listIncidencias(req, res, next) {
       resuelto_at: r.resuelto_at,
       asignacion_id: r.asignacion_id,
       comentarios: comentarios.get(r.id) || [],
-      trabajo: r.trabajo_id ? {
-        id:         r.trabajo_id,
-        referencia: r.trabajo_referencia,
-        nombre:     r.trabajo_nombre,
-        responsable_nombre:  r.trabajo_responsable_nombre,
-        responsable_user_id: r.trabajo_responsable_id,
-      } : null,
-      // Técnico responsable al que queda asignada la incidencia: el directo
-      // (asignación) o, en su defecto, el responsable del vehículo en el trabajo.
+      // Técnico responsable al que queda asignada la incidencia (el directo)
       responsable: r.responsable_id
         ? { id: r.responsable_id, nombre: r.responsable_nombre, apellidos: r.responsable_apellidos }
-        : (r.trabajo_responsable_id
-            ? { id: r.trabajo_responsable_id, nombre: r.trabajo_responsable_nombre, apellidos: '' }
-            : null),
+        : null,
       reportado_por: { id: r.reporter_id, nombre: r.reporter_nombre, apellidos: r.reporter_apellidos },
       resuelto_por:  r.resolutor_id ? { id: r.resolutor_id, nombre: r.resolutor_nombre, apellidos: r.resolutor_apellidos } : null,
     })));
@@ -840,7 +689,7 @@ async function listIncidencias(req, res, next) {
 async function createIncidencia(req, res, next) {
   try {
     const vehicleId = parseInt(req.params.id);
-    const { tipo, gravedad, descripcion, trabajo_id } = req.body;
+    const { tipo, gravedad, descripcion } = req.body;
 
     if (!descripcion?.trim()) return error(res, 'Descripción requerida', 400);
 
@@ -851,9 +700,9 @@ async function createIncidencia(req, res, next) {
 
     const [result] = await query(
       `INSERT INTO vehicle_incidencias
-         (vehicle_id, trabajo_id, reported_by, tipo, gravedad, descripcion)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [vehicleId, trabajo_id || null, req.user.id,
+         (vehicle_id, reported_by, tipo, gravedad, descripcion)
+       VALUES (?, ?, ?, ?, ?)`,
+      [vehicleId, req.user.id,
        tipo || 'dano_exterior', gravedad || 'leve', descripcion.trim()]
     );
 
