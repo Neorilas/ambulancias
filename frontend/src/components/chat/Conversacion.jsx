@@ -206,6 +206,7 @@ export default function Conversacion({ id, onVolver, onNovedades }) {
                     <div className={`max-w-[85%] rounded-lg px-3 py-1.5 text-sm
                       ${m.propio ? 'bg-primary-50 text-neutral-900' : 'bg-neutral-100 text-neutral-900'}`}>
                       {!m.propio && m.autor && <p className="text-xs font-semibold text-primary-700">{m.autor}</p>}
+                      {m.difusion && <p className="text-[11px] uppercase tracking-wide text-neutral-500">Mensaje a todos</p>}
                       <p className="whitespace-pre-wrap break-words">{m.texto}</p>
                       <p className="text-[11px] font-mono text-neutral-400 text-right mt-0.5">{formatHora(m.created_at)}</p>
                     </div>
@@ -218,9 +219,9 @@ export default function Conversacion({ id, onVolver, onNovedades }) {
 
           {info?.puede_escribir === false || info?.solo_lectura ? (
             <div className="px-4 py-2.5 bg-neutral-100 border-t border-neutral-200 text-sm text-neutral-600" role="status">
-              {info.solo_lectura
+              {info.solo_lectura && info.tipo === 'trabajo'
                 ? <>Trabajo cerrado: solo lectura{info.se_borra_at && <> · se borra el <span className="font-mono">{formatDate(info.se_borra_at)}</span></>}</>
-                : 'No se puede escribir en este chat'}
+                : (info.motivo_solo_lectura || 'No se puede escribir en este chat')}
             </div>
           ) : (
             <CajaMensaje onEnviar={enviar} />

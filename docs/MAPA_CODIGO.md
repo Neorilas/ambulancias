@@ -1334,13 +1334,23 @@ el chat individual de cada uno. Plan y decisiones: `docs/planes/chat.md`
 (fuera de git).
 
 **Quién es Administración:** `ROLES_ADMINISTRACION_CHAT` = administrador,
-gestor y superadmin (espejo en el front). Quien lo es **no tiene** chat
-individual propio (es Administración), aunque además sea técnico. El
-empleado ve siempre «Administración» como autor; entre administradores se ve
-quién contestó («Administración · Nombre»). **El recorte se hace en el
-backend** (`autorVisible`): hecho en el front, la API lo filtraría igual.
-«Empleados» de la difusión = activos, sin borrar y **sin** rol de
-Administración; los que no tienen ningún rol (la mayoría en PRO) cuentan.
+gestor y superadmin (espejo en el front). **Un administrador también es
+empleado** (10.2.0, decisión del usuario: antes se le trataba como si no lo
+fuera): tiene su propio chat con Administración —fijo arriba de su pestaña
+«Individuales» como «Administración (tu chat)», exista o no— y recibe las
+difusiones ahí. Ese chat **lo ven los demás administradores**, como el de
+cualquier empleado: no es privado entre dos. En su chat escribe como
+empleado (`como_administracion = 0`); los demás le contestan como
+Administración. Para escribir a otro administrador se abre su chat desde el
+buscador, igual que con un empleado. No hay chats privados admin↔admin (se
+llegó a montar una versión con «directas» y se descartó por no ser lo que se
+pedía). El empleado ve siempre «Administración» como autor; entre
+administradores se ve quién contestó («Administración · Nombre»). **El
+recorte se hace en el backend** (`autorVisible`): hecho en el front, la API
+lo filtraría igual. Destinatarios de la difusión = **todos** los usuarios
+activos y sin borrar **menos el autor**, administradores incluidos (también
+los sin rol, la mayoría en PRO); `destinatariosDifusion` del front aplica lo
+mismo para «Le llegará a N personas».
 
 **Quién ve el chat de un trabajo** (`FILTRO_CHAT`, se calcula en cada
 petición, sin tabla de participantes): coordinadores; responsable o equipo
@@ -1366,8 +1376,10 @@ cuentan desde `archivada_at`, no desde `cerrado_at`.
 Los chats individuales y las difusiones **no se borran nunca**.
 
 **No leídos: por usuario, también los admins** (`chat_lecturas`). En un chat
-individual, a un admin solo le cuentan los mensajes del empleado
-(`como_administracion = 0`), no las respuestas de otros admins. Un admin
+individual ajeno, a un admin solo le cuentan los mensajes del empleado
+(`como_administracion = 0`), no las respuestas de otros admins; **en el suyo**
+le cuentan también esas respuestas (`OR c.empleado_id = ?`, en `listar` y en
+`noLeidos`). Un admin
 nuevo ve como no leído todo el histórico de los chats individuales.
 
 **Por qué sondeo y no WebSocket/SSE:** durante cada deploy conviven dos
@@ -1442,6 +1454,11 @@ Bajo la caja de texto, fijo: «No escribas datos de pacientes».
 - El push suena también con la app abierta (no hay push silencioso fiable en
   iOS); la agrupación de 5 min limita el ruido.
 - Un empleado dado de baja: su chat queda en «Individuales» en solo lectura.
+  La cabecera de la conversación trae `motivo_solo_lectura` y el pie lo
+  enseña; «Trabajo cerrado» solo sale en chats de trabajo (antes salía
+  también en el de un empleado de baja).
+- Los mensajes de una difusión llevan `difusion: true` y la burbuja dice
+  «Mensaje a todos».
 - `chatLimiter`: 30 envíos/min por usuario en mensajes y difusión; el
   sondeo va por `apiLimiter` (600/15 min): cabe con dos pestañas.
 - El Workbox del SW no cachea `/chat` (regex anclada a `/vehicles` y
@@ -1786,13 +1803,42 @@ sol. Cómo está montado y sus trampas:
   tras tocarlo hay que reiniciar el servidor o se ve la config vieja.
 
 Tests frontend: `frontend/src/__tests__/{unit,component}` (servicios, utils,
-contextos, hooks, `VehicleHistory`). Vitest.
+contextos, hooks, pantallas y componentes). Vitest. Helpers comunes en
+`src/__tests__/helpers/`: `sesion.js` (`iniciarSesion`, y los usuarios `ADMIN`,
+`GESTOR`, `TECNICO`, `SUPERADMIN`, `GESTOR_Y_TECNICO`: sesión real bajo
+`PREFIJO`, no `useAuth` simulado) y `montar.jsx` (`montar`, `Avisos`, `Donde`,
+`esperarCarga`). No llevan `.test.`, así que ni se ejecutan ni cuentan en la
+cobertura.
 
-**Umbrales de cobertura** (`vitest.config.js`): 85 % sentencias/líneas/funciones
-y 75 % ramas. `pages/`, `components/`, `App.jsx`, `main.jsx` y `sw.js` están
-**excluidos del cómputo**: lo que se mide es la lógica (servicios, utils,
-contextos, hooks), no el render. Por eso un fichero de lógica sin tests hunde el
-porcentaje de golpe — fue lo que pasó con `vehicleAlerts.js`.
+**Umbrales de cobertura** (`vitest.config.js`): **trinquete** hacia 90 %
+sentencias/líneas/funciones y 80 % ramas (plan
+`docs/planes/cobertura-frontend-90.md`). Ahora mide TODO `src` salvo `main.jsx`,
+`sw.js`, `index.css` y `__tests__/`: pantallas y componentes cuentan, para
+cubrir errores de red, estados vacíos, permisos por rol y validaciones. Cada
+tanda del plan sube los umbrales a lo medido (redondeado a la baja); no se bajan
+para que pase un cambio. En JSX, cada `onClick={() => …}` es una función: hay
+que pulsar los botones, no basta con renderizar. La CI corre `npm test` sin
+cobertura: solo `/verifica` en local la comprueba. Fin de T1 (2026-12-06):
+77,2 sentencias / 71,0 ramas / 73,4 funciones / 78,7 líneas.
+
+Trampas de tests (T1):
+- Fecha fija con `vi.useFakeTimers({ toFake: ['Date'] })` + `setSystemTime`:
+  solo `Date`, para que `userEvent` y las promesas sigan con relojes reales.
+  Los tests del calendario (`TrabajoList`, `MisTrabajos`) usan
+  2026-09-15T10:00Z; con `new Date()` el caso cambiaba cada día.
+- `virtual:pwa-register/react` no existe en vitest: alias en `vitest.config.js`
+  al stub `src/__tests__/stubs/pwa-register-react.js`, y cada test lo simula
+  con `vi.mock`.
+- `beforeEach(() => mockFn.mockReset())` **devuelve el mock**, y vitest lo
+  ejecuta como limpieza al acabar el test: si el mock rechaza, el test falla
+  con ese error aparentemente sin causa. Poner llaves: `beforeEach(() => { … })`.
+- `reporteErrores` y `detectorVehiculo` guardan estado de módulo: `vi.resetModules()`
+  + `import()` dinámico por caso. Los handlers globales se capturan con
+  `vi.spyOn(window, 'addEventListener')` y se llaman a mano.
+- jsdom no tiene canvas, `createImageBitmap`, TensorFlow ni `AudioContext`:
+  stubs (`getContext`, `toBlob`, `vi.stubGlobal`).
+- `window.location`: técnica de `appDesactualizada.test.js` (`delete` + objeto
+  y restaurar en `afterEach`), también en `AuthContext.test.jsx`.
 
 Gotcha en `sessionStorage.test.js`: el módulo lee `VITE_APP_ENV` y ejecuta la
 migración de claves antiguas **al importarse**, así que cada caso necesita

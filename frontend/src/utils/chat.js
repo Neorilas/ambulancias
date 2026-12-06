@@ -57,18 +57,30 @@ export function vistaPrevia(texto, max = 80) {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
-/** «Le llegará a N empleados» (con singular). */
+/** «Le llegará a N personas» (con singular). */
 export function textoDestinatarios(n) {
   if (!Number.isFinite(n)) return '';
-  return n === 1 ? 'Le llegará a 1 empleado' : `Le llegará a ${n} empleados`;
+  return n === 1 ? 'Le llegará a 1 persona' : `Le llegará a ${n} personas`;
 }
 
 /**
- * Empleados que recibirían una difusión: activos y sin rol de Administración
- * (mismo criterio que el backend; en PRO la mayoría no tiene ningún rol).
+ * Quienes recibirían una difusión (mismo criterio que el backend): todos los
+ * usuarios activos menos quien la manda, administradores incluidos (10.2.0).
+ * Cada uno la recibe en su chat con Administración.
  */
-export function destinatariosDifusion(usuarios) {
-  return (usuarios || []).filter(u => u.activo && !esAdministracion(u.roles));
+export function destinatariosDifusion(usuarios, yoId) {
+  return (usuarios || []).filter(u => u.activo && u.id !== yoId);
+}
+
+/**
+ * A quién puede abrir el chat un administrador desde el buscador: cualquier
+ * usuario activo menos él (el suyo va fijo arriba), marcando a los de
+ * Administración.
+ */
+export function candidatosChat(usuarios, yoId) {
+  return (usuarios || [])
+    .filter(u => u.activo && u.id !== yoId)
+    .map(u => ({ ...u, administracion: esAdministracion(u.roles) }));
 }
 
 /** Clave estable de una fila de la lista (las que aún no tienen conversación no tienen id). */
