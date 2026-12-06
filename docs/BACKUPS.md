@@ -18,6 +18,7 @@
 |---|---|---|---|
 | BD MySQL (`mysql_data`) | `mysqldump` comprimido, diario 02:00 UTC (04:00 en España en verano, 03:00 en invierno) | `/root/ambulancia-backups/db/`, 14 días | `<destino>/db/`, no se borra nunca |
 | Chat (tablas `chat_*`) | **no se copian los datos**: el dump lleva solo su estructura (`--no-data`), ver §1.1 | — | — |
+| PDF de las facturas (`facturas.contenido`) | **no se copian**: van las filas de `facturas` con `contenido` vacío, ver §1.2 | — | — |
 | Fotos (`uploads_data`) | `rclone copy`, solo las nuevas | — | `<destino>/uploads/`, **sin** borrado |
 | Logs (`logs_data`) | no se copian | — | — |
 | `.env` del servidor | **a mano**, una vez y cada vez que cambie (§2.5) | — | en un gestor de contraseñas, no en Drive |
@@ -44,6 +45,48 @@ no serviría de nada (y alguien puede escribir datos de un paciente).
   versión anterior quedó en `/usr/local/sbin/backup-ambulancia.sh.antes-chat`.
   Trampa: lo instalado es una copia: cada cambio del script en el repo hay que
   reinstalarlo a mano (§2).
+
+### 1.2 Las facturas van sin el PDF
+
+Decisión del usuario (2026-12-06): «el backup puede excluir las facturas sin
+problema». Los PDF viven dentro de la BD (`facturas.contenido`, MEDIUMBLOB,
+v32) y eran casi todo el peso de cada dump: a esa fecha, 16 facturas, unos
+2,2 MB de PDF, y el dump comprimido pasaba de ~0,4 MB a ~2 MB **cada día**,
+con Drive guardando todos los dumps para siempre.
+
+**Consecuencia aceptada: si se pierde la BD, los PDF de las facturas no se
+recuperan desde el backup.** Tras restaurar, el listado de Facturas sale
+completo (proveedor, número, fecha, importe, vehículo, revisión, nombre del
+fichero, tamaño…), pero cada PDF ocupa 0 bytes: habría que volver a subirlo
+desde el original (correo de Google Ads, el taller…). Las facturas son
+documentos que existen fuera de la app; guardarlos es cosa de administración,
+no de este backup.
+
+Cómo lo hace `backup-ambulancia.sh` (mysqldump no sabe saltarse una columna):
+
+- `facturas` se excluye del dump principal con `--ignore-table`, igual que el
+  chat.
+- **Delante** del dump principal va su estructura (`mysqldump --no-data`) y una
+  línea ``INSERT INTO `facturas` (…) VALUES (…)`` por fila, generada en MySQL con
+  `QUOTE()` columna a columna y `''` en `contenido` (que es `NOT NULL`). La
+  lista de columnas sale de `information_schema`: una columna nueva entra sola.
+  El cliente va con `--raw`: sin él volvería a escapar las `\` que ya escapa
+  `QUOTE()`.
+- Va delante y no detrás para que el fichero siga acabando en el «Dump
+  completed» de un mysqldump. Lleva `FOREIGN_KEY_CHECKS = 0` porque al
+  restaurar aún no existen `vehicles`, `users` ni `vehicle_revisiones`.
+- Esas filas no van en la misma transacción que el dump principal. Si el buzón
+  mete una factura justo en medio, el log saca un `AVISO` (facturas del dump
+  frente a las de la BD) pero la copia se da por buena. La línea `BD OK` dice
+  cuántas facturas van sin PDF.
+- Probado (2026-12-06) en MySQL desechable con comillas, `\`, saltos de línea,
+  tabuladores, `ñ` y `€`: restaura con las filas idénticas y `contenido` vacío.
+- Instalado en el Hetzner el 2026-12-06 (sha256 igual al del repo); la versión
+  anterior, en `/usr/local/sbin/backup-ambulancia.sh.antes-facturas`.
+- Primera pasada real (a mano, 2026-12-06 20:34 UTC): dump de 384 KB frente a
+  ~2 MB del día anterior, «16 facturas sin PDF», `backup OK`. Restaurado en
+  una MySQL aislada: las 16 filas completas, `contenido` a 0 bytes, 41 tablas.
+  El backend lo ve en `/app/backups` (panel `/admin` → Backups).
 
 Ficheros en `scripts/backup/`:
 

@@ -873,8 +873,10 @@ Trampas y porqués:
 
 **El PDF va dentro de la BD (`facturas.contenido`, MEDIUMBLOB), no en
 `uploads/`.** `/uploads` se sirve estático y sin sesión (son las fotos): una
-factura ahí quedaría a una URL de cualquiera. En la BD entra sola en el dump
-diario cifrado sin tocar el backup ni `docker-compose.yml`. Son pocas y
+factura ahí quedaría a una URL de cualquiera. **Desde el 2026-12-06 el PDF
+NO va en el backup** (decisión del usuario: era ~80 % de cada dump): el dump
+lleva las filas de `facturas` con `contenido` vacío, y tras restaurar cada PDF
+ocupa 0 bytes (`docs/BACKUPS.md` §1.2). Son pocas y
 pequeñas (~100 KB al mes); el tope de subida es el de siempre, 10 MB
 (`UPLOAD.MAX_SIZE_BYTES`), y MEDIUMBLOB admite 16 MB. Trampas:
 - **El listado nombra las columnas una a una** (`COLUMNAS`). Un `SELECT *` o
