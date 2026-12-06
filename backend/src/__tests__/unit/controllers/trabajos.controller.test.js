@@ -325,7 +325,7 @@ describe('trabajos.controller', () => {
       const res = mockRes();
       await listTrabajos(mockReq({ query: {}, user: admin }), res, mockNext());
       expect(res._json.data).toHaveLength(2);
-      expect(query.mock.calls[0][0]).not.toContain('trabajo_vehiculo_responsables');
+      expect(query.mock.calls[0][0]).not.toContain('trabajo_vehiculo');
     });
 
     it.each([['un técnico', resp1], ['un usuario sin rol', sinRol]])(
@@ -340,8 +340,8 @@ describe('trabajos.controller', () => {
         // Una ambulancia cancelada ya no lleva a nadie
         expect(sql).toContain("alp.estado <> 'cancelada'");
         expect(sql).toContain('trabajo_usuarios tu');
-        expect(sql).toContain('trabajo_vehiculo_responsables tvr');
-        expect(params).toEqual([user.id, user.id, user.id, user.id]);
+        expect(sql).not.toContain('trabajo_vehiculo');
+        expect(params).toEqual([user.id, user.id, user.id]);
       });
 
     it('aplica los filtros, y la búsqueda mira también la ubicación', async () => {
@@ -500,8 +500,8 @@ describe('trabajos.controller', () => {
       bd([]);
       await listTrabajosCalendario(mockReq({ query: { year: '2026', month: '4' }, user: resp1 }), mockRes(), mockNext());
       const [sql, params] = query.mock.calls[0];
-      expect(sql).toContain('trabajo_vehiculo_responsables');
-      expect(params.slice(2)).toEqual([20, 20, 20, 20]);
+      expect(sql).not.toContain('trabajo_vehiculo');
+      expect(params.slice(2)).toEqual([20, 20, 20]);
     });
 
     it('diciembre pasa a enero del año siguiente', async () => {
@@ -555,8 +555,8 @@ describe('trabajos.controller', () => {
       await miCalendario(mockReq({ query: { year: '2026', month: '10' }, user: admin }), mockRes(), mockNext());
       const [[sqlAmb, paramsAmb], [sqlSin, paramsSin]] = query.mock.calls;
       expect(paramsAmb[0]).toBe(1);
-      expect(sqlSin).toContain('trabajo_vehiculo_responsables');
-      expect(paramsSin).toEqual([1, expect.any(Date), expect.any(Date), 1, 1, 1, 1, 1]);
+      expect(sqlSin).not.toContain('trabajo_vehiculo');
+      expect(paramsSin).toEqual([1, expect.any(Date), expect.any(Date), 1, 1, 1, 1]);
       expect(sqlAmb + sqlSin).not.toContain("t.estado IN");
       // Una ambulancia cancelada ya no lleva a nadie
       expect(sqlAmb).toContain("a.estado <> 'cancelada'");
@@ -594,7 +594,8 @@ describe('trabajos.controller', () => {
 
       const [sql, params] = query.mock.calls[1];
       expect(sql).toContain("t.estado IN ('programado', 'activo', 'pendiente_cierre')");
-      expect(params).toEqual([20, 20, 20, 20, 20, 20, 20, 0]);
+      expect(params).toEqual([20, 20, 20, 20, 20, 20, 0]);
+      expect(sql).not.toContain('trabajo_vehiculo');
       const [, paramsMias] = query.mock.calls[2];
       expect(paramsMias).toEqual([20, 1, 2]);
     });

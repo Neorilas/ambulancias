@@ -332,7 +332,7 @@ describe('chat.service', () => {
       expect(p1).toEqual([10, 10, 10]);
       const [s2, p2] = query.mock.calls[1];
       expect(s2).toContain("alc.estado IN ('programada','activa')");
-      expect(p2).toEqual([10, 'programado', 'activo', 'pendiente_cierre', 10, 10, 10, 10, 10]);
+      expect(p2).toEqual([10, 'programado', 'activo', 'pendiente_cierre', 10, 10, 10, 10]);
     });
 
     it('Administración: solo mensajes de empleados (como_administracion = 0) con SU lectura', async () => {
