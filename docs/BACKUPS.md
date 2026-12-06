@@ -18,6 +18,7 @@
 |---|---|---|---|
 | BD MySQL (`mysql_data`) | `mysqldump` comprimido, diario 02:00 UTC (04:00 en España en verano, 03:00 en invierno) | `/root/ambulancia-backups/db/`, 14 días | `<destino>/db/`, no se borra nunca |
 | Chat (tablas `chat_*`) | **no se copian los datos**: el dump lleva solo su estructura (`--no-data`), ver §1.1 | — | — |
+| PDF de las facturas (`facturas.contenido`) | **fuera del dump** (van las filas con `contenido` vacío); cada PDF se saca **una vez** a un fichero, ver §1.2 | `/root/ambulancia-backups/facturas/factura_<id>.pdf`, sin borrado | `<destino>/facturas/`, **sin** borrado |
 | Fotos (`uploads_data`) | `rclone copy`, solo las nuevas | — | `<destino>/uploads/`, **sin** borrado |
 | Logs (`logs_data`) | no se copian | — | — |
 | `.env` del servidor | **a mano**, una vez y cada vez que cambie (§2.5) | — | en un gestor de contraseñas, no en Drive |
@@ -44,6 +45,73 @@ no serviría de nada (y alguien puede escribir datos de un paciente).
   versión anterior quedó en `/usr/local/sbin/backup-ambulancia.sh.antes-chat`.
   Trampa: lo instalado es una copia: cada cambio del script en el repo hay que
   reinstalarlo a mano (§2).
+
+### 1.2 Las facturas: el PDF va aparte, una sola vez
+
+Decisión del usuario (2026-12-06): el PDF de cada factura se guarda en Drive
+**una sola vez**, y el dump diario va sin PDF. Los PDF viven en la BD
+(`facturas.contenido`, MEDIUMBLOB, v32), y dentro del dump se subían a Drive
+**cada noche, todos otra vez**: a esa fecha, 16 facturas (2,2 MB) hacían el dump
+de ~2 MB en vez de ~0,4 MB. Al ritmo de ~2 facturas al mes, solo eso habría
+ocupado en Drive ~2 GB el primer año, ~4 GB el segundo y ~12 GB en tres
+años, y la cuenta tiene 15. Una factura no cambia nunca: con una copia basta.
+
+Cómo lo hace `backup-ambulancia.sh`:
+
+- **Dump.** `facturas` se excluye del dump principal con `--ignore-table`
+  (como el chat) y va **delante** de él: su estructura (`mysqldump --no-data`)
+  y una línea ``INSERT INTO `facturas` (…) VALUES (…)`` por fila, generada en
+  MySQL con `QUOTE()` columna a columna y `''` en `contenido` (que es
+  `NOT NULL`). Las columnas salen de `information_schema`: una nueva entra
+  sola. El cliente va con `--raw`: sin él volvería a escapar las `\` que ya
+  escapa `QUOTE()`. Va delante y no detrás para que el fichero siga acabando
+  en el «Dump completed» de un mysqldump; lleva `FOREIGN_KEY_CHECKS = 0`
+  porque al restaurar aún no existen `vehicles`, `users` ni
+  `vehicle_revisiones`.
+- **PDF (paso 1b).** Cada factura con PDF que aún no tenga fichero se saca a
+  `/root/ambulancia-backups/facturas/factura_<id>.pdf` (en HEX y `xxd -r -p`: el
+  cliente mysql no da binario limpio) y se comprueba contra `tamano` y la
+  cabecera `%PDF-`. Ese fichero local hace de «ya está»: no se vuelve a sacar.
+  Después `rclone copy --ignore-existing` a `<destino>/facturas/`, como las
+  fotos, y se comprueba que en el remoto hay al menos tantos PDF como en local.
+- **Nunca se borra un PDF** ni en el servidor ni en Drive: el de una factura
+  borrada se queda, como archivo. Una factura mal subida se borra y se sube
+  otra, con **id nueva**, así que un `factura_<id>.pdf` no cambia nunca.
+- Las filas del dump y los PDF no van en la misma transacción que el dump
+  principal. Si el buzón mete una factura justo en medio, el log saca un
+  `AVISO` y la copia sigue buena; su PDF entra en la pasada siguiente.
+- **Retraso:** una factura subida hoy llega a Drive en la copia de esa noche
+  (02:00 UTC). Si el servidor se pierde antes, su PDF se pierde.
+- Las filas restauradas desde un dump llegan sin PDF (`LENGTH(contenido) = 0`):
+  el paso 1b las salta, porque sus PDF ya están en Drive.
+
+**Recuperar los PDF tras restaurar un dump** (§5.1 deja las facturas con
+`contenido` vacío). Los ids del dump son los de siempre: `factura_<id>.pdf`
+casa con su fila.
+
+```bash
+mkdir -p /root/pdf-facturas
+rclone --config /etc/ambulancia-rclone.conf copy ambulancia-cifrado:ambulancia/facturas/ /root/pdf-facturas/
+for f in /root/pdf-facturas/factura_*.pdf; do
+  id=${f##*/factura_}; id=${id%.pdf}
+  printf 'UPDATE facturas SET contenido = 0x%s WHERE id = %s AND LENGTH(contenido) = 0;\n' \
+    "$(xxd -p "$f" | tr -d '\n')" "$id"
+done | docker exec -i ambulancia-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot "$MYSQL_DATABASE"'
+docker exec ambulancia-mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot "$MYSQL_DATABASE" -e "SELECT COUNT(*) AS sin_pdf FROM facturas WHERE LENGTH(contenido) <> tamano"'
+rm -rf /root/pdf-facturas
+```
+
+`sin_pdf` tiene que dar 0. Un PDF de Drive sin fila (factura borrada) solo no
+casa con nada: no hace daño. Probado en local el 2026-12-06 (mismo MD5 antes y
+después).
+
+**Historia.** Instalado en el Hetzner el 2026-12-06 en dos pasos: primero el dump
+sin PDF (copia previa del script en `backup-ambulancia.sh.antes-facturas`) y
+después la subida de cada PDF (`.antes-pdf-facturas`). Pasada a mano del
+2026-12-06 21:28 UTC: dump de 384 KB, «16 facturas sin PDF», 16 PDF subidos
+(2,2 MB), nombres y tamaños de Drive iguales a los de la BD y MD5 de una
+muestra igual, `backup OK`. Los dumps anteriores a ese día sí llevan los PDF
+dentro.
 
 Ficheros en `scripts/backup/`:
 
@@ -244,6 +312,8 @@ docker compose exec -T backend wget -qO- http://localhost:3001/health
   un deploy. Mirar el log por si sale «Migración FALLIDA».
 - Todo lo que pasó entre el dump y ahora se pierde (hasta 24 h). Hay que
   avisar a los técnicos.
+- Las facturas vuelven **sin PDF**: se recuperan de Drive con el
+  procedimiento de §1.2.
 
 ### 5.2 Las fotos
 
@@ -397,7 +467,8 @@ En `/admin` → **Backups** están los dumps de la BD de los últimos 14 días, 
 un botón para descargar cada uno. Es la salida de emergencia si se pierde el
 Hetzner **y** Drive a la vez: un dump basta para reconstruir la BD
 entera en otro servidor (§5.3). Las fotos **no** van ahí: son GB y viven en el
-Drive.
+Drive. Tampoco los PDF de las facturas
+(§1.2): un dump descargado trae las facturas sin PDF.
 
 Cómo llega el fichero a la app:
 

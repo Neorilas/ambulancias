@@ -794,8 +794,14 @@ El texto del PDF se rehace por posición (renglones), agrupando por altura con t
 
 **El PDF va dentro de la BD (`facturas.contenido`, MEDIUMBLOB), no en
 `uploads/`.** `/uploads` se sirve estático y sin sesión (son las fotos): una
-factura ahí quedaría a una URL de cualquiera. En la BD entra sola en el dump
-diario cifrado sin tocar el backup ni `docker-compose.yml`. Son pocas y
+factura ahí quedaría a una URL de cualquiera. **Desde el 2026-12-06 el PDF
+no va en el dump diario** (era ~80 % de cada dump y Drive los guardaba
+todos cada noche): el dump lleva las filas de `facturas` con `contenido`
+vacío, y el script de backup saca cada PDF **una sola vez** a
+`factura_<id>.pdf` y lo sube a Drive. Tras restaurar un dump hay que volver a
+cargar los PDF desde ahí (`docs/BACKUPS.md` §1.2). Por eso una factura **no se
+edita nunca** (se borra y se sube otra, con id nueva): si un día se pudiera
+cambiar su PDF, la copia de Drive quedaría vieja. Son pocas y
 pequeñas (~100 KB al mes); el tope de subida es el de siempre, 10 MB
 (`UPLOAD.MAX_SIZE_BYTES`), y MEDIUMBLOB admite 16 MB. Trampas:
 - **El listado nombra las columnas una a una** (`COLUMNAS`). Un `SELECT *` o
