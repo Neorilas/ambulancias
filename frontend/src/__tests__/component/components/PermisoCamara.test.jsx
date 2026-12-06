@@ -68,4 +68,12 @@ describe('PermisoCamara', () => {
     await act(async () => { fireEvent.click(screen.getByText('Probar la cámara')); });
     expect(screen.getByText('Este dispositivo no tiene cámara.')).toBeInTheDocument();
   });
+
+  it('desconocido ya averiguado: volver a la pestaña no lo deshace', async () => {
+    await montar('desconocido');
+    permisos.pedirCamara.mockResolvedValue('granted');
+    await act(async () => { fireEvent.click(screen.getByText('Probar la cámara')); });
+    await act(async () => { avisar(); });
+    expect(screen.getByText('Permitida')).toBeInTheDocument();
+  });
 });
