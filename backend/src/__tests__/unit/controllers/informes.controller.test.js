@@ -9,10 +9,10 @@ jest.mock('../../../utils/fecha.utils', () => ({
   ahora: () => new Date('2026-09-27T10:00:00.000Z'),
 }));
 
-jest.mock('../../../controllers/admin.controller', () => ({ logError: jest.fn() }));
+jest.mock('../../../services/auditoria.service', () => ({ logError: jest.fn() }));
 
 const informes = require('../../../services/informes.service');
-const { logError } = require('../../../controllers/admin.controller');
+const { logError } = require('../../../services/auditoria.service');
 const { getInformeMensual, getDetalleTecnico } = require('../../../controllers/informes.controller');
 const { mockReq, mockRes } = require('../../helpers/mockReqRes');
 

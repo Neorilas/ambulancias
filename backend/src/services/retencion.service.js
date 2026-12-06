@@ -192,7 +192,7 @@ async function purgarAsignacionesAntiguas({ meses = RETENCION_ASIGNACIONES_MESES
     // Con su propio try: la purga ya está hecha y confirmada; un fallo aquí no
     // puede convertirla en «error en retención» en el log del cron.
     try {
-      const { logAudit } = require('../controllers/admin.controller');
+      const { logAudit } = require('./auditoria.service');
       await logAudit({
       userId: null,
       userInfo: 'sistema (retención)',

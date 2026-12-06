@@ -27,7 +27,7 @@ const {
 } = require('../config/constants');
 const { FILTRO_CHAT, paramsChat } = require('./miembrosTrabajo.service');
 const avisos = require('./avisosChat.service');
-const { logAudit } = require('../controllers/admin.controller');
+const { logAudit } = require('./auditoria.service');
 
 const ABIERTOS = ['programado', 'activo', 'pendiente_cierre'];
 const CERRADOS = ['finalizado', 'finalizado_anticipado'];

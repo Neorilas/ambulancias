@@ -2,7 +2,7 @@
 
 const { query, transaction } = require('../../../config/database');
 
-jest.mock('../../../controllers/admin.controller', () => ({
+jest.mock('../../../services/auditoria.service', () => ({
   logAudit: jest.fn(),
   logError: jest.fn(),
 }));
@@ -27,7 +27,7 @@ const {
   volverAProgramado, motivoNoVuelveAProgramado,
 } = require('../../../controllers/trabajos.controller');
 const avisos = require('../../../services/avisosAsignacion.service');
-const { logAudit } = require('../../../controllers/admin.controller');
+const { logAudit } = require('../../../services/auditoria.service');
 const { deleteFile } = require('../../../middleware/upload.middleware');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 const { IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN } = require('../../../config/constants');

@@ -44,7 +44,7 @@
 const { query } = require('../config/database');
 const { INICIO_TARDIO_MINUTOS, FOTOS_INICIO_TARDE_MINUTOS, FIN_EVENTO_EXIGIDO_DESDE } = require('../config/constants');
 const { ahora, instanteEnEspana, anioMesEnEspana, instanteUtc } = require('../utils/fecha.utils');
-const { SQL_REVISAR_FIN_EVENTO, paramsRevisarFinEvento } = require('../controllers/asignaciones.controller');
+const { SQL_REVISAR_FIN_EVENTO, paramsRevisarFinEvento } = require('./revisionFinEvento.service');
 const logger = require('../utils/logger.utils');
 
 // 2: tiempo por técnico (asignación y en el evento). 3: jornadas por día (v39):

@@ -17,13 +17,13 @@ const { PassThrough } = require('stream');
 const DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'backups-test-'));
 process.env.BACKUPS_DIR = DIR;
 
-jest.mock('../../../controllers/admin.controller', () => ({ logAudit: jest.fn(), logError: jest.fn() }));
+jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn(), logError: jest.fn() }));
 jest.mock('../../../services/push.service', () => ({ notificarSuperadmins: jest.fn().mockResolvedValue({}) }));
 
 const { query } = require('../../../config/database');
 const { hashPassword } = require('../../../utils/password.utils');
 const push = require('../../../services/push.service');
-const { logAudit } = require('../../../controllers/admin.controller');
+const { logAudit } = require('../../../services/auditoria.service');
 const { listBackups, downloadBackup } = require('../../../controllers/backups.controller');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 
@@ -86,7 +86,7 @@ describe('backups.controller', () => {
       const antes = process.env.BACKUPS_DIR;
       jest.resetModules();
       process.env.BACKUPS_DIR = path.join(DIR, 'no-existe');
-      jest.doMock('../../../controllers/admin.controller', () => ({ logAudit: jest.fn() }));
+      jest.doMock('../../../services/auditoria.service', () => ({ logAudit: jest.fn() }));
       const ctrl = require('../../../controllers/backups.controller');
       const res = mockRes();
       await ctrl.listBackups(mockReq({ user: SUPER }), res, mockNext());

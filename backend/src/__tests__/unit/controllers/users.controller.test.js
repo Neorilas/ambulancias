@@ -2,13 +2,13 @@
 
 const { query, transaction } = require('../../../config/database');
 
-jest.mock('../../../controllers/admin.controller', () => ({
+jest.mock('../../../services/auditoria.service', () => ({
   logAudit: jest.fn(),
   logError: jest.fn(),
 }));
 
 const { listUsers, getUser, createUser, updateUser, deleteUser, resetPassword, listRoles, createRole } = require('../../../controllers/users.controller');
-const { logAudit } = require('../../../controllers/admin.controller');
+const { logAudit } = require('../../../services/auditoria.service');
 const { comparePassword, validatePasswordStrength } = require('../../../utils/password.utils');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 

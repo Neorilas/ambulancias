@@ -21,7 +21,7 @@ const cartrack              = require('../services/cartrack.service');
 const { cruzarFlota, construirRecorrido, MINUTOS_SIN_SENAL } = require('../utils/flota.utils');
 const { ahora, instanteUtc } = require('../utils/fecha.utils');
 const { normalizarMatricula } = require('../utils/matricula.utils');
-const { ORDEN_POR_NOMBRE }  = require('./vehicles.controller');
+const { ORDEN_POR_NOMBRE }  = require('../services/vehiculos.service');
 
 /**
  * Nuestros vehículos con su asignación activa, si la tienen.

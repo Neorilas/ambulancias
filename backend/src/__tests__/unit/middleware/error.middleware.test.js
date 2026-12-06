@@ -3,7 +3,7 @@
 const { notFound, errorHandler } = require('../../../middleware/error.middleware');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 
-jest.mock('../../../controllers/admin.controller', () => ({
+jest.mock('../../../services/auditoria.service', () => ({
   logAudit: jest.fn(),
   logError: jest.fn(),
 }));
@@ -66,7 +66,7 @@ describe('error.middleware', () => {
       const res = mockRes();
       errorHandler(err, req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(500);
-      const { logError } = require('../../../controllers/admin.controller');
+      const { logError } = require('../../../services/auditoria.service');
       expect(logError).toHaveBeenCalled();
     });
 
@@ -75,7 +75,7 @@ describe('error.middleware', () => {
       err.statusCode = 403;
       const req = mockReq({ method: 'GET', originalUrl: '/api/test', user: { id: 1, username: 'admin', nombre: 'Admin' } });
       const res = mockRes();
-      const { logError } = require('../../../controllers/admin.controller');
+      const { logError } = require('../../../services/auditoria.service');
       logError.mockClear();
       errorHandler(err, req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(403);
@@ -88,7 +88,7 @@ describe('error.middleware', () => {
       const res = mockRes();
       errorHandler(err, req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(500);
-      const { logError } = require('../../../controllers/admin.controller');
+      const { logError } = require('../../../services/auditoria.service');
       expect(logError).toHaveBeenCalledWith(expect.objectContaining({ userId: null, userInfo: null }));
     });
 

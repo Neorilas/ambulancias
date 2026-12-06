@@ -28,7 +28,7 @@ const { PAGINATION, TRABAJO_ESTADOS, TRABAJO_ID_PREFIX, PERMISSIONS,
         IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN, TRABAJO_SIN_CERRAR_MINUTOS } =
   require('../config/constants');
 const { hasPermission }               = require('../middleware/roles.middleware');
-const { logAudit }                    = require('./admin.controller');
+const { logAudit }                    = require('../services/auditoria.service');
 const { ahora, fechaEnEspana, anioMesEnEspana, instanteEnEspana, instanteUtc } =
   require('../utils/fecha.utils');
 const { errorMotivo }                 = require('../utils/motivo.utils');
@@ -39,7 +39,8 @@ const coordinadores                   = require('../services/coordinadores.servi
 const { FILTRO_PROPIOS, propios }     = require('../services/miembrosTrabajo.service');
 const revisionMaterial                 = require('../services/revisionMaterial.service');
 const jornadas                        = require('../services/jornadas.service');
-const asignaciones                    = require('./asignaciones.controller');
+const asignaciones                    = require('../services/asignaciones.service');
+const revisionFinEvento               = require('../services/revisionFinEvento.service');
 const logger                          = require('../utils/logger.utils');
 
 const { CERRADOS } = estadoTrabajo;
@@ -689,11 +690,11 @@ async function listTrabajos(req, res, next) {
     // pregunta ni las de los trabajos que coordina (salen a 0). Lo pidió el
     // usuario el 2026-10-11: la oficina lo tiene que ver en el listado, sin
     // entrar en el trabajo. `?revisar=fin_evento` deja solo los que tienen.
-    const revision = asignaciones.esDeRevision(req.user);
+    const revision = revisionFinEvento.esDeRevision(req.user);
     const A_REVISAR = `(SELECT COUNT(*) FROM asignaciones_libres al
                          WHERE al.trabajo_id = t.id AND al.deleted_at IS NULL
-                           AND (${asignaciones.SQL_REVISAR_FIN_EVENTO}) IS NOT NULL)`;
-    const paramsRevisar = revision ? asignaciones.paramsRevisarFinEvento(req.user.id) : [];
+                           AND (${revisionFinEvento.SQL_REVISAR_FIN_EVENTO}) IS NOT NULL)`;
+    const paramsRevisar = revision ? revisionFinEvento.paramsRevisarFinEvento(req.user.id) : [];
     if (revision && req.query.revisar === 'fin_evento') {
       where += ` AND ${A_REVISAR} > 0`;
       params.push(...paramsRevisar);

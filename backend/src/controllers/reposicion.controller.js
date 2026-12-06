@@ -25,7 +25,7 @@
 const { query } = require('../config/database');
 const { success, error, notFound } = require('../utils/response.utils');
 const { ahora } = require('../utils/fecha.utils');
-const { logAudit } = require('./admin.controller');
+const { logAudit } = require('../services/auditoria.service');
 const { huboGastoMaterial } = require('../utils/gastoMaterial');
 
 const LIMITE_REPUESTOS = 100;

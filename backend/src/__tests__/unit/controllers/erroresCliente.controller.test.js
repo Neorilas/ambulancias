@@ -4,10 +4,10 @@
  * Tests de controllers/erroresCliente.controller.js — errores que manda la app.
  */
 
-jest.mock('../../../controllers/admin.controller', () => ({ logError: jest.fn().mockResolvedValue(true) }));
+jest.mock('../../../services/auditoria.service', () => ({ logError: jest.fn().mockResolvedValue(true) }));
 
 const { query }    = require('../../../config/database');
-const { logError } = require('../../../controllers/admin.controller');
+const { logError } = require('../../../services/auditoria.service');
 const { recibirErrores, normalizar, ocurridoVerosimil, LOTE_MAX, TOPE_DIARIO } =
   require('../../../controllers/erroresCliente.controller');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');

@@ -2,7 +2,7 @@
 
 const { query, transaction } = require('../../../config/database');
 
-jest.mock('../../../controllers/admin.controller', () => ({
+jest.mock('../../../services/auditoria.service', () => ({
   logAudit: jest.fn(),
   logError: jest.fn(),
 }));
@@ -30,12 +30,13 @@ jest.mock('../../../services/avisosAsignacion.service', () => ({
 const {
   listAsignaciones, listAlarmas, getAsignacion, createAsignacion, updateAsignacion,
   catalogoMaterial, deleteAsignacion, activarAsignacion, registrarLlegada, registrarFinServicio, finalizarAsignacion, uploadEvidencia,
-  crearIncidenciaDesdeAsignacion, rolEnAsignacion, esCoordinador, leerMiembros,
+  crearIncidenciaDesdeAsignacion,
   registrarRevisionInicio, productosRevision,
 } = require('../../../controllers/asignaciones.controller');
+const { leerMiembros, rolEnAsignacion, esCoordinador } = require('../../../services/asignaciones.service');
 const avisos = require('../../../services/avisosAsignacion.service');
 const { deleteFile } = require('../../../middleware/upload.middleware');
-const { logAudit } = require('../../../controllers/admin.controller');
+const { logAudit } = require('../../../services/auditoria.service');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 const { IMAGEN_TIPOS_REQUERIDOS, IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN } =
   require('../../../config/constants');
@@ -355,7 +356,7 @@ describe('asignaciones.controller', () => {
       });
 
       it('en SQL (listado, «A revisar» e informe), la misma regla', () => {
-        const { SQL_REVISAR_FIN_EVENTO } = require('../../../controllers/asignaciones.controller');
+        const { SQL_REVISAR_FIN_EVENTO } = require('../../../services/revisionFinEvento.service');
         // Las dos ramas de «pegado» (evento y jornadas) excluyen las de solo personal
         expect(SQL_REVISAR_FIN_EVENTO.match(/al\.solo_personal = 0\s+AND al\.finalizado_at <=/g)).toHaveLength(2);
         expect(SQL_REVISAR_FIN_EVENTO.match(/THEN 'pegado'/g)).toHaveLength(2);
@@ -814,7 +815,7 @@ describe('asignaciones.controller', () => {
     });
 
     it('audita la edición con el antes y el después, notas incluidas', async () => {
-      const { logAudit } = require('../../../controllers/admin.controller');
+      const { logAudit } = require('../../../services/auditoria.service');
       mockAsignacionCompleta({ estado: 'activa', notas: 'viejas' });
       query.mockResolvedValueOnce([]); // UPDATE
       mockAsignacionCompleta({ estado: 'activa', notas: null }); // recarga
@@ -829,7 +830,7 @@ describe('asignaciones.controller', () => {
     });
 
     it('una edición que no cambia nada no deja rastro en auditoría', async () => {
-      const { logAudit } = require('../../../controllers/admin.controller');
+      const { logAudit } = require('../../../services/auditoria.service');
       const fijas = { estado: 'activa', notas: 'igual', fecha_inicio: new Date('2026-09-25T06:00:00Z'),
         fecha_fin: new Date('2026-09-25T14:00:00Z') };
       mockAsignacionCompleta(fijas);

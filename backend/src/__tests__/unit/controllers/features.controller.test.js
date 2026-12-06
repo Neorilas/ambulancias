@@ -2,12 +2,12 @@
 
 const { query } = require('../../../config/database');
 
-jest.mock('../../../controllers/admin.controller', () => ({
+jest.mock('../../../services/auditoria.service', () => ({
   logAudit: jest.fn(),
   logError: jest.fn(),
 }));
 
-const { logAudit } = require('../../../controllers/admin.controller');
+const { logAudit } = require('../../../services/auditoria.service');
 const {
   listFeatures, toggleFeature, getActiveFeatures,
 } = require('../../../controllers/features.controller');

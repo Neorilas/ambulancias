@@ -3,13 +3,13 @@
 const { query, transaction } = require('../../../config/database');
 const { hashPassword } = require('../../../utils/password.utils');
 
-jest.mock('../../../controllers/admin.controller', () => ({
+jest.mock('../../../services/auditoria.service', () => ({
   logAudit: jest.fn(),
   logError: jest.fn(),
 }));
 
 const { login, refresh, logout, me, finImpersonacion } = require('../../../controllers/auth.controller');
-const { logAudit } = require('../../../controllers/admin.controller');
+const { logAudit } = require('../../../services/auditoria.service');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 
 describe('auth.controller', () => {

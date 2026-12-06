@@ -2,8 +2,8 @@
 
 const { EventEmitter } = require('events');
 
-jest.mock('../../../controllers/admin.controller', () => ({ logAudit: jest.fn() }));
-const { logAudit } = require('../../../controllers/admin.controller');
+jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn() }));
+const { logAudit } = require('../../../services/auditoria.service');
 const { auditarAccesosDenegados } = require('../../../middleware/auditoria403.middleware');
 
 /** res mínimo que emite 'finish' como el de Express. */
