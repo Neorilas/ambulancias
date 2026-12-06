@@ -30,10 +30,10 @@ jest.mock('../../../services/avisosAsignacion.service', () => ({
 const {
   listAsignaciones, listAlarmas, getAsignacion, createAsignacion, updateAsignacion,
   catalogoMaterial, deleteAsignacion, activarAsignacion, registrarLlegada, registrarFinServicio, finalizarAsignacion, uploadEvidencia,
-  crearIncidenciaDesdeAsignacion, rolEnAsignacion, esCoordinador,
+  crearIncidenciaDesdeAsignacion,
   registrarRevisionInicio, productosRevision,
 } = require('../../../controllers/asignaciones.controller');
-const { leerMiembros } = require('../../../services/asignaciones.service');
+const { leerMiembros, rolEnAsignacion, esCoordinador } = require('../../../services/asignaciones.service');
 const avisos = require('../../../services/avisosAsignacion.service');
 const { deleteFile } = require('../../../middleware/upload.middleware');
 const { logAudit } = require('../../../services/auditoria.service');

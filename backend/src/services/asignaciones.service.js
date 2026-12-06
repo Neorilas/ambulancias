@@ -9,7 +9,8 @@
 'use strict';
 
 const { query } = require('../config/database');
-const { IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN, FOTOS_INICIO_TARDE_MINUTOS } = require('../config/constants');
+const { IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN, FOTOS_INICIO_TARDE_MINUTOS, PERMISSIONS } = require('../config/constants');
+const { hasPermission } = require('../middleware/roles.middleware');
 const { ahora, diaYHoraEnEspana, instanteUtc } = require('../utils/fecha.utils');
 const coordinadores   = require('./coordinadores.service');
 const jornadasSrv     = require('./jornadas.service');
@@ -503,6 +504,109 @@ function textoHoraPasada(asigs) {
       'en su ficha: al guardarla, vuelve sola a programada.';
 }
 
+// ============================================================
+// Quién va en la asignación y quién la opera
+// ============================================================
+
+/**
+ * Papel de un usuario en una asignación ya cargada con getAsignacionCompleta:
+ * 'responsable', 'personal' o null. Es la ÚNICA regla de acceso para quien no
+ * gestiona: ver pide ser miembro; activar, evidenciar y cerrar piden ser
+ * responsable.
+ */
+function rolEnAsignacion(asig, userId) {
+  const responsables = asig.responsables || [];
+  const personal     = asig.personal     || [];
+  if (responsables.some(r => r.id === userId)) return 'responsable';
+  if (personal.some(p => p.id === userId))     return 'personal';
+  // Red de seguridad: una fila sin miembros (no debería existir tras v23)
+  // sigue funcionando con el responsable principal.
+  if (!responsables.length && asig.user_id === userId) return 'responsable';
+  return null;
+}
+
+/**
+ * ¿Es uno de los coordinadores del trabajo de esta asignación (v35: todos
+ * cuentan, no solo el principal)? Ve la asignación entera (D2), pero serlo
+ * no le deja operarla: activar, fotos y cierre siguen pidiendo ser
+ * responsable o gestionar trabajos.
+ */
+function esCoordinador(asig, userId) {
+  return (asig?.trabajo?.coordinadores || []).some(c => c.id === userId);
+}
+
+/**
+ * ¿Puede operar la asignación (inicio, llegada, jornadas, fin, cierre)?
+ * Gestión y sus responsables, como siempre. En una de solo personal (v43)
+ * también cualquier coordinador de su trabajo (decisión del usuario,
+ * 2026-11-07: «horas en global, activa y finaliza el coordinador»). En una
+ * ambulancia, no: el coordinador la ve entera pero no la opera (D2).
+ */
+function puedeOperar(asig, user) {
+  if (hasPermission(user, PERMISSIONS.MANAGE_TRABAJOS)) return true;
+  if (rolEnAsignacion(asig, user.id) === 'responsable') return true;
+  return !!asig?.solo_personal && esCoordinador(asig, user.id);
+}
+
+/**
+ * D5: la misma ambulancia no va dos veces en un trabajo. Cuentan las
+ * asignaciones vivas: una cancelada o borrada deja volver a ponerla. Se mira
+ * en el controlador y no con un UNIQUE porque el borrado es lógico y la
+ * cancelada debe poder convivir con la nueva.
+ */
+async function vehiculoYaEnTrabajo(trabajoId, vehicleId, excluirId = 0) {
+  const [rows] = await query(
+    `SELECT id FROM asignaciones_libres
+     WHERE trabajo_id = ? AND vehicle_id = ? AND id <> ?
+       AND deleted_at IS NULL AND estado <> 'cancelada'
+     LIMIT 1`,
+    [trabajoId, vehicleId, excluirId]
+  );
+  return rows.length > 0;
+}
+
+/**
+ * Lo que impide pulsar «Inicio de la asignación» con esta ambulancia: otra
+ * asignación viva con el mismo vehículo que ya está iniciada y sin cerrar (la
+ * ambulancia está en la calle) o que lo tiene a la misma hora (doble reserva:
+ * una de las dos sobra o lleva la ambulancia equivocada). Al planificar es
+ * solo aviso (`buscarVehiculoOcupado`); al iniciar, bloqueo: es el último
+ * momento en que alguien puede darse cuenta antes de salir de base. Caso real
+ * (2026-10-30): una ambulancia estaba a la misma hora en dos trabajos
+ * duplicados y se inició la que no tocaba.
+ *
+ * «En marcha» cuenta solo hasta su fin previsto: una que se quedó sin cerrar
+ * (eso ya lo marca «Sin cerrar») no puede dejar la ambulancia bloqueada al día
+ * siguiente, y cerrarla exige sus fotos de fin, que quizá nadie puede hacer.
+ */
+async function ambulanciaEnOtroServicio(asig) {
+  const [rows] = await query(
+    `SELECT al.id, al.inicio_real_at,
+            t.identificador AS trabajo_identificador, t.nombre AS trabajo_nombre
+     FROM asignaciones_libres al
+     LEFT JOIN trabajos t ON t.id = al.trabajo_id
+     WHERE al.vehicle_id = ? AND al.id <> ?
+       AND al.deleted_at IS NULL
+       AND al.estado IN ('programada','activa')
+       AND ((al.inicio_real_at IS NOT NULL AND al.finalizado_at IS NULL AND al.fecha_fin > ?)
+            OR (al.fecha_inicio < ? AND al.fecha_fin > ?))
+     ORDER BY al.inicio_real_at IS NULL, al.fecha_inicio
+     LIMIT 1`,
+    [asig.vehicle_id, asig.id, ahora(), asig.fecha_fin, asig.fecha_inicio]
+  );
+  return (rows || [])[0] || null;
+}
+
+function textoAmbulanciaEnOtroServicio(asig, otra) {
+  const ambulancia = asig.vehiculo_alias || asig.matricula;
+  const donde = otra.trabajo_identificador
+    ? `el trabajo ${otra.trabajo_identificador} «${otra.trabajo_nombre}»`
+    : `la asignación #${otra.id}`;
+  const como = otra.inicio_real_at ? 'ya está en marcha' : 'también está asignada a la misma hora';
+  return `No se puede iniciar: la ${ambulancia} ${como} en ${donde}. ` +
+    'Comprueba que es la ambulancia que te toca y avisa a la oficina para que lo corrija.';
+}
+
 module.exports = {
   getProgreso,
   marcarFotosInicioTarde,
@@ -514,6 +618,12 @@ module.exports = {
   guardarMiembros,
   buscarSolapes,
   buscarVehiculoOcupado,
+  rolEnAsignacion,
+  esCoordinador,
+  puedeOperar,
+  vehiculoYaEnTrabajo,
+  ambulanciaEnOtroServicio,
+  textoAmbulanciaEnOtroServicio,
   haEmpezado,
   limiteVueltaProgramada,
   SQL_SIN_EMPEZAR,

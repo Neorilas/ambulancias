@@ -10,6 +10,7 @@
 const { ROLES, FIN_EVENTO_EN_BASE_MINUTOS, FIN_EVENTO_EXIGIDO_DESDE } = require('../config/constants');
 const { instanteUtc } = require('../utils/fecha.utils');
 const { hasRole } = require('../middleware/roles.middleware');
+const { rolEnAsignacion, esCoordinador } = require('./asignaciones.service');
 
 /**
  * Marca para revisar el «Fin evento/servicio» de una asignación finalizada
@@ -98,4 +99,22 @@ const SQL_REVISAR_FIN_EVENTO = `
 const paramsRevisarFinEvento = (userId) =>
   [userId, userId, userId, FIN_EVENTO_EN_BASE_MINUTOS, FIN_EVENTO_EXIGIDO_DESDE, FIN_EVENTO_EN_BASE_MINUTOS];
 
-module.exports = { marcarFinEventoEnBase, ROLES_REVISION_FIN_EVENTO, esDeRevision, SQL_REVISAR_FIN_EVENTO, paramsRevisarFinEvento };
+/**
+ * La marca de `marcarFinEventoEnBase` es para que la oficina revise a quien
+ * se olvida del botón (decisión del usuario, 2026-10-11): **solo
+ * administradores, gestores y superadmin, y nunca un coordinador del trabajo
+ * ni quien va en la ambulancia**, aunque además tenga uno de esos roles (los
+ * roles no son excluyentes). Va por rol y no por MANAGE_TRABAJOS a propósito:
+ * un permiso dado a otro rol no debe abrirla. Por eso tampoco se pone en
+ * `getAsignacionCompleta`, que devuelven también las acciones del técnico
+ * (activar, fotos, cierre): solo la añade `getAsignacion`. `al.user_id`
+ * cuenta como miembro, igual que el respaldo de rolEnAsignacion.
+ */
+function veRevisionFinEvento(user, asig) {
+  return esDeRevision(user)
+    && !rolEnAsignacion(asig, user.id)
+    && asig.user_id !== user.id
+    && !esCoordinador(asig, user.id);
+}
+
+module.exports = { marcarFinEventoEnBase, ROLES_REVISION_FIN_EVENTO, esDeRevision, SQL_REVISAR_FIN_EVENTO, paramsRevisarFinEvento, veRevisionFinEvento };
