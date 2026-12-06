@@ -21,8 +21,8 @@ const ORDEN_POR_NOMBRE = `
 
 /**
  * Ve la flota entera: quien gestiona vehículos o servicios (superadmin
- * incluido, `hasPermission` lo deja pasar). El resto, solo los vehículos de
- * los que es responsable ahora mismo.
+ * incluido, `hasPermission` lo deja pasar). El resto no ve ninguno: el acceso
+ * por «responsable del vehículo» colgaba del modelo v25 (retirado en v54).
  *
  * Es una lista BLANCA a propósito. Antes el recorte colgaba de
  * `isOperacional` (lista negra de roles de campo) y un usuario sin ningún rol
@@ -38,8 +38,7 @@ const veFlota = (user) =>
 /**
  * Quién ve las incidencias en el listado: los mismos que pueden abrirlas
  * (`GET /:id/incidencias` va con `requireAdminOrGestor`) más el superadmin.
- * No es `veFlota`: un técnico responsable de un trabajo lista su vehículo y
- * no debe enterarse por aquí de lo que la ficha le niega.
+ * No es `veFlota`: lo ven solo administrador, gestor y superadmin.
  */
 const veIncidencias = (user) =>
   [ROLES.ADMINISTRADOR, ROLES.GESTOR, ROLES.SUPERADMIN]

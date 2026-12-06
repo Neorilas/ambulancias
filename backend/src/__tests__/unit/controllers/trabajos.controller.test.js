@@ -21,9 +21,8 @@ jest.mock('../../../services/avisosAsignacion.service', () => ({
 
 const {
   listTrabajos, listTrabajosCalendario, miCalendario, getTrabajo, createTrabajo,
-  updateTrabajo, deleteTrabajo, cerrarTrabajo, activarVehiculo, finalizeVehiculo,
-  activarTrabajo, finalizeTrabajo, uploadEvidencia, misTrab,
-  estadoTrabajoDesde, vistaParaUsuario, leerVehiculos, leerAmbulancias,
+  updateTrabajo, deleteTrabajo, cerrarTrabajo, misTrab,
+  vistaParaUsuario, leerAmbulancias,
   volverAProgramado, motivoNoVuelveAProgramado,
 } = require('../../../controllers/trabajos.controller');
 const avisos = require('../../../services/avisosAsignacion.service');
@@ -69,28 +68,17 @@ function bd(reglas) {
   });
 }
 
-/** Reglas para que getTrabajoCompleto devuelva un trabajo con dos vehículos. */
-function trabajoDosVehiculos({ trabajo = {}, vehiculos, responsables, usuarios, imagenes = [] } = {}) {
+/** Reglas para que getTrabajoCompleto devuelva un trabajo, sin ambulancias. */
+function trabajoBase({ trabajo = {}, usuarios } = {}) {
   return [
     ['JOIN users u ON t.created_by = u.id', [[{
       id: 1, identificador: 'TRB-2026-0001', nombre: 'Maratón', estado: 'activo',
       descripcion: 'Cobertura de la maratón', ubicacion: 'Parque del Retiro',
       fecha_inicio: AYER(), fecha_fin: MANANA(), ...trabajo,
     }]]],
-    ['JOIN vehicles v ON tv.vehicle_id = v.id', [vehiculos || [
-      { trabajo_vehiculo_id: 101, vehicle_id: 7, responsable_user_id: 20, estado: 'activo',
-        kilometros_inicio: 1000, kilometros_fin: null, matricula: '7777AAA', vehiculo_alias: 'UVI-1' },
-      { trabajo_vehiculo_id: 102, vehicle_id: 8, responsable_user_id: 21, estado: 'programado',
-        kilometros_inicio: 2000, kilometros_fin: null, matricula: '8888BBB', vehiculo_alias: 'SVB-2' },
-    ]]],
-    ['FROM trabajo_vehiculo_responsables tvr\n     JOIN trabajo_vehiculos', [responsables || [
-      { trabajo_vehiculo_id: 101, id: 20, nombre: 'Ana' },
-      { trabajo_vehiculo_id: 102, id: 21, nombre: 'Luis' },
-    ]]],
     ['FROM trabajo_usuarios tu\n     JOIN users u', [usuarios || [
       { user_id: 30, nombre: 'Eva', roles: 'enfermero' },
     ]]],
-    ['FROM vehicle_images vi\n     JOIN vehicles v', [imagenes]],
   ];
 }
 
@@ -138,9 +126,6 @@ function conexion({ estados = [], asignaciones = [], insertId = 500,
         return [[{ id: params[0], estado: estadoTrabajo }]];
       }
       if (sql.includes('COUNT(*) AS n FROM trabajo_coordinadores')) return [[{ n: numCoordinadores }]];
-      if (sql.includes('SELECT estado FROM trabajo_vehiculos')) {
-        return [estados.map(e => ({ estado: e }))];
-      }
       if (sql.includes('FROM asignaciones_libres WHERE trabajo_id')) {
         return [asignaciones.map(e => ({ estado: e, borrada: 0 }))];
       }
@@ -166,99 +151,7 @@ describe('trabajos.controller', () => {
   // clearAllMocks NO vacía la cola de mockResolvedValueOnce; mockReset sí.
   beforeEach(() => { jest.clearAllMocks(); query.mockReset(); transaction.mockReset(); });
 
-  // ── Estado del trabajo a partir de sus vehículos ───────────
-  describe('estadoTrabajoDesde', () => {
-    it.each([
-      [[], null],
-      [['programado', 'programado'], 'programado'],
-      [['activo', 'programado'], 'activo'],
-      // Uno cerrado y otro sin empezar: el trabajo está en marcha
-      [['finalizado', 'programado'], 'activo'],
-      [['finalizado', 'finalizado'], 'finalizado'],
-      [['finalizado', 'finalizado_anticipado'], 'finalizado_anticipado'],
-    ])('%j → %s', (estados, esperado) => {
-      expect(estadoTrabajoDesde(estados)).toBe(esperado);
-    });
-  });
-
-  describe('leerVehiculos', () => {
-    it('sin campo no toca nada', () => {
-      expect(leerVehiculos(undefined)).toEqual({});
-    });
-    it('acepta varios responsables y el formato viejo de uno suelto', () => {
-      const { vehiculos } = leerVehiculos([
-        { vehicle_id: 7, responsables: [20, 21], kilometros_inicio: '100' },
-        { vehicle_id: '8', responsable_user_id: 22 },
-      ]);
-      expect(vehiculos).toEqual([
-        { vehicle_id: 7, responsables: [20, 21], kilometros_inicio: 100 },
-        { vehicle_id: 8, responsables: [22], kilometros_inicio: null },
-      ]);
-    });
-    it.each([
-      ['no es lista', 'x', 'lista'],
-      ['vehículo sin id', [{ responsables: [1] }], 'vehicle_id'],
-      ['sin responsables', [{ vehicle_id: 7, responsables: [] }], 'al menos un responsable'],
-      ['responsable inválido', [{ vehicle_id: 7, responsables: ['a'] }], 'ids de usuario'],
-      ['responsable repetido', [{ vehicle_id: 7, responsables: [2, 2] }], 'dos veces'],
-      ['vehículo repetido', [{ vehicle_id: 7, responsables: [2] }, { vehicle_id: 7, responsables: [3] }], 'mismo vehículo'],
-    ])('rechaza: %s', (_n, lista, msg) => {
-      expect(leerVehiculos(lista).error).toContain(msg);
-    });
-  });
-
   // ── Visibilidad ────────────────────────────────────────────
-  describe('vistaParaUsuario', () => {
-    const t = {
-      id: 1,
-      usuarios: [{ user_id: 30 }],
-      vehiculos: [
-        { vehicle_id: 7, responsable_user_id: 20, responsables: [{ id: 20 }],
-          kilometros_inicio: 1000, progreso_fotos: {}, vehiculo_km_actual: 1500 },
-        { vehicle_id: 8, responsable_user_id: 21, responsables: [{ id: 21 }],
-          kilometros_inicio: 2000, progreso_fotos: {} },
-      ],
-      evidencias: [{ id: 1, vehicle_id: 7 }, { id: 2, vehicle_id: 8 }],
-    };
-
-    it('gestión lo ve todo', () => {
-      const v = vistaParaUsuario(t, admin);
-      expect(v.mi_rol).toBe('gestion');
-      expect(v.vehiculos.every(x => x.detalle)).toBe(true);
-      expect(v.evidencias).toHaveLength(2);
-    });
-
-    it('un responsable ve el detalle de SU vehículo y el otro recortado', () => {
-      const v = vistaParaUsuario(t, resp1);
-      expect(v.mi_rol).toBe('responsable');
-      const [mio, otro] = v.vehiculos;
-      expect(mio).toMatchObject({ soy_responsable: true, detalle: true, kilometros_inicio: 1000 });
-      expect(otro).toMatchObject({ soy_responsable: false, detalle: false });
-      expect(otro).not.toHaveProperty('kilometros_inicio');
-      expect(otro).not.toHaveProperty('progreso_fotos');
-      expect(v.evidencias.map(e => e.id)).toEqual([1]);
-    });
-
-    it('el equipo ve la ficha y qué vehículos van, pero ninguna evidencia ni km', () => {
-      const v = vistaParaUsuario(t, equipo);
-      expect(v.mi_rol).toBe('equipo');
-      expect(v.vehiculos.every(x => !x.detalle)).toBe(true);
-      expect(v.vehiculos[0]).not.toHaveProperty('vehiculo_km_actual');
-      expect(v.vehiculos[0].responsables).toEqual([{ id: 20 }]);
-      expect(v.evidencias).toEqual([]);
-    });
-
-    it('un ajeno no lo ve, ni aunque no tenga ningún rol', () => {
-      expect(vistaParaUsuario(t, ajeno)).toBeNull();
-      expect(vistaParaUsuario(t, sinRol)).toBeNull();
-    });
-
-    it('una fila sin responsables sigue funcionando con el principal', () => {
-      const viejo = { ...t, usuarios: [], vehiculos: [{ ...t.vehiculos[0], responsables: [] }] };
-      expect(vistaParaUsuario(viejo, resp1).vehiculos[0].soy_responsable).toBe(true);
-    });
-  });
-
   // El trabajo como padre (v33): las ambulancias son asignaciones
   describe('vistaParaUsuario con asignaciones (v33)', () => {
     const A = { id: 201, vehicle_id: 7, estado: 'activa', km_inicio: 1000, inicio_real_at: AYER(),
@@ -268,7 +161,7 @@ describe('trabajos.controller', () => {
                 fecha_inicio: AYER(), progreso_fotos: { inicio: {} }, matricula: '8888BBB', vehiculo_alias: 'SVB-2',
                 responsables: [{ id: 21 }], personal: [] };
     const C = { ...B, id: 203, vehicle_id: 9, estado: 'cancelada', responsables: [{ id: 22 }], personal: [{ id: 31 }] };
-    const t = { id: 1, estado: 'activo', coordinador_user_id: 50, usuarios: [], vehiculos: [], evidencias: [],
+    const t = { id: 1, estado: 'activo', coordinador_user_id: 50, usuarios: [],
                 coordinadores: [{ id: 50 }, { id: 51 }], asignaciones: [A, B, C] };
 
     it('el responsable de A ve la suya entera; de B solo cuál es y quién va (decisión 6)', () => {
@@ -343,8 +236,8 @@ describe('trabajos.controller', () => {
 
   // ── GET /trabajos/:id ──────────────────────────────────────
   describe('getTrabajo', () => {
-    it('devuelve el trabajo con descripción, ubicación y responsables por vehículo', async () => {
-      bd(trabajoDosVehiculos());
+    it('devuelve el trabajo con descripción, ubicación y equipo', async () => {
+      bd(trabajoBase());
       const res = mockRes();
       await getTrabajo(mockReq({ params: { id: '1' }, user: admin }), res, mockNext());
 
@@ -352,8 +245,9 @@ describe('trabajos.controller', () => {
       const t = res._json.data;
       expect(t.ubicacion).toBe('Parque del Retiro');
       expect(t.descripcion).toBe('Cobertura de la maratón');
-      expect(t.vehiculos[0].responsables).toEqual([{ id: 20, nombre: 'Ana' }]);
-      expect(t.vehiculos[1].responsables).toEqual([{ id: 21, nombre: 'Luis' }]);
+      expect(t).not.toHaveProperty('vehiculos');
+      expect(t).not.toHaveProperty('evidencias');
+      expect(t).not.toHaveProperty('v25');
       expect(t.usuarios[0].roles).toEqual(['enfermero']);
     });
 
@@ -401,100 +295,27 @@ describe('trabajos.controller', () => {
       expect(res._json.data.coordinadores.map(c => c.id)).toEqual([50, 51]);
     });
 
-    // `v25` decide qué pinta la ficha: la operación del modelo anterior
-    // (TrabajoV25) o la del trabajo padre. Misma regla que cerrarTrabajo.
-    describe('v25: de qué modelo es el trabajo', () => {
-      const v25De = async (reglas) => {
-        bd(reglas);
-        const res = mockRes();
-        await getTrabajo(mockReq({ params: { id: '1' }, user: admin }), res, mockNext());
-        return res._json.data.v25;
-      };
-
-      it('con vehículos en trabajo_vehiculos, sí', async () => {
-        expect(await v25De(trabajoDosVehiculos({ trabajo: { num_asignaciones: 0 } }))).toBe(true);
-      });
-
-      it('sin vehículos, sin coordinador y sin haber tenido asignaciones (el «sin vehículos»), sí', async () => {
-        expect(await v25De(trabajoDosVehiculos({ vehiculos: [], trabajo: { num_asignaciones: 0 } }))).toBe(true);
-      });
-
-      it('con coordinador, no, aunque aún no lleve ambulancias', async () => {
-        expect(await v25De(trabajoConAsignaciones({ asignaciones: [], trabajo: { num_asignaciones: 0 } }))).toBe(false);
-      });
-
-      it('previsto (v41), no, aunque aún no tenga coordinador ni ambulancias', async () => {
-        expect(await v25De(trabajoDosVehiculos({ vehiculos: [], trabajo: { estado: 'previsto', num_asignaciones: 0 } })))
-          .toBe(false);
-      });
-
-      it('sin coordinador pero con asignaciones que tuvo (aunque estén borradas), no', async () => {
-        expect(await v25De(trabajoDosVehiculos({ vehiculos: [], trabajo: { num_asignaciones: 1 } }))).toBe(false);
-      });
-
-      it('la cuenta de asignaciones no sale en la respuesta', async () => {
-        bd(trabajoDosVehiculos({ trabajo: { num_asignaciones: 0 } }));
-        const res = mockRes();
-        await getTrabajo(mockReq({ params: { id: '1' }, user: admin }), res, mockNext());
-        expect(res._json.data).not.toHaveProperty('num_asignaciones');
-      });
-    });
-
     it('403 a quien no va en el trabajo', async () => {
-      bd(trabajoDosVehiculos());
+      bd(trabajoBase());
       const res = mockRes();
       await getTrabajo(mockReq({ params: { id: '1' }, user: ajeno }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(403);
     });
 
-    it('un responsable que NO está en el equipo entra igual', async () => {
-      bd(trabajoDosVehiculos({ usuarios: [] }));
-      const res = mockRes();
-      await getTrabajo(mockReq({ params: { id: '1' }, user: resp2 }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res._json.data.mi_rol).toBe('responsable');
-    });
-
-    it('al equipo le llega sin las fotos de los vehículos', async () => {
-      bd(trabajoDosVehiculos({ imagenes: [{ id: 1, vehicle_id: 7, momento: 'inicio', tipo_imagen: 'frontal' }] }));
+    it('quien está en el equipo del trabajo entra como equipo', async () => {
+      bd(trabajoBase({ usuarios: [{ user_id: 30, nombre: 'Eva', roles: 'enfermero' }] }));
       const res = mockRes();
       await getTrabajo(mockReq({ params: { id: '1' }, user: equipo }), res, mockNext());
-      expect(res._json.data.evidencias).toEqual([]);
-      expect(res._json.data.vehiculos[0]).not.toHaveProperty('progreso_fotos');
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res._json.data.mi_rol).toBe('equipo');
     });
 
-    describe('progreso_fotos por vehículo', () => {
-      const conImagenes = (imagenes) => {
-        bd(trabajoDosVehiculos({ imagenes }));
-        const res = mockRes();
-        return getTrabajo(mockReq({ params: { id: '1' }, user: admin }), res, mockNext())
-          .then(() => res._json.data.vehiculos);
-      };
-
-      it('sin fotos arranca a cero y lista todo lo que falta', async () => {
-        const [v7] = await conImagenes([]);
-        expect(v7.progreso_fotos.inicio).toEqual({
-          completado: 0, total: IMAGEN_TIPOS_INICIO.length,
-          faltantes: IMAGEN_TIPOS_INICIO, completo: false,
-        });
-      });
-
-      it('las fotos de un vehículo no cuentan para el de al lado', async () => {
-        const [v7, v8] = await conImagenes(
-          fotos('inicio', IMAGEN_TIPOS_INICIO).map(f => ({ ...f, vehicle_id: 7 })));
-        expect(v7.progreso_fotos.inicio.completo).toBe(true);
-        expect(v8.progreso_fotos.inicio.completado).toBe(0);
-      });
-
-      it('las fotos "general" y las repetidas no inflan el contador', async () => {
-        const [v7] = await conImagenes([
-          { vehicle_id: 7, momento: 'general', tipo_imagen: 'danos' },
-          { vehicle_id: 7, momento: 'fin', tipo_imagen: 'frontal' },
-          { vehicle_id: 7, momento: 'fin', tipo_imagen: 'frontal' },
-        ]);
-        expect(v7.progreso_fotos.fin.completado).toBe(1);
-        expect(v7.progreso_fotos.inicio.completado).toBe(0);
-      });
+    it('un trabajo sin coordinador ni ambulancias es del modelo nuevo: se cierra si ya empezó', async () => {
+      bd(trabajoBase({ trabajo: { coordinador_user_id: null } }));
+      const res = mockRes();
+      await getTrabajo(mockReq({ params: { id: '1' }, user: admin }), res, mockNext());
+      expect(res._json.data.puede_cerrar).toBe(true);
+      expect(res._json.data).not.toHaveProperty('num_asignaciones');
     });
   });
 
@@ -505,11 +326,11 @@ describe('trabajos.controller', () => {
       const res = mockRes();
       await listTrabajos(mockReq({ query: {}, user: admin }), res, mockNext());
       expect(res._json.data).toHaveLength(2);
-      expect(query.mock.calls[0][0]).not.toContain('trabajo_vehiculo_responsables');
+      expect(query.mock.calls[0][0]).not.toContain('trabajo_vehiculo');
     });
 
     it.each([['un técnico', resp1], ['un usuario sin rol', sinRol]])(
-      '%s solo ve los suyos: coordina, va en una ambulancia, o equipo/responsable (v25)', async (_n, user) => {
+      '%s solo ve los suyos: coordina, va en una ambulancia o está en el equipo', async (_n, user) => {
         bd([['COUNT(*) AS total', [[{ total: 0 }]]]]);
         await listTrabajos(mockReq({ query: {}, user }), mockRes(), mockNext());
         const [sql, params] = query.mock.calls[0];
@@ -520,8 +341,8 @@ describe('trabajos.controller', () => {
         // Una ambulancia cancelada ya no lleva a nadie
         expect(sql).toContain("alp.estado <> 'cancelada'");
         expect(sql).toContain('trabajo_usuarios tu');
-        expect(sql).toContain('trabajo_vehiculo_responsables tvr');
-        expect(params).toEqual([user.id, user.id, user.id, user.id]);
+        expect(sql).not.toContain('trabajo_vehiculo');
+        expect(params).toEqual([user.id, user.id, user.id]);
       });
 
     it('aplica los filtros, y la búsqueda mira también la ubicación', async () => {
@@ -659,7 +480,7 @@ describe('trabajos.controller', () => {
       expect(sql).toContain("CASE WHEN t.estado = 'activo' THEN 0 ELSE 1 END ASC");
       expect(sql).toContain(
         "CASE WHEN t.estado IN ('finalizado','finalizado_anticipado') THEN NULL ELSE t.fecha_inicio END ASC");
-      // Entre los cerrados, el último cerrado primero; un v25 no tiene cerrado_at
+      // Entre los cerrados, el último cerrado primero; los de antes de v33 no tienen cerrado_at
       expect(sql).toContain('COALESCE(t.cerrado_at, t.fecha_fin) DESC');
       // Desempate único, o la paginación repite o pierde filas
       expect(sql).toMatch(/t\.id ASC LIMIT \? OFFSET \?/);
@@ -680,8 +501,8 @@ describe('trabajos.controller', () => {
       bd([]);
       await listTrabajosCalendario(mockReq({ query: { year: '2026', month: '4' }, user: resp1 }), mockRes(), mockNext());
       const [sql, params] = query.mock.calls[0];
-      expect(sql).toContain('trabajo_vehiculo_responsables');
-      expect(params.slice(2)).toEqual([20, 20, 20, 20]);
+      expect(sql).not.toContain('trabajo_vehiculo');
+      expect(params.slice(2)).toEqual([20, 20, 20]);
     });
 
     it('diciembre pasa a enero del año siguiente', async () => {
@@ -712,19 +533,17 @@ describe('trabajos.controller', () => {
               fecha_inicio: new Date('2026-10-03T18:00:00Z'), fecha_fin: new Date('2026-10-03T23:00:00Z') },
           ]]],
           [SIN_AMBULANCIA, [[
-            { trabajo_id: 3, nombre: 'Feria', soy_coordinador: 1, en_equipo: 0,
+            { trabajo_id: 3, nombre: 'Feria', soy_coordinador: 1,
               fecha_inicio: new Date('2026-10-10T08:00:00Z'), fecha_fin: new Date('2026-10-12T20:00:00Z') },
-            { trabajo_id: 4, nombre: 'Romería', soy_coordinador: 0, en_equipo: 1,
+            { trabajo_id: 4, nombre: 'Romería', soy_coordinador: 0,
               fecha_inicio: new Date('2026-10-20T08:00:00Z'), fecha_fin: new Date('2026-10-20T20:00:00Z') },
-            { trabajo_id: 5, nombre: 'Antiguo', soy_coordinador: 0, en_equipo: 0,
-              fecha_inicio: new Date('2026-10-25T08:00:00Z'), fecha_fin: new Date('2026-10-25T20:00:00Z') },
           ]]]]);
       const res = mockRes();
       await miCalendario(mockReq({ query: { year: '2026', month: '10' }, user: resp1 }), res, mockNext());
 
       const entradas = res._json.data;
       expect(entradas.map(e => [e.trabajo_id, e.mi_papel])).toEqual([
-        [2, 'equipo'], [3, 'coordinador'], [1, 'responsable'], [4, 'equipo_trabajo'], [5, 'v25'],
+        [2, 'equipo'], [3, 'coordinador'], [1, 'responsable'], [4, 'equipo_trabajo'],
       ]);
       expect(entradas[0]).toMatchObject({ asignacion_id: 202, vehiculo: 'SVB-2' });
       expect(entradas[0]).not.toHaveProperty('rol');
@@ -737,8 +556,8 @@ describe('trabajos.controller', () => {
       await miCalendario(mockReq({ query: { year: '2026', month: '10' }, user: admin }), mockRes(), mockNext());
       const [[sqlAmb, paramsAmb], [sqlSin, paramsSin]] = query.mock.calls;
       expect(paramsAmb[0]).toBe(1);
-      expect(sqlSin).toContain('trabajo_vehiculo_responsables');
-      expect(paramsSin).toEqual([1, 1, expect.any(Date), expect.any(Date), 1, 1, 1, 1, 1]);
+      expect(sqlSin).not.toContain('trabajo_vehiculo');
+      expect(paramsSin).toEqual([1, expect.any(Date), expect.any(Date), 1, 1, 1, 1]);
       expect(sqlAmb + sqlSin).not.toContain("t.estado IN");
       // Una ambulancia cancelada ya no lleva a nadie
       expect(sqlAmb).toContain("a.estado <> 'cancelada'");
@@ -776,9 +595,8 @@ describe('trabajos.controller', () => {
 
       const [sql, params] = query.mock.calls[1];
       expect(sql).toContain("t.estado IN ('programado', 'activo', 'pendiente_cierre')");
-      expect(params).toEqual([20, 20, 20, 20, 20, 20, 20, 20, 0]);
-      // Modelo v25: los vehículos que lleva y no ha cerrado
-      expect(sql).toContain('AS mis_vehiculos_v25');
+      expect(params).toEqual([20, 20, 20, 20, 20, 20, 0]);
+      expect(sql).not.toContain('trabajo_vehiculo');
       const [, paramsMias] = query.mock.calls[2];
       expect(paramsMias).toEqual([20, 1, 2]);
     });
@@ -901,7 +719,7 @@ describe('trabajos.controller', () => {
       ['SELECT id FROM vehicles WHERE id IN', (params) => [params.map(id => ({ id }))]],
       ['FROM users', (params) => [params.map(id => ({ id }))]],
       ['trabajo_coordinador_apellidos', [[{ id: 11, user_id: 20, vehicle_id: 7, trabajo_id: 10 }]]],
-      ...trabajoDosVehiculos({ vehiculos: [] }),
+      ...trabajoBase(),
     ];
 
     it('guarda el enlace de Google Maps junto a la ubicación', async () => {
@@ -971,7 +789,7 @@ describe('trabajos.controller', () => {
       const miembros = ejecutadas.find(e => e.sql.includes('INSERT INTO asignacion_usuarios'));
       expect(miembros.params).toEqual([11, 20, 'responsable', 0, 11, 21, 'responsable', 1, 11, 30, 'personal', 0]);
       expect(ejecutadas.find(e => e.sql.includes('UPDATE trabajos SET estado')).params[0]).toBe('programado');
-      // Nada del modelo v25
+      // Nada del modelo anterior
       expect(ejecutadas.some(e => e.sql.includes('trabajo_vehiculos (') || e.sql.includes('trabajo_usuarios'))).toBe(false);
 
       expect(avisos.avisarAsignacionNueva).toHaveBeenCalledWith(
@@ -1190,12 +1008,11 @@ describe('trabajos.controller', () => {
   // ── PUT /trabajos/:id ──────────────────────────────────────
   describe('updateTrabajo', () => {
     const existente = (estado = 'programado', extra = {}) =>
-      ['AS num_asignaciones',
+      ['FROM trabajos WHERE id = ? AND deleted_at IS NULL',
        [[{ id: 1, estado, fecha_inicio: new Date('2026-10-15T08:00:00Z'),
            fecha_fin: new Date('2026-10-15T20:00:00Z'), coordinador_user_id: null,
            num_asignaciones: 0, ...extra }]]];
     const usuariosOk = ['FROM users', (params) => [params.map(id => ({ id }))]];
-    const actuales = (filas) => ['AS fotos', [filas]];
     const coordsActuales = (...ids) =>
       ['SELECT user_id FROM trabajo_coordinadores', [ids.map(user_id => ({ user_id }))]];
 
@@ -1230,7 +1047,7 @@ describe('trabajos.controller', () => {
       afterAll(() => { process.env.TZ = tzOriginal; });
 
       it('un fin sin zona 1 h después del inicio guardado NO se rechaza', async () => {
-        bd([existente(), ...trabajoDosVehiculos()]);
+        bd([existente(), ...trabajoBase()]);
         conexion();
         const res = mockRes();
         await updateTrabajo(mockReq({ params: { id: '1' },
@@ -1248,7 +1065,7 @@ describe('trabajos.controller', () => {
     });
 
     it('actualiza los campos y NO acepta un estado puesto a mano', async () => {
-      bd([existente(), ...trabajoDosVehiculos()]);
+      bd([existente(), ...trabajoBase()]);
       const { ejecutadas } = conexion();
       const res = mockRes();
       await updateTrabajo(mockReq({ params: { id: '1' },
@@ -1267,7 +1084,7 @@ describe('trabajos.controller', () => {
       };
 
       it('las guarda, y con null las quita', async () => {
-        bd([existente(), ...trabajoDosVehiculos()]);
+        bd([existente(), ...trabajoBase()]);
         let { ejecutadas } = conexion();
         await updateTrabajo(mockReq({ params: { id: '1' },
           body: { evento_inicio: '2026-10-15T11:00', evento_fin: '2026-10-15T12:00' }, user: admin }),
@@ -1276,7 +1093,7 @@ describe('trabajos.controller', () => {
         expect(upd.sql).toContain('evento_inicio = ?, evento_fin = ?');
         expect(upd.params).toEqual(['2026-10-15T11:00', '2026-10-15T12:00', 1]);
 
-        bd([existente('programado', conEvento), ...trabajoDosVehiculos()]);
+        bd([existente('programado', conEvento), ...trabajoBase()]);
         ({ ejecutadas } = conexion());
         await updateTrabajo(mockReq({ params: { id: '1' },
           body: { evento_inicio: null, evento_fin: null }, user: admin }), mockRes(), mockNext());
@@ -1285,7 +1102,7 @@ describe('trabajos.controller', () => {
       });
 
       it('sin el campo no las toca', async () => {
-        bd([existente('programado', conEvento), ...trabajoDosVehiculos()]);
+        bd([existente('programado', conEvento), ...trabajoBase()]);
         const { ejecutadas } = conexion();
         await updateTrabajo(mockReq({ params: { id: '1' }, body: { nombre: 'Otro' }, user: admin }),
           mockRes(), mockNext());
@@ -1304,7 +1121,7 @@ describe('trabajos.controller', () => {
     });
 
     it('guarda el enlace de Google Maps recortado, y en blanco lo borra', async () => {
-      bd([existente(), ...trabajoDosVehiculos()]);
+      bd([existente(), ...trabajoBase()]);
       const { ejecutadas } = conexion();
       await updateTrabajo(mockReq({ params: { id: '1' },
         body: { ubicacion_url: ' https://maps.app.goo.gl/abc123 ' }, user: admin }), mockRes(), mockNext());
@@ -1312,60 +1129,23 @@ describe('trabajos.controller', () => {
       expect(upd.sql).toContain('ubicacion_url = ?');
       expect(upd.params).toEqual(['https://maps.app.goo.gl/abc123', 1]);
 
-      bd([existente(), ...trabajoDosVehiculos()]);
+      bd([existente(), ...trabajoBase()]);
       const otra = conexion();
       await updateTrabajo(mockReq({ params: { id: '1' },
         body: { ubicacion_url: '' }, user: admin }), mockRes(), mockNext());
       expect(otra.ejecutadas.find(e => e.sql.startsWith('UPDATE trabajos SET')).params).toEqual([null, 1]);
     });
 
-    it('conserva la fila de un vehículo que sigue: estado y fotos no se pierden', async () => {
-      bd([existente(), usuariosOk,
-          actuales([{ id: 101, vehicle_id: 7, estado: 'activo', fotos: 7, matricula: '7777AAA' }]),
-          ...trabajoDosVehiculos()]);
-      const { ejecutadas } = conexion({ estados: ['activo'] });
-      const res = mockRes();
-      await updateTrabajo(mockReq({ params: { id: '1' },
-        body: { vehiculos: [{ vehicle_id: 7, responsables: [21, 20] }] }, user: admin }), res, mockNext());
-
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(ejecutadas.some(e => e.sql.includes('DELETE FROM trabajo_vehiculos'))).toBe(false);
-      const principal = ejecutadas.find(e => e.sql.includes('SET responsable_user_id'));
-      expect(principal.params).toEqual([21, 101]);
-      // Ya activo: el km de inicio no se reescribe
-      expect(ejecutadas.some(e => e.sql.includes('SET kilometros_inicio'))).toBe(false);
-    });
-
-    it('quita un vehículo sin empezar ni fotos y añade otro nuevo', async () => {
-      bd([existente(), usuariosOk,
-          actuales([{ id: 101, vehicle_id: 7, estado: 'programado', fotos: 0, matricula: '7777AAA' }]),
-          ...trabajoDosVehiculos()]);
-      const { ejecutadas } = conexion({ estados: ['programado'] });
-      await updateTrabajo(mockReq({ params: { id: '1' },
-        body: { vehiculos: [{ vehicle_id: 9, responsables: [20] }] }, user: admin }), mockRes(), mockNext());
-
-      const borrado = ejecutadas.find(e => e.sql.includes('DELETE FROM trabajo_vehiculos'));
-      expect(borrado.params).toEqual([101]);
-      expect(ejecutadas.find(e => e.sql.includes('INSERT INTO trabajo_vehiculos')).params)
-        .toEqual([1, 9, 20, null]);
-      expect(ejecutadas.some(e => e.sql.includes('SELECT estado FROM trabajo_vehiculos'))).toBe(true);
-    });
-
-    it.each([
-      ['ya ha empezado', { estado: 'activo', fotos: 0 }],
-      ['tiene fotos subidas', { estado: 'programado', fotos: 3 }],
-    ])('400 al quitar un vehículo que %s', async (_n, fila) => {
-      bd([existente(), usuariosOk,
-          actuales([{ id: 101, vehicle_id: 7, matricula: '7777AAA', ...fila }])]);
+    it('400 si llegan vehiculos (formulario anterior a v33), sea cual sea el trabajo', async () => {
+      bd([existente('activo', { coordinador_user_id: 50 })]);
       const res = mockRes();
       await updateTrabajo(mockReq({ params: { id: '1' }, body: { vehiculos: [] }, user: admin }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res._json.message).toContain('7777AAA');
       expect(transaction).not.toHaveBeenCalled();
     });
 
     it('rehace el equipo', async () => {
-      bd([existente(), usuariosOk, ...trabajoDosVehiculos()]);
+      bd([existente(), usuariosOk, ...trabajoBase()]);
       const { ejecutadas } = conexion();
       await updateTrabajo(mockReq({ params: { id: '1' }, body: { usuarios: [30, 31] }, user: admin }),
         mockRes(), mockNext());
@@ -1374,19 +1154,11 @@ describe('trabajos.controller', () => {
     });
 
     it('quien ya iba no bloquea la edición aunque esté de baja', async () => {
-      bd([existente(), ['UNION', [[{ user_id: 30 }]]], ['FROM users', [[]]], ...trabajoDosVehiculos()]);
+      bd([existente(), ['FROM trabajo_usuarios tu WHERE tu.trabajo_id', [[{ user_id: 30 }]]], ['FROM users', [[]]], ...trabajoBase()]);
       conexion();
       const res = mockRes();
       await updateTrabajo(mockReq({ params: { id: '1' }, body: { usuarios: [30] }, user: admin }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
-    });
-
-    it('400 si un vehículo viene sin responsables', async () => {
-      bd([existente()]);
-      const res = mockRes();
-      await updateTrabajo(mockReq({ params: { id: '1' },
-        body: { vehiculos: [{ vehicle_id: 7, responsables: [] }] }, user: admin }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
     });
 
     it('400 si un nuevo miembro no existe', async () => {
@@ -1404,8 +1176,8 @@ describe('trabajos.controller', () => {
     });
 
     it('cambia los coordinadores, comprobando que los nuevos existen y están activos', async () => {
-      bd([existente('activo', { coordinador_user_id: 50, num_asignaciones: 2 }), coordsActuales(50),
-          usuariosOk, ...trabajoDosVehiculos()]);
+      bd([existente('activo', { coordinador_user_id: 50 }), coordsActuales(50),
+          usuariosOk, ...trabajoBase()]);
       const { ejecutadas } = conexion();
       const res = mockRes();
       await updateTrabajo(mockReq({ params: { id: '1' }, body: { coordinadores: [52, 51] }, user: admin }), res, mockNext());
@@ -1433,7 +1205,7 @@ describe('trabajos.controller', () => {
       const previsto = (extra = {}) => existente('previsto', extra);
 
       it('ponerle coordinador con una ambulancia ya puesta lo pasa a programado', async () => {
-        bd([previsto({ num_asignaciones: 1 }), coordsActuales(), usuariosOk, ...trabajoDosVehiculos()]);
+        bd([previsto(), coordsActuales(), usuariosOk, ...trabajoBase()]);
         const { ejecutadas } = conexion({ asignaciones: ['programada'], estadoTrabajo: 'previsto', numCoordinadores: 1 });
         const res = mockRes();
         await updateTrabajo(mockReq({ params: { id: '1' }, body: { coordinadores: [50] }, user: admin }), res, mockNext());
@@ -1448,7 +1220,7 @@ describe('trabajos.controller', () => {
       });
 
       it('ponerle coordinador sin ambulancias lo deja previsto', async () => {
-        bd([previsto(), coordsActuales(), usuariosOk, ...trabajoDosVehiculos()]);
+        bd([previsto(), coordsActuales(), usuariosOk, ...trabajoBase()]);
         const { ejecutadas } = conexion({ estadoTrabajo: 'previsto', numCoordinadores: 1 });
         await updateTrabajo(mockReq({ params: { id: '1' }, body: { coordinadores: [50] }, user: admin }),
           mockRes(), mockNext());
@@ -1456,7 +1228,7 @@ describe('trabajos.controller', () => {
       });
 
       it('se edita sin coordinador (no se le exige) y no recalcula nada', async () => {
-        bd([previsto(), usuariosOk, ...trabajoDosVehiculos()]);
+        bd([previsto(), usuariosOk, ...trabajoBase()]);
         const { ejecutadas } = conexion({ estadoTrabajo: 'previsto' });
         const res = mockRes();
         await updateTrabajo(mockReq({ params: { id: '1' }, body: { nombre: 'Maratón 2027' }, user: admin }),
@@ -1465,21 +1237,15 @@ describe('trabajos.controller', () => {
         expect(ejecutadas.some(e => e.sql.includes('SELECT id, estado FROM trabajos'))).toBe(false);
       });
 
-      it('es del modelo nuevo: no acepta los vehículos del v25', async () => {
-        bd([previsto()]);
-        const res = mockRes();
-        await updateTrabajo(mockReq({ params: { id: '1' }, body: { vehiculos: [] }, user: admin }), res, mockNext());
-        expect(res.status).toHaveBeenCalledWith(400);
-      });
     });
 
     it('la lista que manda es la releída dentro de la transacción, no la de antes', async () => {
       // Antes de bloquear había [50, 52]; dentro, otra edición ya ha quitado al 52
       let lecturas = 0;
-      bd([existente('activo', { coordinador_user_id: 50, num_asignaciones: 2 }),
+      bd([existente('activo', { coordinador_user_id: 50 }),
           ['SELECT user_id FROM trabajo_coordinadores', () => [(++lecturas === 1 ? [50, 52] : [50])
             .map(user_id => ({ user_id }))]],
-          usuariosOk, ...trabajoDosVehiculos()]);
+          usuariosOk, ...trabajoBase()]);
       const { ejecutadas } = conexion();
       await updateTrabajo(mockReq({ params: { id: '1' }, body: { coordinador_user_id: 51 }, user: admin }),
         mockRes(), mockNext());
@@ -1488,8 +1254,8 @@ describe('trabajos.controller', () => {
     });
 
     it('mandar la misma lista no reescribe nada ni lo apunta como cambio', async () => {
-      bd([existente('activo', { coordinador_user_id: 50, num_asignaciones: 2 }), coordsActuales(50, 51),
-          usuariosOk, ...trabajoDosVehiculos()]);
+      bd([existente('activo', { coordinador_user_id: 50 }), coordsActuales(50, 51),
+          usuariosOk, ...trabajoBase()]);
       const { ejecutadas } = conexion();
       await updateTrabajo(mockReq({ params: { id: '1' }, body: { coordinadores: [50, 51], nombre: 'X' }, user: admin }),
         mockRes(), mockNext());
@@ -1499,8 +1265,8 @@ describe('trabajos.controller', () => {
     });
 
     it('añadir un coordinador solo avisa al que entra, no a quien ya lo era', async () => {
-      bd([existente('activo', { coordinador_user_id: 50, num_asignaciones: 2 }), coordsActuales(50),
-          usuariosOk, ...trabajoDosVehiculos()]);
+      bd([existente('activo', { coordinador_user_id: 50 }), coordsActuales(50),
+          usuariosOk, ...trabajoBase()]);
       const { ejecutadas } = conexion();
       await updateTrabajo(mockReq({ params: { id: '1' }, body: { coordinadores: [50, 51] }, user: admin }),
         mockRes(), mockNext());
@@ -1510,8 +1276,8 @@ describe('trabajos.controller', () => {
     });
 
     it('el formato viejo (coordinador suelto) solo cambia el principal y conserva a los demás', async () => {
-      bd([existente('activo', { coordinador_user_id: 50, num_asignaciones: 2 }), coordsActuales(50, 52),
-          usuariosOk, ...trabajoDosVehiculos()]);
+      bd([existente('activo', { coordinador_user_id: 50 }), coordsActuales(50, 52),
+          usuariosOk, ...trabajoBase()]);
       const { ejecutadas } = conexion();
       await updateTrabajo(mockReq({ params: { id: '1' }, body: { coordinador_user_id: 51 }, user: admin }),
         mockRes(), mockNext());
@@ -1521,8 +1287,8 @@ describe('trabajos.controller', () => {
     });
 
     it('sin tocar los coordinadores no se reescriben ni se avisa a nadie', async () => {
-      bd([existente('activo', { coordinador_user_id: 50, num_asignaciones: 2 }), coordsActuales(50),
-          usuariosOk, ...trabajoDosVehiculos()]);
+      bd([existente('activo', { coordinador_user_id: 50 }), coordsActuales(50),
+          usuariosOk, ...trabajoBase()]);
       const { ejecutadas } = conexion();
       await updateTrabajo(mockReq({ params: { id: '1' }, body: { nombre: 'X' }, user: admin }), mockRes(), mockNext());
       expect(ejecutadas.some(e => e.sql.includes('trabajo_coordinadores'))).toBe(false);
@@ -1530,8 +1296,8 @@ describe('trabajos.controller', () => {
     });
 
     it('mandar el mismo coordinador que ya tenía no le avisa otra vez', async () => {
-      bd([existente('activo', { coordinador_user_id: 50, num_asignaciones: 2 }), coordsActuales(50),
-          usuariosOk, ...trabajoDosVehiculos()]);
+      bd([existente('activo', { coordinador_user_id: 50 }), coordsActuales(50),
+          usuariosOk, ...trabajoBase()]);
       conexion();
       await updateTrabajo(mockReq({ params: { id: '1' }, body: { coordinador_user_id: 50, nombre: 'X' }, user: admin }),
         mockRes(), mockNext());
@@ -1539,8 +1305,8 @@ describe('trabajos.controller', () => {
     });
 
     it('un coordinador que ya lo era no bloquea la edición aunque esté de baja', async () => {
-      bd([existente('activo', { coordinador_user_id: 50, num_asignaciones: 2 }), coordsActuales(50, 52),
-          ['FROM users', [[]]], ...trabajoDosVehiculos()]);
+      bd([existente('activo', { coordinador_user_id: 50 }), coordsActuales(50, 52),
+          ['FROM users', [[]]], ...trabajoBase()]);
       conexion();
       const res = mockRes();
       await updateTrabajo(mockReq({ params: { id: '1' }, body: { coordinadores: [50, 52] }, user: admin }), res, mockNext());
@@ -1560,8 +1326,8 @@ describe('trabajos.controller', () => {
     });
 
     it('el coordinador nuevo que entra a la vez en el equipo recibe solo el suyo', async () => {
-      bd([existente('activo', { coordinador_user_id: 50, num_asignaciones: 2 }), coordsActuales(50),
-          ['UNION', [[]]], usuariosOk, ...trabajoDosVehiculos()]);
+      bd([existente('activo', { coordinador_user_id: 50 }), coordsActuales(50),
+          ['FROM trabajo_usuarios tu WHERE tu.trabajo_id', [[]]], usuariosOk, ...trabajoBase()]);
       conexion();
       await updateTrabajo(mockReq({ params: { id: '1' }, body: { coordinador_user_id: 51, usuarios: [51, 31] }, user: admin }),
         mockRes(), mockNext());
@@ -1576,20 +1342,9 @@ describe('trabajos.controller', () => {
       expect(res.status).toHaveBeenCalledWith(400);
     });
 
-    it.each([
-      ['con asignaciones', { num_asignaciones: 2 }],
-      ['con coordinador y sin ambulancias', { coordinador_user_id: 50 }],
-    ])('del modelo nuevo (%s) no acepta vehiculos del v25', async (_n, extra) => {
-      bd([existente('activo', extra)]);
-      const res = mockRes();
-      await updateTrabajo(mockReq({ params: { id: '1' }, body: { vehiculos: [] }, user: admin }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(transaction).not.toHaveBeenCalled();
-    });
-
     it('el equipo del trabajo se cambia, y solo avisa a quien entra', async () => {
-      bd([existente('activo', { coordinador_user_id: 50, num_asignaciones: 2 }),
-          ['UNION', [[{ user_id: 30 }]]], usuariosOk, ...trabajoDosVehiculos()]);
+      bd([existente('activo', { coordinador_user_id: 50 }),
+          ['FROM trabajo_usuarios tu WHERE tu.trabajo_id', [[{ user_id: 30 }]]], usuariosOk, ...trabajoBase()]);
       const { ejecutadas } = conexion();
       const res = mockRes();
       await updateTrabajo(mockReq({ params: { id: '1' }, body: { usuarios: [30, 31] }, user: admin }), res, mockNext());
@@ -1669,11 +1424,11 @@ describe('trabajos.controller', () => {
   describe('cerrarTrabajo', () => {
     // Coordinan 50 (principal) y 51; `soy_coordinador` lo calcula el SQL con
     // el id de quien pide, que es el primer parámetro
-    const fila = (extra = {}, coordinadores = [50, 51]) => ['AS num_vehiculos_v25', (params) =>
+    const fila = (extra = {}, coordinadores = [50, 51]) => ['AS soy_coordinador', (params) =>
       [[{ id: 1, identificador: 'TRB-2026-0002', nombre: 'Maratón', estado: 'pendiente_cierre',
           fecha_inicio: AYER(), coordinador_user_id: coordinadores[0] ?? null,
           soy_coordinador: coordinadores.includes(params[0]) ? 1 : 0,
-          num_vehiculos_v25: 0, num_asignaciones: 2, ...extra }]]];
+          ...extra }]]];
     const estados = (...lista) => ['SELECT estado FROM asignaciones_libres', [lista.map(estado => ({ estado }))]];
     const cerrado = ['SET estado = ?, cerrado_at', [{ affectedRows: 1 }]];
     const cerrar = async (user) => {
@@ -1700,7 +1455,7 @@ describe('trabajos.controller', () => {
     });
 
     it('un previsto (v41) no se cierra: no se ha hecho nada, se elimina', async () => {
-      bd([fila({ estado: 'previsto', coordinador_user_id: null, num_asignaciones: 0 }, []), estados()]);
+      bd([fila({ estado: 'previsto', coordinador_user_id: null }, []), estados()]);
       const res = await cerrar(admin);
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res._json.message).toContain('previsto');
@@ -1709,7 +1464,7 @@ describe('trabajos.controller', () => {
     it('el segundo coordinador también lo cierra, y no cuenta como gestión', async () => {
       bd([fila(), estados('finalizada'), cerrado, ...trabajoConAsignaciones()]);
       expect((await cerrar(coord2)).status).toHaveBeenCalledWith(200);
-      const [sql, params] = query.mock.calls.find(([q]) => q.includes('AS num_vehiculos_v25'));
+      const [sql, params] = query.mock.calls.find(([q]) => q.includes('AS soy_coordinador'));
       expect(sql).toContain('FROM trabajo_coordinadores tco');
       expect(params).toEqual([51, 1]);
       expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
@@ -1738,11 +1493,8 @@ describe('trabajos.controller', () => {
       expect(query.mock.calls.some(([q]) => q.includes('cerrado_at'))).toBe(false);
     });
 
-    it('400 si ya está cerrado; 400 si es del modelo anterior; 404 si no existe', async () => {
+    it('400 si ya está cerrado; 404 si no existe', async () => {
       bd([fila({ estado: 'finalizado' }), estados('finalizada')]);
-      expect((await cerrar(coord)).status).toHaveBeenCalledWith(400);
-
-      bd([fila({ estado: 'activo', num_vehiculos_v25: 2 }), estados()]);
       expect((await cerrar(coord)).status).toHaveBeenCalledWith(400);
 
       bd([]);
@@ -1774,338 +1526,9 @@ describe('trabajos.controller', () => {
       expect(logAudit).not.toHaveBeenCalled();
     });
 
-    it('un trabajo v25 sin vehículos ni coordinador no se cierra por aquí (se saltaría el motivo)', async () => {
-      bd([fila({ estado: 'activo', num_asignaciones: 0 }, []), estados()]);
-      const res = await cerrar(admin);
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res._json.message).toContain('modelo anterior');
-    });
-  });
-
-  // ── Ciclo de vida por vehículo ─────────────────────────────
-  const filaVehiculo = (extra = {}) => ['FROM trabajo_vehiculos tv\n     JOIN trabajos t ON t.id = tv.trabajo_id\n     JOIN vehicles v',
-    [[{ id: 101, trabajo_id: 1, vehicle_id: 7, estado: 'activo', inicio_real_at: null,
-        kilometros_inicio: 1000, vehiculo_km_actual: 1100, matricula: '7777AAA',
-        fecha_inicio: AYER(), fecha_fin: AYER(), ...extra }]]];
-  const esResponsable = (si = true) =>
-    ['FROM trabajo_vehiculo_responsables WHERE trabajo_vehiculo_id', [si ? [{ ok: 1 }] : []]];
-  const reqVeh = (user, body = {}) => mockReq({ params: { id: '1', vehicleId: '7' }, body, user });
-
-  describe('activarVehiculo', () => {
-    it('404 si el vehículo no va en ese trabajo', async () => {
-      bd([]);
-      const res = mockRes();
-      await activarVehiculo(reqVeh(admin), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(404);
-    });
-
-    it('403 a quien no es responsable de ESE vehículo', async () => {
-      bd([filaVehiculo({ estado: 'programado' }), esResponsable(false)]);
-      const res = mockRes();
-      await activarVehiculo(reqVeh(resp2), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(403);
-    });
-
-    it('el responsable activa SOLO su vehículo y el trabajo pasa a activo', async () => {
-      bd([filaVehiculo({ estado: 'programado', fecha_inicio: new Date(Date.now() + 3600e3) }),
-          esResponsable(), ...trabajoDosVehiculos()]);
-      const { ejecutadas } = conexion({ estados: ['activo', 'programado'] });
-      const res = mockRes();
-      await activarVehiculo(reqVeh(resp1), res, mockNext());
-
-      expect(res.status).toHaveBeenCalledWith(200);
-      const act = ejecutadas.find(e => e.sql.includes('UPDATE trabajo_vehiculos'));
-      expect(act.sql).toContain('inicio_real_at = COALESCE(inicio_real_at, ?)');
-      expect(act.params[2]).toBe(101);
-      const sinc = ejecutadas.find(e => e.sql.includes('UPDATE trabajos SET estado'));
-      expect(sinc.params).toEqual(['activo', 1, 'activo']);
-      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'activate_trabajo_vehiculo' }));
-    });
-
-    it('si el cron ya lo activó, el responsable solo sella la hora real', async () => {
-      bd([filaVehiculo({ estado: 'activo' }), esResponsable(), ...trabajoDosVehiculos()]);
-      conexion({ estados: ['activo'] });
-      const res = mockRes();
-      await activarVehiculo(reqVeh(resp1), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(200);
-    });
-
-    it('400 si ya cerró', async () => {
-      bd([filaVehiculo({ estado: 'finalizado' }), esResponsable()]);
-      const res = mockRes();
-      await activarVehiculo(reqVeh(resp1), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-    });
-
-    it('400 al responsable que se adelanta más de 24 h', async () => {
-      bd([filaVehiculo({ estado: 'programado', fecha_inicio: new Date(Date.now() + 48 * 3600e3) }),
-          esResponsable()]);
-      const res = mockRes();
-      await activarVehiculo(reqVeh(resp1), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res._json.message).toContain('24 horas');
-    });
-
-    it('gestión no tiene ventana de 24 h ni necesita ser responsable', async () => {
-      bd([filaVehiculo({ estado: 'programado', fecha_inicio: new Date(Date.now() + 48 * 3600e3) }),
-          ...trabajoDosVehiculos()]);
-      conexion({ estados: ['activo'] });
-      const res = mockRes();
-      await activarVehiculo(reqVeh(admin), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(200);
-    });
-  });
-
-  describe('finalizeVehiculo', () => {
-    const conFotos = (imgs = FOTOS_COMPLETAS) =>
-      ['SELECT tipo_imagen, momento FROM vehicle_images', [imgs]];
-
-    it('403 a quien no es responsable de ESE vehículo', async () => {
-      bd([filaVehiculo(), esResponsable(false)]);
-      const res = mockRes();
-      await finalizeVehiculo(reqVeh(resp2, { kilometros_fin: 1200 }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(403);
-    });
-
-    it('404 si el vehículo no va en ese trabajo', async () => {
-      bd([]);
-      const res = mockRes();
-      await finalizeVehiculo(reqVeh(admin, { kilometros_fin: 1200 }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(404);
-    });
-
-    it('400 si ese vehículo ya cerró', async () => {
-      bd([filaVehiculo({ estado: 'finalizado' }), esResponsable()]);
-      const res = mockRes();
-      await finalizeVehiculo(reqVeh(resp1, { kilometros_fin: 1200 }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-    });
-
-    it('400 si es anticipado y no hay motivo', async () => {
-      bd([filaVehiculo({ fecha_fin: MANANA() }), esResponsable()]);
-      const res = mockRes();
-      await finalizeVehiculo(reqVeh(resp1, { kilometros_fin: 1200 }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res._json.message).toContain('motivo');
-    });
-
-    it('400 si es anticipado y el motivo es una letra repetida', async () => {
-      bd([filaVehiculo({ fecha_fin: MANANA() }), esResponsable()]);
-      const res = mockRes();
-      await finalizeVehiculo(reqVeh(resp1, { kilometros_fin: 1200, motivo_finalizacion_anticipada: 'aaaaa' }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res._json.message).toMatch(/motivo válido/);
-    });
-
-    it.each([
-      ['sin km', {}, 'kilómetros finales'],
-      ['km por debajo del inicio', { kilometros_fin: 900 }, 'de inicio'],
-      ['km por debajo del actual del vehículo', { kilometros_fin: 1050 }, 'km actuales'],
-    ])('400 %s', async (_n, body, msg) => {
-      bd([filaVehiculo(), esResponsable()]);
-      const res = mockRes();
-      await finalizeVehiculo(reqVeh(resp1, body), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res._json.message).toContain(msg);
-    });
-
-    it('400 si faltan las fotos de INICIO, y lo dice', async () => {
-      bd([filaVehiculo(), esResponsable(), conFotos(fotos('fin', IMAGEN_TIPOS_FIN))]);
-      const res = mockRes();
-      await finalizeVehiculo(reqVeh(resp1, { kilometros_fin: 1200 }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res._json.message).toContain('INICIO');
-    });
-
-    it('400 si faltan fotos de FIN', async () => {
-      bd([filaVehiculo(), esResponsable(), conFotos(fotos('inicio', IMAGEN_TIPOS_INICIO))]);
-      const res = mockRes();
-      await finalizeVehiculo(reqVeh(resp1, { kilometros_fin: 1200 }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res._json.message).toContain('FIN');
-    });
-
-    it('cierra SU vehículo; con el otro aún en marcha el trabajo sigue activo', async () => {
-      bd([filaVehiculo(), esResponsable(), conFotos(), ...trabajoDosVehiculos()]);
-      const { ejecutadas } = conexion({ estados: ['finalizado', 'programado'] });
-      const res = mockRes();
-      await finalizeVehiculo(reqVeh(resp1, { kilometros_fin: 1200 }), res, mockNext());
-
-      expect(res.status).toHaveBeenCalledWith(200);
-      const cierre = ejecutadas.find(e => e.sql.includes('UPDATE trabajo_vehiculos'));
-      expect(cierre.params[0]).toBe('finalizado');
-      expect(cierre.params[1]).toBe(1200);
-      expect(cierre.params[4]).toBe(101);           // solo esa fila
-      const sinc = ejecutadas.find(e => e.sql.includes('UPDATE trabajos SET estado'));
-      expect(sinc.params).toEqual(['activo', 1, 'activo']);
-      expect(res._json.message).toBe('Vehículo cerrado correctamente');
-    });
-
-    it('el último vehículo en cerrar finaliza el trabajo', async () => {
-      bd([filaVehiculo(), esResponsable(), conFotos(), ...trabajoDosVehiculos()]);
-      conexion({ estados: ['finalizado', 'finalizado'] });
-      const res = mockRes();
-      await finalizeVehiculo(reqVeh(resp1, { kilometros_fin: 1200 }), res, mockNext());
-      expect(res._json.message).toContain('el trabajo queda finalizado');
-      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
-        action: 'finalize_trabajo_vehiculo',
-        details: expect.objectContaining({ estado_trabajo: 'finalizado' }),
-      }));
-    });
-
-    it('anticipado con motivo: queda en la fila del vehículo', async () => {
-      bd([filaVehiculo({ fecha_fin: MANANA() }), conFotos(), ...trabajoDosVehiculos()]);
-      const { ejecutadas } = conexion({ estados: ['finalizado_anticipado'] });
-      const res = mockRes();
-      await finalizeVehiculo(reqVeh(admin, { kilometros_fin: 1200, motivo_finalizacion_anticipada: ' Lluvia ' }),
-        res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(200);
-      const cierre = ejecutadas.find(e => e.sql.includes('UPDATE trabajo_vehiculos'));
-      expect(cierre.params[0]).toBe('finalizado_anticipado');
-      expect(cierre.params[3]).toBe('Lluvia');
-    });
-  });
-
-  // ── Trabajos sin vehículos ─────────────────────────────────
-  describe('activarTrabajo / finalizeTrabajo (0 vehículos)', () => {
-    const trabajo = (extra = {}) => ['AS num_vehiculos',
-      [[{ id: 1, estado: 'programado', fecha_inicio: AYER(), fecha_fin: AYER(), num_vehiculos: 0, ...extra }]]];
-
-    it('404 si no existe', async () => {
-      bd([]);
-      const res = mockRes();
-      await activarTrabajo(mockReq({ params: { id: '1' }, user: admin }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(404);
-    });
-
-    it.each([['activarTrabajo', activarTrabajo], ['finalizeTrabajo', finalizeTrabajo]])(
-      '%s: 400 si el trabajo tiene vehículos', async (_n, fn) => {
-        bd([trabajo({ num_vehiculos: 2 })]);
-        const res = mockRes();
-        await fn(mockReq({ params: { id: '1' }, body: {}, user: admin }), res, mockNext());
-        expect(res.status).toHaveBeenCalledWith(400);
-        expect(res._json.message).toContain('por separado');
-      });
-
-    it('activa un trabajo sin vehículos', async () => {
-      bd([trabajo(), ...trabajoDosVehiculos({ vehiculos: [], responsables: [] })]);
-      const res = mockRes();
-      await activarTrabajo(mockReq({ params: { id: '1' }, user: admin }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(200);
-    });
-
-    it('400 al activar lo que no está programado', async () => {
-      bd([trabajo({ estado: 'activo' })]);
-      const res = mockRes();
-      await activarTrabajo(mockReq({ params: { id: '1' }, user: admin }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-    });
-
-    it('finaliza; anticipado exige motivo', async () => {
-      bd([trabajo({ estado: 'activo', fecha_fin: MANANA() })]);
-      const res = mockRes();
-      await finalizeTrabajo(mockReq({ params: { id: '1' }, body: {}, user: admin }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-
-      bd([trabajo({ estado: 'activo', fecha_fin: MANANA() })]);
-      const resCorto = mockRes();
-      await finalizeTrabajo(mockReq({ params: { id: '1' }, body: { motivo_finalizacion_anticipada: ' No ' }, user: admin }),
-        resCorto, mockNext());
-      expect(resCorto.status).toHaveBeenCalledWith(400);
-      expect(resCorto._json.message).toMatch(/al menos 5/);
-
-      bd([trabajo({ estado: 'activo', fecha_fin: MANANA() }), ...trabajoDosVehiculos({ vehiculos: [], responsables: [] })]);
-      const res2 = mockRes();
-      await finalizeTrabajo(mockReq({ params: { id: '1' }, body: { motivo_finalizacion_anticipada: 'Suspendido' }, user: admin }),
-        res2, mockNext());
-      expect(res2.status).toHaveBeenCalledWith(200);
-      const upd = query.mock.calls.find(([sql]) => sql.includes('motivo_finalizacion_anticipada = ?'));
-      expect(upd[1]).toEqual(['finalizado_anticipado', 'Suspendido', 1]);
-    });
-
-    it('400 si ya está finalizado', async () => {
-      bd([trabajo({ estado: 'finalizado' })]);
-      const res = mockRes();
-      await finalizeTrabajo(mockReq({ params: { id: '1' }, body: {}, user: admin }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-    });
-
-    it('404 al finalizar uno que no existe', async () => {
-      bd([]);
-      const res = mockRes();
-      await finalizeTrabajo(mockReq({ params: { id: '1' }, body: {}, user: admin }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(404);
-    });
-  });
-
-  // ── POST /trabajos/:id/evidencias ──────────────────────────
-  describe('uploadEvidencia', () => {
-    const rel = (estado = 'activo') => ['WHERE tv.trabajo_id = ? AND tv.vehicle_id = ? AND t.deleted_at IS NULL',
-      [[{ id: 101, estado }]]];
-    const req = (body = {}, file = { url: '/uploads/x.webp' }) => mockReq({
-      params: { id: '1' },
-      body: { vehicle_id: '7', tipo_imagen: 'frontal', momento: 'fin', ...body },
-      user: resp1, processedFile: file,
-    });
-
-    it('sube la foto y devuelve el progreso de la tanda', async () => {
-      bd([rel(), ['INSERT INTO vehicle_images', [{ insertId: 55 }]],
-          ['AND tipo_imagen = ? AND momento = ?', [[]]],
-          ['AND momento = ?', [[{ tipo_imagen: 'frontal' }]]]]);
-      const res = mockRes();
-      await uploadEvidencia(req(), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(201);
-      expect(res._json.data.id).toBe(55);
-      expect(res._json.data.progreso.completado).toBe(1);
-    });
-
-    it('rehace una foto: borra la vieja y vuelve a sellar la hora', async () => {
-      bd([rel(),
-          ['AND tipo_imagen = ? AND momento = ?', [[{ id: 9, image_url: '/uploads/viejo.webp' }]]],
-          ['AND momento = ?', [[{ tipo_imagen: 'frontal' }]]]]);
-      const res = mockRes();
-      await uploadEvidencia(req(), res, mockNext());
-      expect(deleteFile).toHaveBeenCalledWith('/uploads/viejo.webp');
-      expect(res._json.data.id).toBe(9);
-    });
-
-    it('400 si el vehículo de ESTE trabajo ya cerró, aunque el trabajo siga', async () => {
-      bd([rel('finalizado')]);
-      const res = mockRes();
-      await uploadEvidencia(req(), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(res._json.message).toContain('ya ha cerrado');
-    });
-
-    it('400 si el vehículo no va en el trabajo', async () => {
-      bd([]);
-      const res = mockRes();
-      await uploadEvidencia(req(), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-    });
-
-    it('400 sin imagen', async () => {
-      bd([rel()]);
-      const res = mockRes();
-      await uploadEvidencia(req({}, null), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-    });
-
-    it.each([
-      ['sin vehicle_id', { vehicle_id: '' }],
-      ['momento que no es inicio ni fin', { momento: 'general' }],
-      ['tipo que no toca en ese momento', { momento: 'fin', tipo_imagen: 'nivel_aceite' }],
-    ])('400 %s', async (_n, body) => {
-      const res = mockRes();
-      await uploadEvidencia(req(body), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-    });
-
-    it('sin momento asume "fin", que es el flujo de cierre', async () => {
-      bd([rel(), ['INSERT INTO vehicle_images', [{ insertId: 1 }]]]);
-      const res = mockRes();
-      await uploadEvidencia(req({ momento: undefined }), res, mockNext());
-      expect(res._json.data.momento).toBe('fin');
+    it('sin coordinador ni ambulancias y ya empezado: gestión lo cierra (es del modelo nuevo)', async () => {
+      bd([fila({ estado: 'activo' }, []), estados(), cerrado, ...trabajoConAsignaciones()]);
+      expect((await cerrar(admin)).status).toHaveBeenCalledWith(200);
     });
   });
 
@@ -2119,11 +1542,6 @@ describe('trabajos.controller', () => {
       ['cerrarTrabajo',          () => cerrarTrabajo(mockReq({ params: { id: '1' }, user: admin }), mockRes(), next)],
       ['updateTrabajo',          () => updateTrabajo(mockReq({ params: { id: '1' }, body: { nombre: 'T' }, user: admin }), mockRes(), next)],
       ['deleteTrabajo',          () => deleteTrabajo(mockReq({ params: { id: '1' }, user: admin }), mockRes(), next)],
-      ['activarVehiculo',        () => activarVehiculo(reqVeh(admin), mockRes(), next)],
-      ['finalizeVehiculo',       () => finalizeVehiculo(reqVeh(admin, { kilometros_fin: 1 }), mockRes(), next)],
-      ['activarTrabajo',         () => activarTrabajo(mockReq({ params: { id: '1' }, user: admin }), mockRes(), next)],
-      ['finalizeTrabajo',        () => finalizeTrabajo(mockReq({ params: { id: '1' }, body: {}, user: admin }), mockRes(), next)],
-      ['uploadEvidencia',        () => uploadEvidencia(mockReq({ params: { id: '1' }, body: { vehicle_id: '7', tipo_imagen: 'frontal', momento: 'fin' }, user: admin }), mockRes(), next)],
       ['misTrab',                () => misTrab(mockReq({ query: {}, user: admin }), mockRes(), next)],
       ['miCalendario',           () => miCalendario(mockReq({ query: {}, user: resp1 }), mockRes(), next)],
     ];
@@ -2155,15 +1573,15 @@ describe('trabajos.controller', () => {
       matricula: '5626MTR', vehiculo_alias: 'SVB-2', responsables: [{ id: 21 }] });
 
     describe('motivoNoVuelveAProgramado', () => {
-      const activo = { estado: 'activo', v25: false };
+      const activo = { estado: 'activo' };
 
       it('sin nadie empezado y con las horas por venir, se puede', () => {
         expect(motivoNoVuelveAProgramado(activo, [sinEmpezar(), programada])).toBeNull();
       });
 
-      it('cerrado, del modelo anterior o ya programado: no', () => {
+      it('cerrado o ya programado: no', () => {
         expect(motivoNoVuelveAProgramado({ estado: 'finalizado' }, [])).toContain('cerrado');
-        expect(motivoNoVuelveAProgramado({ estado: 'activo', v25: true }, [])).toContain('modelo anterior');
+        expect(motivoNoVuelveAProgramado({ estado: 'programado' }, [sinEmpezar()])).toContain('ya está programado');
         expect(motivoNoVuelveAProgramado({ estado: 'programado' }, [])).toContain('ya está programado');
       });
 
@@ -2177,6 +1595,12 @@ describe('trabajos.controller', () => {
         const m = motivoNoVuelveAProgramado(activo, [sinEmpezar(extra), programada]);
         expect(m).toContain('UVI-04 (7740MZB)');
         expect(m).toContain('ya ha empezado');
+      });
+
+      it('un trabajo activo sin ambulancias vivas no tiene nada que volver a programado', () => {
+        const m = motivoNoVuelveAProgramado(activo, [sinEmpezar({ estado: 'cancelada' })]);
+        expect(m).toContain('no tiene ambulancias');
+        expect(motivoNoVuelveAProgramado(activo, [])).toContain('no tiene ambulancias');
       });
 
       it('las canceladas no cuentan', () => {
@@ -2207,7 +1631,7 @@ describe('trabajos.controller', () => {
 
     describe('en la ficha (volver_a_programado)', () => {
       const t = (asignaciones, extra = {}) => ({
-        id: 1, estado: 'activo', coordinador_user_id: 50, usuarios: [], vehiculos: [], evidencias: [],
+        id: 1, estado: 'activo', coordinador_user_id: 50, usuarios: [],
         coordinadores: [{ id: 50 }], asignaciones, ...extra });
 
       it('solo gestión lo ve; ni el coordinador ni quien va', () => {
@@ -2238,9 +1662,9 @@ describe('trabajos.controller', () => {
     });
 
     describe('POST /trabajos/:id/volver-a-programado', () => {
-      const fila = (extra = {}) => ['AS num_vehiculos_v25', [[{
+      const fila = (extra = {}) => ['SELECT t.id, t.identificador, t.nombre, t.estado, t.coordinador_user_id', [[{
         id: 1, identificador: 'TRB-2026-0040', nombre: 'Traslado', estado: 'activo',
-        coordinador_user_id: 50, num_vehiculos_v25: 0, num_asignaciones: 2, ...extra }]]];
+        coordinador_user_id: 50, ...extra }]]];
       const ambulancias = (lista) => trabajoConAsignaciones({ asignaciones: lista });
       const volver = async () => {
         const res = mockRes();
@@ -2280,12 +1704,14 @@ describe('trabajos.controller', () => {
         expect(transaction).not.toHaveBeenCalled();
       });
 
-      it('400 si una ya ha empezado; 400 si es del modelo anterior; 404 si no existe', async () => {
+      it('400 si una ya ha empezado; 400 si no tiene ambulancias; 404 si no existe', async () => {
         bd([fila(), ...ambulancias([sinEmpezar({ num_evidencias: 3 })])]);
         expect((await volver()).status).toHaveBeenCalledWith(400);
 
-        bd([fila({ num_vehiculos_v25: 2 }), ...ambulancias([])]);
-        expect((await volver()).status).toHaveBeenCalledWith(400);
+        bd([fila(), ...ambulancias([])]);
+        const sinAmb = await volver();
+        expect(sinAmb.status).toHaveBeenCalledWith(400);
+        expect(sinAmb._json.message).toContain('no tiene ambulancias');
 
         bd([]);
         expect((await volver()).status).toHaveBeenCalledWith(404);
@@ -2363,7 +1789,7 @@ describe('trabajos.controller', () => {
     });
 
     describe('al editar', () => {
-      const existente = ['AS num_asignaciones', [[{ id: 1, estado: 'programado',
+      const existente = ['FROM trabajos WHERE id = ? AND deleted_at IS NULL', [[{ id: 1, estado: 'programado',
         fecha_inicio: new Date('2026-10-20T06:00:00Z'), fecha_fin: new Date('2026-10-22T22:00:00Z'),
         coordinador_user_id: 50, num_asignaciones: 1 }]]];
       const editar = async (body) => {

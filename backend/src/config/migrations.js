@@ -114,6 +114,16 @@ async function existeTabla(tabla) {
   return rows[0].c > 0;
 }
 
+/** ¿Existe la columna en esta base de datos? (misma consulta que `ensureColumn`) */
+async function existeColumna(tabla, columna) {
+  const [rows] = await query(
+    `SELECT COUNT(*) AS c FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
+    [tabla, columna]
+  );
+  return rows[0].c > 0;
+}
+
 /**
  * Reinterpreta como hora española los DATETIME que escribió el servidor y los
  * reescribe en UTC. La conversión se hace en Node con instanteEnEspana(), que
@@ -1886,6 +1896,82 @@ const MIGRATIONS = [
                      ('menu_chat', 'Chat',
                       'Chat de los trabajos y con Administración',
                       'menu', 1, 99)`);
+    },
+  },
+
+  // v54 — Fuera el modelo v25 de trabajos (retirado del código en 10.0.2).
+  //
+  // Comprobado en PRO el 2026-12-06 (solo lectura): trabajo_vehiculos,
+  // trabajo_vehiculo_responsables y las cuatro columnas, todo a 0 filas / NULL.
+  // FK de PRO: fk_tvr_*, fk_tv_* y uq_tv_trabajo_vehicle (se van con las
+  // tablas), fk_trabajos_activado_por, fk_vi_trabajo y
+  // vehicle_incidencias_ibfk_2 (autogenerada: por eso los nombres se leen de
+  // information_schema y no se escriben aquí).
+  //
+  // En MySQL cada ALTER/DROP hace commit implícito: no hay transacción que
+  // deshaga nada a medias. Por eso se comprueba TODO antes del primer DDL, y
+  // cada paso mira antes si existe (un fallo a medias se puede relanzar).
+  // Si quedan datos, `throw`: runMigrations para la cadena y no la apunta en
+  // el ledger, pero la API sigue sirviendo porque el código ya no usa nada de
+  // esto. Vacía a mano lo que diga el error y reinicia.
+  {
+    name: 'v54_retirar_v25',
+    description: 'Fuera el modelo v25 de trabajos: trabajo_vehiculos, sus responsables y las columnas que solo usaba él',
+    async run() {
+      const ident = (n) => '`' + String(n).replace(/`/g, '``') + '`';
+      // Este orden: la 1ª apunta a la 2ª
+      const TABLAS = ['trabajo_vehiculo_responsables', 'trabajo_vehiculos'];
+      const COLUMNAS = [
+        ['trabajos', 'activado_por'],
+        ['trabajos', 'motivo_finalizacion_anticipada'],
+        ['vehicle_images', 'trabajo_id'],
+        ['vehicle_incidencias', 'trabajo_id'],
+      ];
+
+      // 1) Comprobar TODO antes de tocar nada
+      const conDatos = [];
+      for (const t of TABLAS) {
+        if (!(await existeTabla(t))) continue;
+        const [r] = await query(`SELECT COUNT(*) AS n FROM ${t}`);
+        if (Number(r[0]?.n)) conDatos.push(`${t}: ${r[0].n} filas`);
+      }
+      for (const [t, c] of COLUMNAS) {
+        if (!(await existeColumna(t, c))) continue;
+        const [r] = await query(`SELECT COUNT(*) AS n FROM ${t} WHERE ${c} IS NOT NULL`);
+        if (Number(r[0]?.n)) conDatos.push(`${t}.${c}: ${r[0].n} con valor`);
+      }
+      if (conDatos.length) {
+        throw new Error(`v54: no se retira el modelo v25 porque quedan datos (${conDatos.join('; ')}). ` +
+          'Revísalos y vacíalos a mano antes de reiniciar el backend.');
+      }
+
+      // 2) Tablas (se llevan sus FK y sus índices)
+      for (const t of TABLAS) {
+        if (await existeTabla(t)) await query(`DROP TABLE IF EXISTS ${t}`);
+      }
+
+      // 3) Columnas: primero sus FK, luego los índices que solo eran de esa
+      // columna (los de la FK, automáticos, y idx_vi_trabajo), y la columna.
+      // Un índice compuesto que la incluya no se borra: MySQL le quita la
+      // columna al hacer DROP COLUMN (hoy no hay ninguno).
+      for (const [t, c] of COLUMNAS) {
+        if (!(await existeColumna(t, c))) continue;
+        const [fks] = await query(
+          `SELECT CONSTRAINT_NAME AS nombre FROM information_schema.KEY_COLUMN_USAGE
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?
+              AND REFERENCED_TABLE_NAME IS NOT NULL`, [t, c]);
+        for (const { nombre } of fks) {
+          await query(`ALTER TABLE ${t} DROP FOREIGN KEY ${ident(nombre)}`);
+        }
+        const [idx] = await query(
+          `SELECT INDEX_NAME AS nombre FROM information_schema.STATISTICS
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME <> 'PRIMARY'
+            GROUP BY INDEX_NAME HAVING SUM(COLUMN_NAME = ?) > 0 AND COUNT(*) = 1`, [t, c]);
+        for (const { nombre } of idx) {
+          await query(`ALTER TABLE ${t} DROP INDEX ${ident(nombre)}`);
+        }
+        await query(`ALTER TABLE ${t} DROP COLUMN ${c}`);
+      }
     },
   },
 ];

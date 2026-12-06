@@ -276,7 +276,8 @@ describe('chat.service', () => {
         { id: null, nombre: 'Administración', detalle: null, administracion: true, tu: false },
       ]);
       const q = query.mock.calls.find(c => /UNION ALL/.test(c[0]));
-      expect(q[1]).toEqual([100, 100, 100, 100]);
+      expect(q[1]).toEqual([100, 100, 100]);
+      expect(q[0]).not.toMatch(/trabajo_vehiculos/); // v54 borra el modelo v25
       expect(q[0]).toMatch(/estado IN \('programada','activa'\)/);
       expect(q[0]).toMatch(/u\.activo = 1 AND u\.deleted_at IS NULL/);
     });
@@ -398,7 +399,7 @@ describe('chat.service', () => {
       expect(p1).toEqual([10, 10, 10]);
       const [s2, p2] = query.mock.calls[1];
       expect(s2).toContain("alc.estado IN ('programada','activa')");
-      expect(p2).toEqual([10, 'programado', 'activo', 'pendiente_cierre', 10, 10, 10, 10, 10]);
+      expect(p2).toEqual([10, 'programado', 'activo', 'pendiente_cierre', 10, 10, 10, 10]);
     });
 
     it('Administración: solo mensajes de empleados (como_administracion = 0) con SU lectura', async () => {

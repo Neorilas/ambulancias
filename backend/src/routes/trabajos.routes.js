@@ -8,22 +8,18 @@ const express = require('express');
 const { fechaApiAMysql } = require('../utils/fecha.utils');
 const { body, param, query: qv } = require('express-validator');
 const ctrl    = require('../controllers/trabajos.controller');
-const { authenticate, reabrirContexto } = require('../middleware/auth.middleware');
+const { authenticate } = require('../middleware/auth.middleware');
 const { requireAdminOrGestor, requirePermission } = require('../middleware/roles.middleware');
 const { handleValidation }         = require('../middleware/validate.middleware');
-const { subirImagen, processAndSave } = require('../middleware/upload.middleware');
-const { uploadLimiter }            = require('../middleware/rateLimiter.middleware');
-const { requireTrabajoEvidenciaAccess } = require('../middleware/ownership.middleware');
-const { TRABAJO_TIPOS, IMAGEN_TIPOS, PERMISSIONS } = require('../config/constants');
+const { TRABAJO_TIPOS, PERMISSIONS } = require('../config/constants');
 const { limpiarMilesKm } = require('../utils/km.utils');
 const { esEnlaceGoogleMaps } = require('../utils/mapas.utils');
 
 const router = express.Router();
 router.use(authenticate);
 
-// Campos comunes de crear/editar. Que cada vehículo lleve al menos un
-// responsable, sin repetir, lo comprueba el controlador (`leerVehiculos`),
-// porque también acepta el `responsable_user_id` suelto del formulario viejo.
+// Campos comunes de crear/editar. `vehiculos` es del formulario anterior a
+// v33: el controlador lo rechaza con un «recárgala».
 const validarCamposTrabajo = [
   body('descripcion').optional({ nullable: true }).isString().isLength({ max: 5000 }),
   body('ubicacion').optional({ nullable: true }).isString().isLength({ max: 255 })
@@ -39,12 +35,6 @@ const validarCamposTrabajo = [
   body('evento_fin').optional({ nullable: true, checkFalsy: true })
     .isISO8601().withMessage('Fin del evento inválido').customSanitizer(fechaApiAMysql),
   body('vehiculos').optional().isArray(),
-  body('vehiculos.*.vehicle_id').optional().isInt({ min: 1 }),
-  body('vehiculos.*.responsables').optional().isArray({ min: 1 })
-    .withMessage('Cada vehículo necesita al menos un responsable'),
-  body('vehiculos.*.responsables.*').optional().isInt({ min: 1 }),
-  body('vehiculos.*.responsable_user_id').optional().isInt({ min: 1 }),
-  body('vehiculos.*.kilometros_inicio').optional({ nullable: true, checkFalsy: true }).isInt({ min: 0 }),
   body('usuarios').optional().isArray(),
   body('usuarios.*').optional().isInt({ min: 1 }),
 ];
@@ -133,7 +123,7 @@ router.post('/',
     body('fecha_fin').notEmpty().isISO8601().withMessage('fecha_fin inválida').customSanitizer(fechaApiAMysql),
     // D1: cualquier usuario activo; no hace falta que vaya en una ambulancia.
     // Que venga al menos uno (en `coordinadores` o suelto) lo mira el
-    // controlador: el formulario viejo del v25 manda `vehiculos` y no trae
+    // controlador: el formulario anterior a v33 manda `vehiculos` y no trae
     // coordinador, y tiene que recibir el «recárgala», no un «falta el coordinador»
     ...validarCoordinadores,
     // Previsto (v41): sin coordinador ni ambulancias, a la espera de saberlos
@@ -190,75 +180,6 @@ router.post('/:id/volver-a-programado',
   [param('id').isInt({ min: 1 })],
   handleValidation,
   ctrl.volverAProgramado
-);
-
-// Ciclo de vida POR VEHÍCULO (modelo v25): cada responsable activa y cierra el suyo. El
-// permiso lo decide el controlador (responsable de ESE vehículo, o gestión).
-const paramsVehiculo = [param('id').isInt({ min: 1 }), param('vehicleId').isInt({ min: 1 })];
-
-// POST /trabajos/:id/vehiculos/:vehicleId/activar
-router.post('/:id/vehiculos/:vehicleId/activar',
-  paramsVehiculo,
-  handleValidation,
-  ctrl.activarVehiculo
-);
-
-// POST /trabajos/:id/vehiculos/:vehicleId/finalize  - cerrar un vehículo con evidencias
-router.post('/:id/vehiculos/:vehicleId/finalize',
-  [
-    ...paramsVehiculo,
-    body('kilometros_fin').notEmpty().withMessage('Faltan los kilómetros finales')
-      .isInt({ min: 0 }).toInt(),
-    body('motivo_finalizacion_anticipada').optional({ nullable: true }).isString()
-      .isLength({ max: 2000 }).withMessage('Motivo demasiado largo (máx. 2000)'),
-  ],
-  handleValidation,
-  ctrl.finalizeVehiculo
-);
-
-// POST /trabajos/:id/activar y /finalize — solo trabajos SIN vehículos, y
-// solo gestión: no hay responsable de vehículo que lo haga.
-router.post('/:id/activar',
-  requirePermission(PERMISSIONS.MANAGE_TRABAJOS),
-  [param('id').isInt({ min: 1 })],
-  handleValidation,
-  ctrl.activarTrabajo
-);
-
-router.post('/:id/finalize',
-  requirePermission(PERMISSIONS.MANAGE_TRABAJOS),
-  [
-    param('id').isInt({ min: 1 }),
-    body('motivo_finalizacion_anticipada').optional({ nullable: true }).isString()
-      .isLength({ max: 2000 }).withMessage('Motivo demasiado largo (máx. 2000)'),
-  ],
-  handleValidation,
-  ctrl.finalizeTrabajo
-);
-
-// POST /trabajos/:id/evidencias  - subir evidencia fotográfica
-// IMPORTANTE: multer debe correr ANTES de express-validator para que req.body
-// esté disponible con los campos del multipart/form-data
-router.post('/:id/evidencias',
-  uploadLimiter,
-  subirImagen('image'),
-  reabrirContexto, // refuerzo: el contexto de la petición, aunque cambie el parser (BUG-03)
-  [
-    param('id').isInt({ min: 1 }),
-    body('vehicle_id').notEmpty().isInt({ min: 1 }).withMessage('vehicle_id requerido'),
-    body('tipo_imagen').notEmpty().isIn(IMAGEN_TIPOS)
-      .withMessage(`tipo_imagen debe ser: ${IMAGEN_TIPOS.join(', ')}`),
-    body('momento').optional().isIn(['inicio', 'fin'])
-      .withMessage('momento debe ser "inicio" o "fin"'),
-  ],
-  handleValidation,
-  // Solo el responsable del vehículo en este trabajo (o quien gestiona
-  // trabajos) puede escribir estas fotos: se sobrescriben entre sí
-  requireTrabajoEvidenciaAccess,
-  async (req, res, next) => {
-    return processAndSave(`trabajos/${req.params.id}`)(req, res, next);
-  },
-  ctrl.uploadEvidencia
 );
 
 module.exports = router;

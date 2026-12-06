@@ -60,7 +60,6 @@ const ACCESO = {
   'POST /errores-cliente':       ['abierta', 'con sesión: errores que vio la app, atribuidos a quien los manda'],
 
   // ── Listados filtrados por usuario ──────────────────────────
-  'GET /vehicles/':              ['propia'],
   'GET /trabajos/':              ['propia'],
   'GET /trabajos/mis-trabajos':  ['propia'],
   'GET /trabajos/calendario':    ['propia'],
@@ -70,9 +69,7 @@ const ACCESO = {
   // ── Por objeto, en el controlador o en ownership ────────────
   'GET /trabajos/:id':                                ['controlador', 'trabajos.controller (vistaParaUsuario)'],
   'POST /trabajos/:id/cerrar':                        ['controlador', 'trabajos.controller.cerrarTrabajo (su coordinador o MANAGE_TRABAJOS)'],
-  'POST /trabajos/:id/vehiculos/:vehicleId/activar':  ['controlador', 'trabajos.controller (responsable del vehículo)'],
-  'POST /trabajos/:id/vehiculos/:vehicleId/finalize': ['controlador', 'trabajos.controller (responsable del vehículo)'],
-  'POST /trabajos/:id/evidencias':                    ['controlador', 'ownership.requireTrabajoEvidenciaAccess'],
+  'GET /vehicles/':                                   ['controlador', 'vehicles.controller.listVehicles (veFlota: sin permiso de flota, lista vacía sin consultar)'],
   'GET /asignaciones/:id':                            ['controlador', 'asignaciones.controller (rolEnAsignacion)'],
   'POST /asignaciones/:id/activar':                   ['controlador', 'asignaciones.controller (rolEnAsignacion)'],
   'POST /asignaciones/:id/llegada':                   ['controlador', 'asignaciones.controller (rolEnAsignacion)'],
@@ -114,9 +111,7 @@ const ACCESO = {
   'POST /trabajos/':                   ['denegada'],
   'PUT /trabajos/:id':                 ['denegada'],
   'DELETE /trabajos/:id':              ['denegada'],
-  'POST /trabajos/:id/activar':        ['denegada'],
   'POST /trabajos/:id/volver-a-programado': ['denegada'],
-  'POST /trabajos/:id/finalize':       ['denegada'],
   'GET /asignaciones/alarmas':         ['denegada'],
   'POST /asignaciones/':               ['denegada'],
   'PUT /asignaciones/:id':             ['denegada'],

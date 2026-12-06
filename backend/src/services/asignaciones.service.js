@@ -415,7 +415,7 @@ async function buscarSolapes(userIds, fechaInicio, fechaFin, excluirId = 0) {
 
 /**
  * Lo mismo que buscarSolapes, pero para la ambulancia: otras asignaciones
- * abiertas y vehículos de trabajos sin cerrar que la usan en [inicio, fin).
+ * abiertas que la usan en [inicio, fin).
  * También es solo un AVISO: a veces se encadenan servicios y la hora de fin
  * prevista no es la real.
  */
@@ -429,16 +429,8 @@ async function buscarVehiculoOcupado(vehicleId, fechaInicio, fechaFin, excluirId
        AND al.deleted_at IS NULL
        AND al.estado IN ('programada','activa')
        AND al.fecha_inicio < ? AND al.fecha_fin > ?
-     UNION ALL
-     SELECT 'trabajo' AS origen, t.id, t.nombre, t.fecha_inicio, t.fecha_fin
-     FROM trabajo_vehiculos tv
-     JOIN trabajos t ON t.id = tv.trabajo_id
-     WHERE tv.vehicle_id = ?
-       AND t.deleted_at IS NULL
-       AND tv.estado IN ('programado','activo')
-       AND t.fecha_inicio < ? AND t.fecha_fin > ?
-     ORDER BY fecha_inicio ASC`,
-    [vehicleId, excluirId, fin, inicio, vehicleId, fin, inicio]
+     ORDER BY al.fecha_inicio ASC`,
+    [vehicleId, excluirId, fin, inicio]
   );
   return rows || [];
 }

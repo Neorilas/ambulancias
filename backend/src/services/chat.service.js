@@ -453,16 +453,10 @@ async function participantes(user, conversacionId) {
             AND alp.estado IN ('programada','activa')
          UNION ALL
          SELECT tu.user_id, 0, NULL FROM trabajo_usuarios tu WHERE tu.trabajo_id = ?
-         UNION ALL
-         SELECT tvr.user_id, 0, COALESCE(v.alias, v.matricula)
-           FROM trabajo_vehiculos tvp
-           JOIN trabajo_vehiculo_responsables tvr ON tvr.trabajo_vehiculo_id = tvp.id
-           LEFT JOIN vehicles v ON v.id = tvp.vehicle_id
-          WHERE tvp.trabajo_id = ?
        ) m
        JOIN users u ON u.id = m.user_id AND u.activo = 1 AND u.deleted_at IS NULL
       ORDER BY u.apellidos, u.nombre, u.id`,
-    [tid, tid, tid, tid]);
+    [tid, tid, tid]);
 
   // Una fila por persona: «Coordinador» delante y luego sus ambulancias.
   const porId = new Map();

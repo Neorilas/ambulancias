@@ -2,7 +2,7 @@
 
 /**
  * Tests de services/estadoTrabajo.service.js — el estado del trabajo se deriva
- * de sus ambulancias (asignaciones desde v33; trabajo_vehiculos antes).
+ * de sus ambulancias (asignaciones).
  */
 
 const { query } = require('../../../config/database');
@@ -13,12 +13,12 @@ jest.mock('../../../services/avisosAsignacion.service', () => ({
 
 const avisos = require('../../../services/avisosAsignacion.service');
 const {
-  estadoTrabajoDesde, estadoTrabajoDesdeAsignaciones,
+  estadoTrabajoDesdeAsignaciones,
   sincronizarEstadoTrabajo, avisarSiPendienteCierre,
 } = require('../../../services/estadoTrabajo.service');
 
 /** Conexión que contesta por SQL y apunta lo que se ejecuta. */
-function conexion({ asignaciones = [], borradas = [], vehiculos = [], afectadas = 1,
+function conexion({ asignaciones = [], borradas = [], afectadas = 1,
                     estadoTrabajo = 'programado', coordinadores = 0 } = {}) {
   const ejecutadas = [];
   return {
@@ -31,7 +31,6 @@ function conexion({ asignaciones = [], borradas = [], vehiculos = [], afectadas 
         return [[...asignaciones.map(estado => ({ estado, borrada: 0 })),
                  ...borradas.map(estado => ({ estado, borrada: 1 }))]];
       }
-      if (sql.includes('FROM trabajo_vehiculos'))   return [vehiculos.map(estado => ({ estado }))];
       if (sql.startsWith('UPDATE trabajos'))        return [{ affectedRows: afectadas }];
       return [[]];
     }),
@@ -61,14 +60,6 @@ describe('estadoTrabajo.service', () => {
     });
   });
 
-  describe('estadoTrabajoDesde (modelo antiguo, v25)', () => {
-    it('todos cerrados → finalizado, sin pasar por pendiente de cierre', () => {
-      expect(estadoTrabajoDesde(['finalizado', 'finalizado'])).toBe('finalizado');
-      expect(estadoTrabajoDesde(['finalizado', 'finalizado_anticipado'])).toBe('finalizado_anticipado');
-      expect(estadoTrabajoDesde([])).toBeNull();
-    });
-  });
-
   describe('sincronizarEstadoTrabajo', () => {
     it('lo primero es bloquear la fila del trabajo: dos cierres cruzados se sincronizan en fila', async () => {
       const conn = conexion({ asignaciones: ['finalizada'] });
@@ -76,8 +67,8 @@ describe('estadoTrabajo.service', () => {
       expect(conn.ejecutadas[0]).toEqual({ sql: 'SELECT id, estado FROM trabajos WHERE id = ? FOR UPDATE', params: [40] });
     });
 
-    it('con asignaciones manda el modelo nuevo y no mira trabajo_vehiculos', async () => {
-      const conn = conexion({ asignaciones: ['finalizada', 'finalizada'], vehiculos: ['programado'] });
+    it('deriva el estado de las asignaciones y no mira trabajo_vehiculos', async () => {
+      const conn = conexion({ asignaciones: ['finalizada', 'finalizada'] });
       const r = await sincronizarEstadoTrabajo(conn, 40);
 
       expect(r).toEqual({ estado: 'pendiente_cierre', cambia: true });
@@ -95,16 +86,17 @@ describe('estadoTrabajo.service', () => {
       expect((await sincronizarEstadoTrabajo(conn, 40)).estado).toBe('programado');
     });
 
-    it('...pero dicen que es del modelo nuevo: sin ninguna viva vuelve a programado', async () => {
-      const conn = conexion({ borradas: ['activa'], vehiculos: ['activo'] });
+    it('...pero basta una (aunque esté borrada) para derivar: sin ninguna viva vuelve a programado', async () => {
+      const conn = conexion({ borradas: ['activa'] });
       expect(await sincronizarEstadoTrabajo(conn, 40)).toEqual({ estado: 'programado', cambia: true });
       expect(conn.ejecutadas.some(e => e.sql.includes('trabajo_vehiculos'))).toBe(false);
     });
 
-    it('sin asignaciones cae al modelo antiguo', async () => {
-      const conn = conexion({ vehiculos: ['activo', 'programado'] });
+    it('sin asignaciones (nunca ha tenido ninguna) no toca el trabajo', async () => {
+      const conn = conexion();
       const r = await sincronizarEstadoTrabajo(conn, 7);
-      expect(r).toEqual({ estado: 'activo', cambia: true });
+      expect(r).toEqual({ estado: null, cambia: false });
+      expect(conn.ejecutadas.some(e => e.sql.startsWith('UPDATE trabajos'))).toBe(false);
     });
 
     it('si el UPDATE no toca la fila (ya estaba así, o cerrado) no hay cambio', async () => {
