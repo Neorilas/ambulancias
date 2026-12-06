@@ -35,12 +35,11 @@ frontend (React+Vite PWA)  ──axios──>  backend (Express)  ──mysql2�
 
 Dominio: **vehículos** (ambulancias) + **asignaciones libres** (1..N
 responsables usan un vehículo entre dos fechas, con 0..N personal que va con
-ellos; evidencia fotográfica al inicio y al fin). **Trabajos** (v25): un
-servicio con título, descripción, ubicación y fechas, 0..N vehículos —cada uno
-con 1..N responsables que lo activan, documentan y cierran por su cuenta— y un
-equipo de 0..N personas que ve la ficha. Listo pero oculto tras los flags
-`menu_trabajos`/`menu_mis_trabajos` hasta que un superadmin los encienda (§6.2,
-§7).
+ellos; evidencia fotográfica al inicio y al fin). **Trabajos** (el trabajo padre, v33): un
+servicio con título, descripción, ubicación y fechas, 1..N coordinadores, un
+equipo de 0..N personas y 0..N ambulancias, que son asignaciones libres
+colgadas de él. Desde v54 es el único modelo: el de ciclo por vehículo (v25)
+se retiró (§6.2, §7).
 
 ---
 
@@ -68,11 +67,9 @@ uno, se cambia el otro (el Caddy común es compartido: solo ese bloque).
 
 `server.js` además: espera la BD con reintentos, corre `config/migrations.js` al
 arrancar, y lanza el cron `autoActivar` (al arrancar y cada 60 s, con candado: §2.1 «Tareas programadas»): pasa a
-`activo`/`activa` los trabajos/asignaciones programados cuya `fecha_inicio` ya
-llegó. Los trabajos van de dos `UPDATE` masivos: primero sus filas de
-`trabajo_vehiculos` (sin sellar `inicio_real_at`, que es la pulsación del
-responsable) y después el propio trabajo, lo que cubre también los que no
-tienen vehículos. **Las asignaciones no**: se
+`activa` las asignaciones programadas cuya `fecha_inicio` ya llegó. **Los
+trabajos ya no arrancan por reloj** (desde v54): su estado lo deriva el de sus
+ambulancias. Las asignaciones se
 seleccionan primero y se actualizan una a una con el guard `estado =
 'programada'`, porque de cada una hay que mandar un aviso push y hace falta
 saber cuáles ha cambiado de verdad (§2.5).
@@ -138,7 +135,7 @@ tablas de abajo listan la ruta **sin** ese prefijo.
 | `/users` | `users.routes.js` | `users.controller.js` | GET/POST `/roles` · GET `/` (`?search`, `?role=<rol>` o `sin-rol`) · GET/PUT/DELETE `/:id` · POST `/` · POST `/:id/reset-password` |
 | `/vehicles` | `vehicles.routes.js` | `vehicles.controller.js` | CRUD `/` `/:id` (GET `/` añade `incidencias_abiertas` + `incidencias_gravedad_max` y acepta `?incidencias=abiertas`, solo para admin/gestor/super — §8; GET `/:id` añade `asignaciones: {total, activa}`) · GET `/alertas` · GET `/tarjeta-transporte/proximas` · GET/POST `/:id/images` · GET `/:id/historial` · incidencias `/:id/incidencias` (+PATCH `/:vehicleId/incidencias/:incId`, POST `.../comentarios`) · revisiones `/:id/revisiones` (+PUT/DELETE `/:vehicleId/revisiones/:revId`) |
 | `/asignaciones` | `asignaciones.routes.js` | `asignaciones.controller.js` | GET `/` (`?trabajo_id=N` o `sin`, v33) · GET `/alarmas` (alarma sonora, `MANAGE_TRABAJOS`; va antes de `/:id`) · GET `/catalogo-material` y GET `/revision-material/productos` (v50: la lista de equipos a revisar; las dos van antes de `/:id`) · GET/PUT/DELETE `/:id` · POST `/` · POST `/:id/activar` · POST `/:id/llegada` · POST `/:id/revision-material` (revisión de material de inicio, v50) · POST `/:id/fin-servicio` · POST `/:id/jornadas/:jornadaId/inicio` y `/fin` (jornadas por día, v39, §6.1) · POST `/:id/finalizar` · POST `/:id/incidencias` · POST `/:id/evidencias` |
-| `/trabajos` | `trabajos.routes.js` | `trabajos.controller.js` | GET `/mis-trabajos` (una tarjeta por trabajo con `mi_asignacion`, v33; `?finalizados=1` añade los cerrados al final, §6.2) · GET `/calendario` (gestión ve todos) · GET `/mi-calendario` (lo suyo del mes, también para gestión; «Mis trabajos» → Calendario, §8) · GET `/` · CRUD `/:id` (el POST lleva `coordinador_user_id` y `asignaciones[]`, v33) · POST `/:id/cerrar` (v33: su coordinador o gestión, D3) · POST `/:id/volver-a-programado` (deshace una activación por error, `MANAGE_TRABAJOS`, §6.2) · del modelo v25, vivas hasta la fase 6: POST `/:id/vehiculos/:vehicleId/activar` · POST `/:id/vehiculos/:vehicleId/finalize` · POST `/:id/evidencias` · POST `/:id/activar` y `/:id/finalize` (**solo trabajos sin vehículos ni asignaciones**, `MANAGE_TRABAJOS`) |
+| `/trabajos` | `trabajos.routes.js` | `trabajos.controller.js` | GET `/mis-trabajos` (una tarjeta por trabajo con `mi_asignacion`, v33; `?finalizados=1` añade los cerrados al final, §6.2) · GET `/calendario` (gestión ve todos) · GET `/mi-calendario` (lo suyo del mes, también para gestión; «Mis trabajos» → Calendario, §8) · GET `/` · CRUD `/:id` (el POST lleva `coordinador_user_id` y `asignaciones[]`, v33) · POST `/:id/cerrar` (v33: su coordinador o gestión, D3) · POST `/:id/volver-a-programado` (deshace una activación por error, `MANAGE_TRABAJOS`, §6.2) (las rutas del modelo v25 —`/vehiculos/:vehicleId/activar|finalize`, `/evidencias`, `/activar`, `/finalize`— se retiraron: §6.2) |
 | `/admin` | `admin.routes.js` | `admin.controller.js` | GET `/stats` · GET `/audit` · GET `/audit/users` · GET `/errors` (`?origen=servidor|cliente`, devuelve `stack_trace`) · POST `/impersonar/:id` (§6.3) · GET `/backups` y POST `/backups/:nombre/descarga` (`backups.controller.js`: dumps de la BD, `docs/BACKUPS.md` §9; la descarga pide la contraseña con `backupLimiter`, 5 fallos cada 15 min (los aciertos no cuentan), y avisa por push a todos los superadmin) (solo superadmin) |
 | `/features` | `features.routes.js` | `features.controller.js` | GET `/active` (todos) · GET `/` y PUT `/:key` (superadmin) |
 | `/push` | `push.routes.js` | `push.controller.js` | GET `/vapid-public-key` · POST `/estado` (el GET con `?endpoint=` se retiró el 2026-10-12: el endpoint en la query acababa en el log de peticiones, y en PRO no se usaba desde el 22-sep) · POST/DELETE `/subscribe` · POST `/test`. Cualquier autenticado (hasta 2026-09-25 exigía `MANAGE_TRABAJOS`); cada endpoint solo toca las suscripciones del propio usuario. **Todo `/push` da 403 impersonando** (§6.3) |
@@ -161,7 +158,7 @@ formato nuevo o viejo), `guardarMiembros`, `buscarSolapes`,
 `esCoordinador`, `cargarTrabajo`, `vehiculoYaEnTrabajo` (D5),
 `fueraDelTrabajo` (D4) e `insertarAsignacion` (la usa también el alta de un
 trabajo);
-`vehicles.controller` → `canOperacionalAccess`, `getVehicleHistorial` (mezcla
+`vehicles.controller` → `getVehicleHistorial` (mezcla
 trabajos + asignaciones), `fetchComentarios`; `trabajos.controller` →
 `generateIdentificador`, `getTrabajoCompleto` (sin recortar; trae
 `asignaciones` con `leerAsignacionesDelTrabajo`, `coordinadores` —todos, v35— y
@@ -169,9 +166,8 @@ trabajos + asignaciones), `fetchComentarios`; `trabajos.controller` →
 `vistaParaUsuario` (el recorte por persona, §6.2) + `ambulanciaAjena` (su lista
 blanca), `leerAmbulancias` (las del alta, pueden ser ninguna), `cerrarTrabajo` +
 `motivoNoSeCierra` (la regla de cierre, también para `puede_cerrar`),
-`motivoNoManual` (bloquea el activar/cerrar a mano del v25 a un trabajo nuevo), `leerVehiculos`
-y `guardarResponsables` (v25), `FILTRO_PROPIOS` + `propios(uid)` (el «es mío»
-de los listados, cuatro parámetros). El estado derivado vive en
+`FILTRO_PROPIOS` + `propios(uid)` (el «es mío»
+de los listados, tres parámetros). El estado derivado vive en
 `services/estadoTrabajo.service.js`.
 
 ### 2.3 Middleware (`backend/src/middleware/`)
@@ -180,7 +176,7 @@ de los listados, cuatro parámetros). El estado derivado vive en
 |---|---|---|
 | `auth.middleware.js` | `authenticate` | Verifica JWT y **consulta permisos en BD en cada request** (no van en el token). Con `imp` en el token (impersonación, §6.3) comprueba que ese id sigue siendo superadmin activo, pone `req.user.impersonadoPor` y corre el resto de la petición dentro de `contextoPeticion` |
 | `roles.middleware.js` | `ocultarSalvoRoles` (404 de ruta inexistente en vez de 403, para secciones ocultas; §2.8), `requireRole`, `requirePermission`, `requireSuperAdmin`, `requireAdmin`, `requireAdminOrGestor`, `requireAnyRole`, `hasRole`, `hasPermission`, `isSuperAdmin/isAdmin/isOperacional` | superadmin bypassa todo; 403 se audita como `access_denied` |
-| `ownership.middleware.js` | `tieneElVehiculoAsignado`, `requireVehicleUploadAccess`, `requireTrabajoEvidenciaAccess`, `requireAsignacionEvidenciaAccess` | Quién puede subir fotos a qué. Solo cuentan los **responsables**: nunca el personal de una asignación ni el equipo de un trabajo. En trabajos se mira el estado de la fila `trabajo_vehiculos`, no el del trabajo. Van antes de `processAndSave`: un 403 no deja la foto huérfana en disco |
+| `ownership.middleware.js` | `tieneElVehiculoAsignado`, `requireVehicleUploadAccess`, `requireAsignacionEvidenciaAccess` | Quién puede subir fotos a qué. Solo cuentan los **responsables**: nunca el personal de una asignación ni el equipo de un trabajo. Van antes de `processAndSave`: un 403 no deja la foto huérfana en disco |
 | `upload.middleware.js` | Multer (memoria) + Sharp. `subirPdf(campo)` es el gemelo de `subirImagen` para las facturas (§2.8): sin Sharp y **sin `fileFilter`**, el PDF lo valida el controlador por su cabecera | Límites en `constants.UPLOAD`. **multer 2.x** desde 2026-10-04: la 1.4.5-lts tenía caídas del proceso con un multipart roto, y `npm audit` no las veía porque una versión prerelease no casa con el rango de los avisos (test `integration/subida-multipart.test.js`). Las rutas usan `subirImagen(campo)`, no `multerUpload.single`: convierte en **400** lo que no es `MulterError` (multipart mal formado, cuerpo cortado, petición abortada), que salía de busboy como `Error` genérico y acababa en 500 y en `error_logs` como fallo del servidor — una vía para llenar la tabla saltándose el tope de `/errores-cliente`. Detrás va siempre `reabrirContexto` (§6.3) |
 | `rateLimiter.middleware.js` | `apiLimiter`, login, `uploadLimiter`, `pushLimiter`, `cspReportLimiter`, `erroresClienteLimiter` | Límite **por usuario**, no por IP. `cspReportLimiter` es por IP, con cupo propio y **antes** de `apiLimiter`: los informes CSP llegan sin token y no pueden gastar el cupo anónimo de la IP (dejaría sin login a los técnicos de esa red) |
 | `versionApp.middleware.js` | `exigirVersionMinima`, `tokenVersionApp` (morgan) | Contrato de versión con la app (2026-12-06, v9.3.0). Montado en `routes/index.js` tras `apiLimiter`. Lee `X-App-Version` y la compara con `APP_VERSION_MINIMA` (env, **leída en cada petición**). Vacía = no exige nada (el valor por defecto). Por debajo → **426** `{ code: 'APP_DESACTUALIZADA', version_minima }`. **Sin cabecera o ilegible cuenta como «muy vieja»**, pero solo con la mínima puesta: las apps de antes de v9.3.0 no la mandan, y son justo las que hay que echar. Comparación numérica (`9.10.0` > `9.2.0`), sufijos `-beta`/`+x` ignorados. Exentas (`EXENTAS`): `/csp-report`, `/errores-cliente` (los errores de una app vieja interesan), `/auth/logout`, y los `OPTIONS`; `/health` vive fuera del router. La actualización en sí no pasa por la API (el SW sale del hosting del front). Cómo se usa, §9 |
@@ -203,7 +199,7 @@ de los listados, cuatro parámetros). El estado derivado vive en
 | `services/avisosAsignacion.service.js` | Los textos y tags de los avisos de una asignación. Lo usan el cron y el controlador, para que digan lo mismo. Con trabajo (v33) el texto lo nombra («en «Maratón»») y la url es la del trabajo (`urlAsignacion`/`urlParaMiembros`). Incluye `avisarTrabajoPendienteCierre` (a todos los coordinadores) y `avisarCoordinadorTrabajo` (acepta una lista: a los que entran) |
 | `services/coordinadores.service.js` | Los coordinadores de un trabajo (v35, §6.2): `ES_COORDINADOR` (fragmento SQL, un parámetro, la tabla se tiene que llamar `t`), `NOMBRES_COORDINADORES` (para listados), `leerCoordinadores` (body nuevo `coordinadores` o viejo `coordinador_user_id`), `cambiarPrincipal`, `idsCoordinadores`, `coordinadoresDe` y `guardarCoordinadores` (lista + principal en la misma transacción). Vive fuera de los controladores porque lo leen trabajos, asignaciones y `estadoTrabajo.service`, y en un controlador crearía una dependencia circular |
 | `services/jornadas.service.js` | Jornadas por día (v39, §6.1 «Jornadas por día»): `leerHorario` (valida el horario del body: ordenado, sin solapes, ≤ 24 h por tramo, dentro de las fechas), `tramosDentro` (lo que hereda una ambulancia según sus fechas), `horarioDelTrabajo`/`guardarHorarioTrabajo` (la plantilla), `jornadasDe`, `aplicarJornadas` (rehace las no fichadas, **nunca borra una fichada**), `propagarHorarioDelTrabajo`, `heredarDelTrabajo` y `resumenHorario` (auditoría). Fuera de los controladores por lo mismo que `coordinadores.service` |
-| `services/estadoTrabajo.service.js` | El estado DERIVADO de un trabajo (v33): `sincronizarEstadoTrabajo` (lee sus asignaciones; si no tiene, `trabajo_vehiculos` del modelo v25), `estadoTrabajoDesdeAsignaciones`, `estadoTrabajoDesde` (el antiguo) y `avisarSiPendienteCierre`. Un único sitio porque lo cambian asignaciones, trabajos y el cron (§6.1) |
+| `services/estadoTrabajo.service.js` | El estado DERIVADO de un trabajo (v33): `sincronizarEstadoTrabajo` (lee sus asignaciones; sin ninguna no toca el trabajo y devuelve `{estado: null, cambia: false}`), `estadoTrabajoDesdeAsignaciones` y `avisarSiPendienteCierre`. Un único sitio porque lo cambian asignaciones, trabajos y el cron (§6.1) |
 | `services/vigilancia.service.js` | Los avisos que no dispara nadie: el cron mira el reloj y avisa de lo que NO ha pasado. `revisarAsignacionesSinIniciar` (marca y manda el push) y `listarAlarmasSinIniciar` (lo que la alarma sonora de la app tiene sonando) |
 | `services/retencion.service.js` | Purga las asignaciones cerradas (o con borrado lógico) hace más de `RETENCION_ASIGNACIONES_MESES`: fotos (fila **y** fichero), miembros y la asignación. Suma 1 a `vehicles.asignaciones_purgadas` por cada una que contaba. **Apagada por defecto (0)**; se enciende en el `.env` solo con el backup externo funcionando, porque lo purgado solo queda en Drive (cifrado). `server.js` la lanza al arrancar y cada 6 h. **Antes de purgar archiva en `informe_mensual` el informe de cada mes que va a tocar; si no puede, esa pasada no purga nada** (§2.7). Detalle y trampas: `docs/BACKUPS.md` §8 |
 | `services/tareasProgramadas.service.js` | Envoltorio de las tareas de `server.js`: `ejecutarTarea(nombre, fn)` / `programable` → sin solape en el proceso, `GET_LOCK` por conexión dedicada entre contenedores y registro en `tareas_programadas` (v52). **Nunca lanza**. Detalle y trampas: §2.1 «Tareas programadas» |
@@ -1248,8 +1244,8 @@ referencia** del siguiente (cuenta desde ahí, no desde los múltiplos de 15.000
      al siguiente múltiplo de 15.000 por encima (32.000 → 45.000; 45.000 justo →
      60.000). Lo hace `SQL_FIJAR_PROXIMO_MANTENIMIENTO`, metido en **todo UPDATE
      que escribe `kilometros_actuales`**: `updateVehicle`,
-     `finalizarAsignacion`, y los dos del v25 en `trabajos.controller`
-     (`insertarVehiculo`, `finalizeVehiculo`); `createVehicle` lo hace en JS con
+     `finalizarAsignacion` (los dos del v25 en `trabajos.controller` se retiraron);
+     `createVehicle` lo hace en JS con
      `siguienteMultiplo`. v37 rellenó así los vehículos que ya tenían km.
 - **Trampa del SQL de relleno:** va **después** de `kilometros_actuales = ?` en
   el mismo `SET` y lee la columna ya cambiada: en un UPDATE de una sola tabla
@@ -1331,7 +1327,7 @@ petición, sin tabla de participantes): coordinadores; responsable o equipo
 de una asignación del trabajo **`programada` o `activa`** (al quedar
 `finalizada` SU asignación, ese técnico deja de verlo aunque el trabajo siga
 abierto; con dos asignaciones, mientras quede una viva); el equipo
-`trabajo_usuarios` y los responsables v25 (hasta que se cierra el trabajo).
+`trabajo_usuarios` (hasta que se cierra el trabajo).
 Quien sale pierde el chat en el acto; sus mensajes se quedan con su nombre.
 Administración ve todos los chats de trabajo; solo le suman al contador
 aquellos en los que es miembro (si no, su contador no bajaría nunca).
@@ -1346,7 +1342,7 @@ Administración lo ve en «Archivados» en solo lectura. La tarea
 `chat_archivo` (cada 15 min, `programable`) sella `archivada_at`, la quita si
 el trabajo volviera a abrirse y borra (`DELETE … LIMIT 500` en bucle, FK en
 cascada a mensajes y lecturas) las archivadas hace más de 7 días. Los días
-cuentan desde `archivada_at`, no desde `cerrado_at` (los v25 no lo tienen).
+cuentan desde `archivada_at`, no desde `cerrado_at`.
 Los chats individuales y las difusiones **no se borran nunca**.
 
 **No leídos: por usuario, también los admins** (`chat_lecturas`). En un chat
@@ -1505,9 +1501,9 @@ e `images-cache` al cerrar sesión (`AuthContext.logout` y `clearAuth` de
 | `/admin` | `AdminPanel.jsx` (pestañas Funcionalidades, Resumen, Auditoría, Errores, Backups; en Resumen, las cards «Errores totales» y «Errores hoy» abren la pestaña Errores sin filtros, `StatCard` con `onClick`) | solo super | — |
 | `/dashboard` | `Dashboard.jsx` | admin, gestor, super | `menu_dashboard` (off de serie; **on en PRO**, §7) |
 | `/mis-trabajos` | `MisTrabajos.jsx`: la portada del técnico (v33, D7). Tarjetas por trabajo (hoy arriba, próximos debajo y **finalizados al final**, del más reciente al más antiguo, 2026-10-11: pide `misTrab` con `finalizados: 1`, de 50 en 50 con «Ver más») con «Tu ambulancia» y su estado, «Coordinas este trabajo» o «Estás en el equipo de este trabajo» (`en_equipo`); **un único botón, «Ver trabajo»**: la tarjeta no ejecuta nada. **«Lista | Calendario»** (2026-10-11): el calendario es `components/calendar/CalendarioPersonal.jsx` (`GET /trabajos/mi-calendario`), lo suyo del mes **también ya cerrado**; vista y día van en la URL (`?vista=calendario&dia=yyyy-MM-dd`, con `replace`) para que «‹» desde la ficha vuelva al mismo día, y la vista elegida se recuerda en el dispositivo (`vistaMisTrabajos` de `sessionStorage.js`, se borra al cerrar sesión). En calendario no se pide `misTrab`. Mes del ancho de un móvil y, desde `lg`, el día a la derecha, como `CalendarioTrab` | **cualquiera** (el backend filtra) | `menu_mis_trabajos` (off de serie; **on en PRO** desde 2026-10-10, §7) |
-| `/trabajos` | `trabajos/TrabajoList.jsx`: ordenado por fecha (en curso, luego del más próximo al más lejano, cerrados al final; `ORDEN_LISTADO_TRABAJOS`, §8) y con las fechas como dato destacado de cada tarjeta, con jerarquía título > fecha > resto (2026-10-10: título 16 px negrita; fecha 13 px `font-medium` `neutral-800` en mono; resto 12 px gris. Un primer intento a 15 px en negrita pesaba tanto como el título, porque la mono es más ancha). Bajo el identificador, **solo** quién coordina y qué ambulancias van (2026-10-17, lo pidió el usuario: «Carla Ruiz · UVI-04 y UVI-03»), a 13 px en `neutral-900`; los recuentos «N ambulancia(s) · N persona(s)» y la etiqueta «Coordina» se quitaron. Los nombres los manda `listTrabajos` en `vehiculos_nombres` (asignaciones vivas v33 + vehículos v25, `COALESCE(alias, matrícula)`) separados por `|` porque un alias puede llevar coma; `ambulanciasDeFila` (`utils/trabajos.js`) quita repetidas —la misma ambulancia en dos turnos— y las une con «y». Sin coordinador ni ambulancias, la línea no se pinta. Tras crear, a la ficha nueva con `recienCreado`. Vista, página, filtros y el mes y el día del calendario van en la URL (`?vista=calendario&mes=yyyy-MM&dia=yyyy-MM-dd`, `?page`, `?search`, `?estado`, `?tipo`; 2026-10-11): «‹» desde la ficha vuelve a la misma página filtrada o al mismo día del calendario —antes volvía a «Lista», página 1—, y el `/trabajos?estado=activo` del Dashboard filtra de verdad, que antes se ignoraba. La vista «Calendario» es `components/calendar/CalendarioTrab.jsx` (`GET /trabajos/calendario`), **controlado**: el mes y el día se los pasa `TrabajoList`; la cuadrícula va limitada a `max-w-md` y desde `lg` los trabajos del día pinchado salen en una columna a su derecha. Las celdas son `aspect-square` y, a todo el ancho del contenido (`max-w-7xl`), en el PC el mes salía de casi 1000 px de alto (2026-10-11): quien toque las celdas o quite el tope tiene que saber que el alto crece con el ancho | admin, gestor, super | `menu_trabajos` (off de serie; **on en PRO** desde 2026-10-10, §7) |
-| `/trabajos/:id` | `trabajos/TrabajoDetail.jsx` (v33): ficha, aviso de pendiente de cierre con «Cerrar trabajo» (`puede_cerrar`), bloque «Tu ambulancia» con el siguiente paso (`siguientePaso`) y una tarjeta por ambulancia; ambos abren `AsignacionDetalle` (con `desdeTrabajo`, en `?ver=<id>` con push: el atrás del móvil lo cierra y deja en el trabajo), que es donde se opera. `?asignacion=<id>` **resalta** esa ambulancia y la lleva a la vista, no la abre (D10: que se vea en qué trabajo está). Gestión: «Editar» y «+ Añadir ambulancia» (`AsignacionForm` con `trabajo`). Tarjeta «Equipo del trabajo»; sin ambulancias, «Aún no lleva ninguna ambulancia», y quien está en el equipo sin ambulancia lo ve explicado (`solo-equipo`). Si `puede_cerrar` fuera de pendiente de cierre (trabajo empezado sin ambulancias en marcha), tarjeta con «Cerrar trabajo». «‹» es `useVolver`: abierta desde un aviso push o un enlace no hay pantalla anterior y va a `/trabajos` (gestión) o a la portada; antes no hacía nada. **Un trabajo v25 (`v25: true` en la API) se pinta entero con `trabajos/TrabajoV25.jsx`**, que sí opera sus vehículos (§6.2 «Modelo v25») | **cualquiera** (el backend da 403 o recorta) | `menu_trabajos` **o** `menu_mis_trabajos` |
-| `/chat` | `chat/Chat.jsx`: lista + conversación; la abierta en `?c=<id>` (`usePanelEnUrl`, el atrás del móvil vuelve a la lista) y la pestaña de Administración en `?vista=` (`useEstadoEnUrl`). Piezas en `components/chat/` (`ListaConversaciones`, `Conversacion`, `CajaMensaje`, `DifusionForm`), lógica pura en `utils/chat.js`. Botón «Chat» también en la cabecera de `TrabajoDetail` (no en la ficha v25) | cualquiera | `menu_chat` (**on de serie**, v53; §2.12) |
+| `/trabajos` | `trabajos/TrabajoList.jsx`: ordenado por fecha (en curso, luego del más próximo al más lejano, cerrados al final; `ORDEN_LISTADO_TRABAJOS`, §8) y con las fechas como dato destacado de cada tarjeta, con jerarquía título > fecha > resto (2026-10-10: título 16 px negrita; fecha 13 px `font-medium` `neutral-800` en mono; resto 12 px gris. Un primer intento a 15 px en negrita pesaba tanto como el título, porque la mono es más ancha). Bajo el identificador, **solo** quién coordina y qué ambulancias van (2026-10-17, lo pidió el usuario: «Carla Ruiz · UVI-04 y UVI-03»), a 13 px en `neutral-900`; los recuentos «N ambulancia(s) · N persona(s)» y la etiqueta «Coordina» se quitaron. Los nombres los manda `listTrabajos` en `vehiculos_nombres` (asignaciones vivas, `COALESCE(alias, matrícula)`) separados por `|` porque un alias puede llevar coma; `ambulanciasDeFila` (`utils/trabajos.js`) quita repetidas —la misma ambulancia en dos turnos— y las une con «y». Sin coordinador ni ambulancias, la línea no se pinta. Tras crear, a la ficha nueva con `recienCreado`. Vista, página, filtros y el mes y el día del calendario van en la URL (`?vista=calendario&mes=yyyy-MM&dia=yyyy-MM-dd`, `?page`, `?search`, `?estado`, `?tipo`; 2026-10-11): «‹» desde la ficha vuelve a la misma página filtrada o al mismo día del calendario —antes volvía a «Lista», página 1—, y el `/trabajos?estado=activo` del Dashboard filtra de verdad, que antes se ignoraba. La vista «Calendario» es `components/calendar/CalendarioTrab.jsx` (`GET /trabajos/calendario`), **controlado**: el mes y el día se los pasa `TrabajoList`; la cuadrícula va limitada a `max-w-md` y desde `lg` los trabajos del día pinchado salen en una columna a su derecha. Las celdas son `aspect-square` y, a todo el ancho del contenido (`max-w-7xl`), en el PC el mes salía de casi 1000 px de alto (2026-10-11): quien toque las celdas o quite el tope tiene que saber que el alto crece con el ancho | admin, gestor, super | `menu_trabajos` (off de serie; **on en PRO** desde 2026-10-10, §7) |
+| `/trabajos/:id` | `trabajos/TrabajoDetail.jsx` (v33): ficha, aviso de pendiente de cierre con «Cerrar trabajo» (`puede_cerrar`), bloque «Tu ambulancia» con el siguiente paso (`siguientePaso`) y una tarjeta por ambulancia; ambos abren `AsignacionDetalle` (con `desdeTrabajo`, en `?ver=<id>` con push: el atrás del móvil lo cierra y deja en el trabajo), que es donde se opera. `?asignacion=<id>` **resalta** esa ambulancia y la lleva a la vista, no la abre (D10: que se vea en qué trabajo está). Gestión: «Editar» y «+ Añadir ambulancia» (`AsignacionForm` con `trabajo`). Tarjeta «Equipo del trabajo»; sin ambulancias, «Aún no lleva ninguna ambulancia», y quien está en el equipo sin ambulancia lo ve explicado (`solo-equipo`). Si `puede_cerrar` fuera de pendiente de cierre (trabajo empezado sin ambulancias en marcha), tarjeta con «Cerrar trabajo». «‹» es `useVolver`: abierta desde un aviso push o un enlace no hay pantalla anterior y va a `/trabajos` (gestión) o a la portada; antes no hacía nada. | **cualquiera** (el backend da 403 o recorta) | `menu_trabajos` **o** `menu_mis_trabajos` |
+| `/chat` | `chat/Chat.jsx`: lista + conversación; la abierta en `?c=<id>` (`usePanelEnUrl`, el atrás del móvil vuelve a la lista) y la pestaña de Administración en `?vista=` (`useEstadoEnUrl`). Piezas en `components/chat/` (`ListaConversaciones`, `Conversacion`, `CajaMensaje`, `DifusionForm`), lógica pura en `utils/chat.js`. Botón «Chat» también en la cabecera de `TrabajoDetail` (no en la ficha de un trabajo sin ambulancias) | cualquiera | `menu_chat` (**on de serie**, v53; §2.12) |
 
 Guardia: `components/common/ProtectedRoute.jsx` (`allowedRoles`,
 `requiredFeature`, que acepta una lista: vale con uno encendido). **Espera a
@@ -1550,7 +1546,7 @@ prueba `__tests__/component/components/Sidebar.test.jsx`.
 | `Perfil` → `AvisosPush` (todos; hasta 2026-09-25 solo `MANAGE_TRABAJOS`) | `push.service` + `utils/push.js` | `/push/*` |
 | `Perfil` → `PermisoCamara` (todos, también impersonando) | `utils/permisos.js` | — (solo el navegador; §3.5 «Permiso de cámara») |
 | `FeaturesContext` | `features.service.getActive` | `GET /features/active` |
-| `TrabajoList/Detail/Form`, `MisTrabajos`, `CalendarioTrab`, `CalendarioPersonal` (`miCalendario` → `GET /trabajos/mi-calendario`, + `utils/calendario.js`) | `trabajos.service` (+ `utils/trabajos.js`) | `/trabajos` (`cerrar` → `POST /trabajos/:id/cerrar`). Las ambulancias se operan con `asignaciones.service`: `TrabajoDetail` abre `AsignacionDetalle` y añade con `AsignacionForm` (`trabajo_id`). **Modelo v25, hasta la fase 6:** `TrabajoV25` → `InicioTrabajo` y `Finalizacion` (de trabajos) con los métodos `activarVehiculo`, `finalizeVehiculo`, `activar`, `finalize` y `uploadEvidencia` del servicio (+ `accionesVehiculo`, `vehiculosConAcciones` de `utils/trabajos.js`). Se retiraron en la fase 4 y se recuperaron de master el 2026-10-10 |
+| `TrabajoList/Detail/Form`, `MisTrabajos`, `CalendarioTrab`, `CalendarioPersonal` (`miCalendario` → `GET /trabajos/mi-calendario`, + `utils/calendario.js`) | `trabajos.service` (+ `utils/trabajos.js`) | `/trabajos` (`cerrar` → `POST /trabajos/:id/cerrar`). Las ambulancias se operan con `asignaciones.service`: `TrabajoDetail` abre `AsignacionDetalle` y añade con `AsignacionForm` (`trabajo_id`). Las pantallas y métodos del modelo v25 (`TrabajoV25`, `InicioTrabajo`, `Finalizacion`, `activarVehiculo`, `finalizeVehiculo`, `activar`, `finalize`, `uploadEvidencia`) se retiraron en v10.0.2 |
 | `TrabajoForm` | `trabajos.service`, `vehicles.service`, `users.service` | Datos + coordinadores (1..N, `ListaMiembros` con `minimo={1}`, v35) + equipo del trabajo (`usuarios`, `ListaMiembros`). En el alta, además, las ambulancias que se sepan, **o ninguna** (vehículo, responsables y equipo —con la gente ya asociada al trabajo arriba y el resto debajo, `destacados`—, horas propias opcionales). Editar: datos, coordinadores y equipo del trabajo. `payloadTrabajo(form, { alta })` manda `coordinadores` (ya no `coordinador_user_id`) y no manda nunca `vehiculos` (400 en el backend). Tras crear, `TrabajoList` lleva a la ficha nueva y se enseñan los `avisos_alta`. **Alta encadenada (2026-10-10):** esa navegación lleva `state: { recienCreado: true }` y `TrabajoDetail` pinta entonces, solo a gestión, el aviso «Trabajo creado» con «Añadir otro trabajo», que abre otro `TrabajoForm` de alta en la misma ficha y al guardar va a la del nuevo con el mismo estado (se puede seguir encadenando) y con `replace`: la ficha nueva sustituye a la anterior en el historial, para que «‹» (`navigate(-1)`) tras varias altas vuelva al listado y no recorra las fichas recién creadas, cada una con su aviso. Va en el estado de la navegación y no en la URL para que un enlace compartido no lo arrastre; sí sobrevive a recargar la ficha (el router lo guarda en `history.state`) |
 
 `services/api.js`: instancia axios, adjunta el token, refresca en 401 y
@@ -1656,7 +1652,7 @@ asignación siguió abierta. Además, el «5 / 5» del resumen cuenta las fotos
   de trabajos se retiraron en la fase 4 del trabajo padre) enseñan `mensajeFalloSubida`: cuántas fotos
   hay arriba («2 de 5 subidas») y qué botón volver a pulsar, durante 15 s. Las
   ya subidas no se repiten. Si están todas arriba y lo que falla es el cierre,
-  el mensaje lo dice. El cierre (`finalizar`, `finalizeVehiculo`) **no** se
+  el mensaje lo dice. El cierre (`finalizar`) **no** se
   reintenta solo: no es idempotente, y un segundo intento daría «ya está
   finalizada».
 
@@ -2036,7 +2032,7 @@ a otro paso. `pasoInicial` abre por la revisión mientras no esté guardada
 ## 4. Base de datos
 
 Tablas (dónde se crean): `schema.sql` → `users, roles, user_roles,
-login_attempts, refresh_tokens, vehicles, trabajos, trabajo_vehiculos,
+login_attempts, refresh_tokens, vehicles, trabajos,
 trabajo_usuarios, vehicle_images` + eventos de limpieza (las vistas
 `v_users_roles` y `v_trabajos_activos` ya no se crean desde la v40). Migraciones → `vehicle_revisiones`,
 `vehicle_incidencias` (v2), `audit_logs`, `error_logs` (v3), `permissions`,
@@ -2045,7 +2041,7 @@ trabajo_usuarios, vehicle_images` + eventos de limpieza (las vistas
 `asignaciones_libres.aviso_sin_iniciar_at` (v18 + v19),
 `asignaciones_libres.material_usado` (v21), `asignacion_usuarios` (v23),
 `trabajos.descripcion/ubicacion` + ciclo de vida en `trabajo_vehiculos` +
-`trabajo_vehiculo_responsables` (v25), `asignaciones_libres.llegada_servicio_at` (v26), `asignaciones_libres.fin_servicio_at` (v29), `error_logs.origen/user_agent/ocurrido_at` (v30), `vehicles.asignaciones_purgadas` (v27, contador de la retención), `informe_mensual` (v28, informe de un mes archivado antes de purgarlo, §2.7), `impersonaciones` (v31, sesiones de «Ver como» para poder revocarlas, §6.3), `facturas` (v32, con el PDF dentro, §2.8), `facturas.vehicle_id/revision_id` (v36, facturas de mantenimiento, §2.8), `asignaciones_libres.trabajo_id` + `trabajos.coordinador_user_id/cerrado_at/cerrado_por` + estado `pendiente_cierre` (v33, el trabajo padre), `trabajos.ubicacion_url` (v34, enlace de Google Maps, §6.2), `trabajo_coordinadores` (v35, varios coordinadores, §6.2), `vehicles.km_proximo_mantenimiento` + `vehicle_revisiones.km/km_proximo` (v37, mantenimiento por km, §2.9), `vehicles.aviso_mantenimiento_km` (v38, candado del push de mantenimiento, §2.9), `trabajo_jornadas` + `asignacion_jornadas` + `asignaciones_libres.horario_propio` (v39, jornadas por día, §6.1), estado `previsto` de `trabajos` (v41, trabajo a semanas vista sin ambulancia ni coordinador, §6.2), `trabajos.evento_inicio/evento_fin` (v42, horas del evento dentro del trabajo, §6.2), `asignaciones_libres.solo_personal` + `vehicle_id` NULL (v43, asignación de solo personal sin ambulancia, §6.1), `material_productos` + `material_lotes` + `material_movimientos` (v44, almacén de material, §2.10), `asignacion_material` (v45, productos gastados al cerrar una asignación, §2.10), `trabajos.aviso_cierre_olvidado_at` (v47, candado del recordatorio de trabajo sin cerrar, §6.2), `asignaciones_libres.gasto_material/material_repuesto_at/material_repuesto_por` (v48, reposición del material gastado, §2.11), tipos `botiquin` y `logistica_nave` de `trabajos.tipo` (v49: es un ENUM, así que un tipo nuevo de trabajo pide migración además de `TRABAJO_TIPOS` en `backend/src/config/constants.js` —lo valida `trabajos.routes.js`—, `TRABAJO_TIPOS`/`TIPO_LABELS` en `frontend/src/utils/constants.js` y las `<option>` de `TrabajoForm.jsx` y del filtro de `TrabajoList.jsx`, que están escritas a mano), `tareas_programadas` (v52, última pasada de cada tarea programada, §2.1 «Tareas programadas»), `schema_migrations` (control). Filas, no tablas: rol `superadmin` (v3),
+`trabajo_vehiculo_responsables` (v25, retirados en v54), `v54_retirar_v25` (borra esas dos tablas y las columnas `trabajos.activado_por/motivo_finalizacion_anticipada`, `vehicle_images.trabajo_id`, `vehicle_incidencias.trabajo_id`), `asignaciones_libres.llegada_servicio_at` (v26), `asignaciones_libres.fin_servicio_at` (v29), `error_logs.origen/user_agent/ocurrido_at` (v30), `vehicles.asignaciones_purgadas` (v27, contador de la retención), `informe_mensual` (v28, informe de un mes archivado antes de purgarlo, §2.7), `impersonaciones` (v31, sesiones de «Ver como» para poder revocarlas, §6.3), `facturas` (v32, con el PDF dentro, §2.8), `facturas.vehicle_id/revision_id` (v36, facturas de mantenimiento, §2.8), `asignaciones_libres.trabajo_id` + `trabajos.coordinador_user_id/cerrado_at/cerrado_por` + estado `pendiente_cierre` (v33, el trabajo padre), `trabajos.ubicacion_url` (v34, enlace de Google Maps, §6.2), `trabajo_coordinadores` (v35, varios coordinadores, §6.2), `vehicles.km_proximo_mantenimiento` + `vehicle_revisiones.km/km_proximo` (v37, mantenimiento por km, §2.9), `vehicles.aviso_mantenimiento_km` (v38, candado del push de mantenimiento, §2.9), `trabajo_jornadas` + `asignacion_jornadas` + `asignaciones_libres.horario_propio` (v39, jornadas por día, §6.1), estado `previsto` de `trabajos` (v41, trabajo a semanas vista sin ambulancia ni coordinador, §6.2), `trabajos.evento_inicio/evento_fin` (v42, horas del evento dentro del trabajo, §6.2), `asignaciones_libres.solo_personal` + `vehicle_id` NULL (v43, asignación de solo personal sin ambulancia, §6.1), `material_productos` + `material_lotes` + `material_movimientos` (v44, almacén de material, §2.10), `asignacion_material` (v45, productos gastados al cerrar una asignación, §2.10), `trabajos.aviso_cierre_olvidado_at` (v47, candado del recordatorio de trabajo sin cerrar, §6.2), `asignaciones_libres.gasto_material/material_repuesto_at/material_repuesto_por` (v48, reposición del material gastado, §2.11), tipos `botiquin` y `logistica_nave` de `trabajos.tipo` (v49: es un ENUM, así que un tipo nuevo de trabajo pide migración además de `TRABAJO_TIPOS` en `backend/src/config/constants.js` —lo valida `trabajos.routes.js`—, `TRABAJO_TIPOS`/`TIPO_LABELS` en `frontend/src/utils/constants.js` y las `<option>` de `TrabajoForm.jsx` y del filtro de `TrabajoList.jsx`, que están escritas a mano), `tareas_programadas` (v52, última pasada de cada tarea programada, §2.1 «Tareas programadas»), `schema_migrations` (control). Filas, no tablas: rol `superadmin` (v3),
 permisos y su reparto (v4), flags (v9, v20), rol `tes_conductor` (v22),
 email liberado en usuarios ya borrados (v24).
 
@@ -2070,17 +2066,13 @@ asignaciones_libres 1─N asignacion_material N─1 material_productos (gastado 
 asignaciones_libres 1─N asignacion_revisiones_material (UNIQUE asignación+momento 'inicio'|'fin', ON DELETE CASCADE) 1─N asignacion_revision_material_items N─1 revision_material_productos (v50, revisión de material: §6.1; el item copia el nombre del producto; v51: la cabecera lleva `repuesto_at`/`repuesto_por`, §2.11 «Faltas de la revisión»)
 vehicles 1─N facturas (vehicle_id, v36: de mantenimiento; NULL = de proveedor) ─N:1 vehicle_revisiones (revision_id, opcional)
 users    1─N push_subscriptions (una por navegador; endpoint único, ON DELETE CASCADE)
-trabajos N:M vehicles (trabajo_vehiculos: estado, inicio_real_at, finalizado_at, km, motivo)
-trabajo_vehiculos N:M users (trabajo_vehiculo_responsables: orden; 0 = responsable_user_id)
+trabajos 1─N asignaciones_libres (trabajo_id, v33: las ambulancias del trabajo)
 trabajos N:M users (trabajo_usuarios = el EQUIPO DEL TRABAJO: la gente asignada, vaya o no en
-                   una ambulancia; ve la ficha y quién va, no la evidencia. Lo usan el v25 y,
-                   desde 2026-10-10, el modelo nuevo)
+                   una ambulancia; ve la ficha y quién va, no la evidencia. 
 ```
 
-Estados: asignación `programada → activa → finalizada | cancelada`; trabajo
-y cada `trabajo_vehiculos` `programado → activo → finalizado |
-finalizado_anticipado` (el del trabajo se DERIVA de los de sus vehículos,
-§6.2); con asignaciones (v33) el trabajo va `programado → activo →
+Estados: asignación `programada → activa → finalizada | cancelada`; el
+trabajo se DERIVA de sus asignaciones (§6.2) y va `programado → activo →
 pendiente_cierre → finalizado`, y el último paso solo lo da el coordinador
 (§6.1); incidencia
 `pendiente → en_revision → resuelto`. Borrado lógico con `deleted_at`.
@@ -2137,10 +2129,7 @@ cruzarlas con el resto. Trampas:
   alguien lo recupera y lo lanza, el rol reaparece.
 
 **Lo que quedó pendiente de la revisión (2026-10-17), por tener riesgo:**
-- Retirar el **modelo v25** (`trabajo_vehiculos`, `trabajo_vehiculo_responsables`,
-  `trabajos.activado_por`/`motivo_finalizacion_anticipada`,
-  `vehicle_images.trabajo_id`, `vehicle_incidencias.trabajo_id`): todo a 0 filas
-  en PRO, pero arrastra mucho código (`esV25`, `motivoNoManual`…).
+- (Hecho) Retirar el **modelo v25**: ver §6.2 «Retirado el modelo v25 (v54)».
 - El tipo de foto legacy `niveles_liquidos` (0 fotos en PRO): quitarlo del ENUM
   reconstruye `vehicle_images`.
 - Los «principales» duplicados (`asignaciones_libres.user_id`,
@@ -2316,8 +2305,6 @@ que llevan `motivo`. Trampas:
   pulsar desde las 13:30 por la media hora, pero mientras A siga en marcha y
   antes de su fin previsto sale «ya está en marcha». Se resuelve cerrando A, o
   solo a las 14:00.
-- No mira `trabajo_vehiculos` (v25, 0 filas en PRO), a diferencia de
-  `buscarVehiculoOcupado`.
 
 **Vocabulario: asignación frente a evento/servicio (decisión del usuario,
 2026-10-03).** Son dos parejas distintas y los textos tienen que dejarlo claro:
@@ -2329,7 +2316,7 @@ que llevan `motivo`. Trampas:
   `fecha_fin`) — decisión del usuario 2026-10-12, para que la hora prevista se
   lea como la de salida/vuelta a base y no como la del evento. Los botones
   conservan su nombre. Hasta entonces: «Inicio/Fin de la asignación» e
-  «Inicio/Fin previsto». Trabajos (`TrabajoDetail`, `TrabajoV25` y la tarjeta
+  «Inicio/Fin previsto». Trabajos (`TrabajoDetail` y la tarjeta
   de trabajo del `Dashboard`) siguen con «Fin previsto».
 - **Inicio / Fin evento/servicio**: llegar al lugar donde se interviene y
   abandonarlo. Botones «Inicio evento/servicio» (`llegada_servicio_at`) y
@@ -2472,7 +2459,7 @@ carácter repetido, mirado sin espacios y sin mayúsculas («aaaaa», «a a a a 
 «AaAaA», «.....»). Se aplica en los cuatro sitios que piden motivo:
 `registrarFinServicio` y `finalizarAsignacion` (400 con `errors: [{ field:
 'motivo_fin' }]`, así que la pantalla reacciona igual que a un motivo que
-falta), y `finalizeVehiculo`/`finalizeTrabajo` en trabajos (§6.2).
+falta) (los de trabajos v25 se retiraron en v54).
 **No se dan pistas de la regla (decisión del usuario, 2026-10-05):** en las
 cuatro pantallas el botón se habilita en cuanto hay texto, nada se avisa
 mientras se escribe, y solo al pulsar se enseña el error debajo del campo
@@ -2893,8 +2880,7 @@ Lo que arrastra el cambio de vehículo (`updateAsignacion`):
 - **Ambulancia ya ocupada: aviso, no bloqueo** (desde 2026-10-03).
   `buscarVehiculoOcupado` devuelve `vehiculo_ocupado` en la respuesta de
   crear y de editar, junto a `solapes` (que es de personas). Mira otras
-  asignaciones `programada`/`activa` **y** filas de `trabajo_vehiculos`
-  `programado`/`activo` con esa ambulancia en `[inicio, fin)` (las fechas del
+  asignaciones `programada`/`activa` con esa ambulancia en `[inicio, fin)` (las fechas del
   trabajo, que no tiene por vehículo). No bloquea porque se encadenan
   servicios y la hora de fin prevista no es la real. Al editar solo se
   pregunta si cambia la ambulancia o las fechas: una edición de notas no
@@ -3028,7 +3014,7 @@ hace el backend:
   (D3). Sin ninguna viva, `programado`. Para saber que un trabajo es del
   modelo nuevo basta con que haya tenido UNA asignación, aunque esté borrada
   (la consulta las trae todas con `borrada`); uno que no ha tenido ninguna
-  (recién creado sin ambulancias, o v25) no se toca desde aquí.
+  (recién creado sin ambulancias) no se toca desde aquí: `sincronizarEstadoTrabajo` devuelve `{estado: null, cambia: false}`.
   **Lo primero que hace es `SELECT … FROM trabajos … FOR UPDATE`**: sin ese
   bloqueo, dos cierres cruzados de las dos últimas ambulancias veían cada uno
   a la otra aún `activa` (REPEATABLE READ) y el trabajo se quedaba en `activo`
@@ -3036,16 +3022,12 @@ hace el backend:
   2026-10-10). Por eso se llama **dentro de una transacción**, también en el
   cron, y el bloqueo tiene que ser la primera lectura de esa transacción: hoy
   los llamadores solo escriben antes.
-- **No se cuelga una ambulancia de un trabajo v25** (con `trabajo_vehiculos`):
-  su estado pasaría a calcularse por la asignación y no se podría cerrar por
-  ninguna vía. `cargarTrabajo` trae `v25` y crear o mover a él da 400. El `UPDATE` del padre lleva `estado <> ?` para saber si ESTA llamada
+- El `UPDATE` del padre lleva `estado <> ?` para saber si ESTA llamada
   lo cambió (mysql2 cuenta filas encontradas, no cambiadas): así dos cierres
   cruzados no avisan dos veces al coordinador, y no hace falta marca en BD
   porque el cron nunca deja un trabajo pendiente de cierre (solo activa).
-- El cron solo pasa a `activo` por su `fecha_inicio` los trabajos v25 (sin
-  coordinador, o con filas en `trabajo_vehiculos`) que nunca han tenido
-  asignaciones. Uno nuevo arranca cuando arranca su primera ambulancia, y sin
-  ambulancias se queda `programado`: se las pueden poner después.
+- El cron ya no activa trabajos (v54). Uno arranca cuando arranca su primera
+  ambulancia, y sin ambulancias se queda `programado`: se las pueden poner después.
 
 **Solo personal, sin ambulancia (v43, 2026-11-07).** Pedido del usuario: hay
 trabajos (o partes de un trabajo) que solo llevan personal, sin ambulancia,
@@ -3215,10 +3197,8 @@ RevisionMaterial.jsx` + `utils/revisionMaterial.js`, y los dos asistentes.
 
 **Desde v33 (el trabajo padre)** sus ambulancias son asignaciones (§6.1 «La
 asignación dentro de su trabajo») y cada una tiene sus responsables y su
-equipo. Lo que hay más abajo, «Modelo v25», queda para los trabajos creados
-antes, que conviven hasta la fase 6 del plan **y se pueden terminar**
-(decisión del usuario, 2026-10-10: un trabajo antiguo a medias no puede
-quedarse en solo lectura).
+equipo. El modelo anterior (v25) se retiró en v54: ver «Retirado el modelo
+v25» al final de esta sección.
 
 | Acción | Responsable de una ambulancia | Equipo de una ambulancia | Coordinador (cualquiera de ellos, v35) | Gestión |
 |---|---|---|---|---|
@@ -3246,8 +3226,8 @@ quedarse en solo lectura).
   ambulancias) y debajo, aparte, los que no (`destacados` de `ListaMiembros`). Al entrar en él, aviso «nuevo
   trabajo».
 - **Quién lo ve** (`FILTRO_PROPIOS`, también el 403): sus coordinadores, quien va
-  en una asignación viva suya, quien está en su equipo y el responsable v25.
-  Cuatro parámetros, todos el id del usuario (`propios(uid)`).
+  en una asignación viva suya, quien está en su equipo.
+  Tres parámetros, todos el id del usuario (`propios(uid)`).
 - **Alta:** `POST /trabajos` exige al menos un coordinador (`coordinadores[]`,
   o `coordinador_user_id` suelto de una PWA sin actualizar; D1: cualquier
   usuario activo, no hace falta que vaya); `usuarios[]` (el equipo del trabajo)
@@ -3276,9 +3256,7 @@ quedarse en solo lectura).
   y `cerrado_por`, y el `WHERE` repite la regla: «no cerrado», para que dos
   pulsaciones cruzadas auditen una vez (`close_trabajo`, con `por_gestion`), y
   «ninguna ambulancia abierta», por si entra una entre la comprobación y el
-  `UPDATE` (entonces 409, no «cerrado»). Un trabajo v25 da 400 y se cierra como
-  siempre: con vehículos, por ellos; sin vehículos ni coordinador, con
-  `/finalize`, que pide el motivo de fin anticipado.
+  `UPDATE` (entonces 409, no «cerrado»).
 - **Cerrar el trabajo al finalizar la última ambulancia (2026-11-22).**
   Pedido del usuario: muchos finalizaban su ambulancia (fotos de fin) y no
   volvían atrás a cerrar el trabajo. Dos piezas:
@@ -3371,12 +3349,7 @@ quedarse en solo lectura).
   si es previsto y se han guardado coordinadores** (`coordGuardados`). Si una
   ambulancia arranca antes de completarlo, manda lo que pasa (`activo`) y deja
   de ser previsto. Nada lo devuelve a previsto (un programado que se queda
-  sin ambulancias sigue programado). **Trampas:** (1) sin coordinador y sin
-  haber tenido asignaciones, `esV25` lo tomaría por un v25 «sin vehículos»:
-  por eso `esV25` mira primero el estado, y `motivoNoManual` y el
-  `modeloNuevo` de `updateTrabajo` también (si no, se podría activar o
-  cerrar a mano, o aceptaría `vehiculos`). Toda llamada a `esV25` tiene que
-  llevar `estado`. (2) El cron solo activa `estado = 'programado'`: un
+  sin ambulancias sigue programado). **Trampas:** (1) Sin coordinador ni asignaciones, `motivoNoVuelveAProgramado` gana la guarda «sin ambulancias vivas». (2) El cron solo activa `estado = 'programado'`: un
   previsto con la fecha pasada sigue previsto, en rojo, que es justo el aviso.
   (3) No se cierra (`motivoNoSeCierra`): no ha pasado nada, se elimina. (4)
   `misTrab` no lo saca (no está en `abiertos`): no es un trabajo firme;
@@ -3404,8 +3377,7 @@ quedarse en solo lectura).
   (`sin_cerrar_desde`, la vuelta prevista o NULL), otro en el ORDER BY
   (encabezan los abiertos) y otro en el WHERE con `?sin_cerrar=1`; el orden de
   los parámetros es SELECT (recuento «A revisar» + límite) → WHERE → ORDER BY
-  → LIMIT. `ambulancias_abiertas` (asignaciones `programada`/`activa` +
-  `trabajo_vehiculos` del v25 sin cerrar) dice qué lo tiene abierto: 0 =
+  → LIMIT. `ambulancias_abiertas` (asignaciones `programada`/`activa`) dice qué lo tiene abierto: 0 =
   solo falta que el coordinador lo cierre, salvo en un `programado`, que con
   0 no tiene ambulancias y no se cierra (`motivoNoSeCierra`): la línea dice
   «sin ambulancias: alárgalo o elimínalo». **Lo ve todo el que ve el listado**
@@ -3441,10 +3413,8 @@ quedarse en solo lectura).
   para cerrar»; no hay un coordinador «de verdad» y otros de adorno. La lista
   es `trabajo_coordinadores` (con `orden`) y el primero se copia en
   `trabajos.coordinador_user_id`, el **principal**, igual que
-  `asignaciones_libres.user_id` en v23. Se conserva porque «tiene
-  coordinador» es lo que separa el modelo nuevo del v25 (`esV25`,
-  `motivoNoManual`, el cron de `server.js`) y porque la PWA sin actualizar
-  manda y lee el coordinador suelto. **Trampa: quién coordina lo dice la
+  `asignaciones_libres.user_id` en v23. Se conserva porque la PWA
+  sin actualizar manda y lee el coordinador suelto (`cambiarPrincipal`). **Trampa: quién coordina lo dice la
   lista, nunca la columna.** Mirar `coordinador_user_id = ?` dejaría fuera a
   todos menos al primero; por eso `FILTRO_PROPIOS`, `soy_coordinador`
   (`misTrab`, `miCalendario`) y `cerrarTrabajo` usan `ES_COORDINADOR`
@@ -3473,11 +3443,6 @@ quedarse en solo lectura).
   llegan los ids como `coordinadores_ids`, para no confundirlos con
   `coordinadores`, que en la ficha es la lista de personas.
 
-- `/:id/activar` y `/:id/finalize` (trabajo v25 sin vehículos) dan 400 a un
-  trabajo del modelo nuevo (`motivoNoManual`: con coordinador o que haya tenido
-  asignaciones, aunque estén borradas), o gestión podría arrancarlo o cerrarlo
-  a mano saltándose a sus ambulancias y al coordinador.
-
 - **Ubicación en Google Maps (v34, 2026-10-11):** además del texto libre
   `ubicacion`, el trabajo puede llevar `ubicacion_url`, el enlace que quien lo
   crea pega desde «Compartir» de Google Maps. Opcional, en el alta y al
@@ -3496,7 +3461,7 @@ quedarse en solo lectura).
   `trabajos.routes`. Lo ve quien ve la ficha, porque es un campo del trabajo
   (`vistaParaUsuario` lo pasa con `...t`): coordinador, equipo del trabajo,
   responsables y equipo de cada ambulancia, gestión. El botón
-  (`EnlaceMaps`) sale en `TrabajoDetail`, `TrabajoV25` y la tarjeta del
+  (`EnlaceMaps`) sale en `TrabajoDetail` y la tarjeta del
   trabajo de `AsignacionDetalle` — **esta última lee de `trabajoAparte`
   (`asignaciones.controller`), que copia los campos del trabajo uno a uno:
   un campo nuevo del trabajo que no se añada ahí no llega a la ambulancia**.
@@ -3510,82 +3475,45 @@ quedarse en solo lectura).
   En Android abre la app de Maps; en la PWA del iPhone se abre en la ventana
   de Safari de la app, con su «Abrir en la app».
 
-**Modelo v25 (trabajos anteriores a v33)**
-
-| Acción | Responsable de un vehículo | Equipo (`trabajo_usuarios`) | Gestión |
-|---|---|---|---|
-| Ver la ficha (título, descripción, ubicación, fechas, qué vehículos van y quién los lleva) | sí | sí | sí (`view_all_trabajos` o `manage_trabajos`) |
-| Ver km, progreso y fotos de un vehículo | **solo del suyo** | no | todos |
-| Activar / fotos / cerrar un vehículo | **solo el suyo** | no | cualquiera |
-| Activar / cerrar un trabajo SIN vehículos | no | no | sí (`manage_trabajos`) |
-| Crear | no | no | **ya no** (el alta solo crea del modelo nuevo) |
-| Editar | no | no | **no desde la pantalla** (ver abajo) |
-| Borrar | no | no | sí (admin o gestor) |
-
-El recorte lo hace el backend en `vistaParaUsuario`: cada vehículo sale con
-`soy_responsable` y `detalle`, y el trabajo con `mi_rol`. El frontend
-(`utils/trabajos.js`) solo lo convierte en botones. Un responsable **no tiene
-por qué** estar también en el equipo: los listados (`FILTRO_PROPIOS`) y el 403
-miran las dos cosas.
-
-**Conviven, operables, hasta la fase 6 (2026-10-10).** La ficha lleva
-`v25: true` (`esV25`: con vehículos en `trabajo_vehiculos`, o sin coordinador y
-sin haber tenido nunca una asignación, contando las borradas) y
-`TrabajoDetail` entonces pinta `TrabajoV25`: la página de antes de la fase 4
-recuperada de master, con `VehiculoTrabajo` (inicio de servicio, fotos de
-inicio, cerrar vehículo → `InicioTrabajo` / `Finalizacion`), el aviso de fotos
-de inicio pendientes, `CicloSinVehiculos` para gestión y la galería. **Sin
-«Editar», a propósito:** el `TrabajoForm` de ahora es del modelo nuevo, exige
-coordinador, y guardarlo sobre un v25 le pondría uno: un v25 sin vehículos
-dejaría de poder activarse y cerrarse a mano (`motivoNoManual`). Para
-terminarlo no hace falta, porque gestión opera cualquier vehículo. **Tras
-cada acción recarga con la pantalla de carga** (`onRecargar` pone `loading`):
-sin ella, tras cerrar un vehículo seguía un momento «Cerrar vehículo» activo y
-otra pulsación daba 400. En «Mis
-trabajos» el responsable ve `mis_vehiculos_v25` («Tu vehículo: X · pendiente
-de cerrar»), los suyos aún sin cerrar. Mientras los flags estén apagados, como
-hasta ahora, solo los alcanza quien se salta los flags (superadmin).
-
-**Ciclo de vida por vehículo.** Antes `finalizeTrabajo` comprobaba las fotos
-solo de los vehículos de quien llamaba, pero cerraba el trabajo ENTERO: con
-dos vehículos y dos responsables, el primero en cerrar el suyo lo daba por
-finalizado aunque el otro no tuviera ni una foto. Ahora cada fila
-`trabajo_vehiculos` tiene su estado, y `trabajos.estado` se recalcula tras cada
-cambio (`sincronizarEstadoTrabajo`): todos cerrados → finalizado (anticipado si
-alguno lo fue); alguno empezado o cerrado → activo; ninguno → programado. Se
-guarda en vez de calcularse al leer para que listado y calendario sigan
-filtrando por una columna. **No se escribe a mano**: `PUT /trabajos/:id` ya no
-acepta `estado`.
-
-Activar un vehículo es idempotente y sella `inicio_real_at` con la primera
-pulsación, como «Inicio de la asignación» en asignaciones: vale también si el cron
-ya lo pasó a `activo`. Quien no gestiona solo puede adelantarse 24 h. Cerrarlo
-exige las fotos de inicio y de fin **de ese vehículo**, km finales que no bajen
-ni de los de inicio ni del cuentakilómetros actual (mismo criterio que
-asignaciones, §6.1) y motivo si es antes de `fecha_fin` (con la misma regla
-`errorMotivo` de §6.1: 5 caracteres, no una letra repetida). Igual que en
-asignaciones, cerrar **no** exige haberlo activado antes. Un vehículo cerrado
-ya no admite fotos, aunque el trabajo siga abierto por otro.
-
-**Editar no borra y reinserta los vehículos**: se compara con lo que hay.
-Borrar la fila se llevaría su estado, su hora real y sus responsables. Quitar un
-vehículo que ya ha empezado o tiene fotos da 400 (su evidencia se quedaría
-colgando de un trabajo que ya no lo lleva); el formulario lo marca como
-bloqueado. El km de inicio solo se reescribe mientras el vehículo sigue
-`programado`.
-
-**Los responsables SÍ se pueden cambiar con el vehículo ya en servicio**
-(decisión del 2026-09-25, igual que en asignaciones, §6.1): es el relevo de
-conductor a mitad de servicio. Por eso `guardarResponsables` corre en todo
-`PUT` sin mirar el estado de la fila y `TrabajoForm` no bloquea la lista de
-responsables aunque bloquee vehículo y km. No es un olvido: la revisión de
-código lo señaló como inconsistencia y se decidió dejarlo así. La evidencia ya
-subida no cambia de dueño (`vehicle_images.uploaded_by` sigue siendo quien la
-subió); solo cambia quién puede seguir operando el vehículo.
-
-**Trabajo sin vehículos** (p. ej. una cobertura sin ambulancia): no hay fila de
-la que colgar el ciclo, así que lo activa y lo cierra gestión con
-`/:id/activar` y `/:id/finalize`, que con vehículos devuelven 400.
+**Retirado el modelo v25 (v54, 2026-12).** El ciclo por vehículo
+(`trabajo_vehiculos`, `trabajo_vehiculo_responsables`, `activarVehiculo`,
+`finalizeVehiculo`, `TrabajoV25`, `esV25`, `motivoNoManual`) y las columnas
+`trabajos.activado_por/motivo_finalizacion_anticipada`,
+`vehicle_images.trabajo_id` y `vehicle_incidencias.trabajo_id` se borraron: en
+PRO estaban a 0 filas (conteos comprobados el 2026-12-06). Porqués y trampas:
+- **Un trabajo sin coordinador ni asignaciones ya es del modelo nuevo** (el
+  previsto, v41): no hay nada que distinga «sin vehículos v25». Por eso
+  `motivoNoVuelveAProgramado` ganó la guarda «sin ambulancias vivas» y
+  `sincronizarEstadoTrabajo` sin asignaciones devuelve `{estado: null,
+  cambia: false}`.
+- **Rutas quitadas:** `/:id/vehiculos/:vehicleId/activar|finalize`,
+  `/:id/evidencias`, `/:id/activar`, `/:id/finalize`. `PUT /trabajos/:id` da
+  400 si llega `vehiculos`. El cron ya no activa trabajos.
+- **Vehículos:** los técnicos NO ganan acceso al vehículo de su asignación
+  (decisión del usuario): se queda lo de antes, sin acceso a `/vehicles`.
+  `listVehicles` devuelve lista vacía a quien no ve la flota (`veFlota`);
+  ficha e imágenes dan 403. `deleteVehicle` perdió la comprobación de trabajos
+  v25 activos (no había otra por asignaciones, ni antes ni ahora).
+  `tieneElVehiculoAsignado` y `buscarVehiculoOcupado` miran solo asignaciones.
+- **`FILTRO_PROPIOS`/`FILTRO_CHAT`** pasan de 4 a 3 parámetros (`propios(uid)`,
+  `paramsChat(uid)`); quien llame con 4 desplaza los `?`.
+- **La migración `v54_retirar_v25`** comprueba TODO antes de lanzar ningún DDL
+  (MySQL hace commit implícito en cada uno, no hay rollback): se niega si
+  quedan filas en las dos tablas, o `trabajo_id` no nulo en imágenes o
+  incidencias. Lee las FK de `information_schema` (los nombres no se
+  suponen) y los índices de una columna de `STATISTICS`; es idempotente. No
+  hay vuelta atrás tras aplicarla: el backend anterior da 500 en ficha,
+  listado, «Mis trabajos», chat y cron. `database/schema.sql` no se toca (solo
+  un comentario): las migraciones lo cubren, como v25 lo añadió.
+- **Despliegue recomendado en dos tandas:** primero el código sin v54
+  (hay que sacar v54 de `MIGRATIONS` para esa tanda) y, pasados unos días,
+  v54. Así, si hay que volver al backend anterior, las tablas siguen ahí.
+- **Lecciones que se conservan:** (1) el recorte de visibilidad de la flota se
+  escribe como lista blanca de permisos (`veFlota`: `manage_vehicles`,
+  `manage_trabajos` o `view_all_trabajos`), nunca «si es operacional, recorta»:
+  un usuario sin ningún rol veía toda la flota. (2) El `finalizeTrabajo` antiguo
+  cerraba el trabajo ENTERO comprobando fotos de un solo vehículo: el estado
+  de un trabajo se deriva siempre de sus partes.
 
 **Quién ve la lista cambió de criterio.** Antes el recorte colgaba de
 `isOperacional`, y un usuario **sin ningún rol** —la mayoría de la plantilla—
@@ -3595,16 +3523,12 @@ ni `manage_trabajos` solo se ven los propios. **La flota igual (2026-09-26):**
 (`manage_vehicles`, `manage_trabajos` o `view_all_trabajos`); antes colgaba de
 `isOperacional` y el mismo usuario sin rol veía toda la flota y sus fotos.
 **Regla: un recorte de visibilidad se escribe como lista blanca de permisos,
-nunca como «si es operacional, recorta».** `POST /vehicles/:id/images` con
-`trabajo_id` exige además ser responsable del vehículo en ese trabajo (o
-gestionar vehículos/trabajos). `/vehicles` para operacionales y
-`tieneElVehiculoAsignado` pasan a mirar también a los responsables y el estado
-de la fila, no el equipo ni el estado del trabajo.
+nunca como «si es operacional, recorta».**
 
 Trampa de las fechas: el backend guarda `fecha_inicio`/`fecha_fin` tal cual
 llegan y MySQL rechaza (500) un ISO con milisegundos y `Z`. El frontend manda
 `YYYY-MM-DDTHH:mm` (`toUtcIso`) y funciona; un cliente que mande
-`toISOString()` entero no. Ya pasaba antes de v25.
+`toISOString()` entero no. Ya pasaba antes.
 
 ### 6.3 Impersonación: el superadmin «Ver como» (2026-09-26)
 
@@ -3738,8 +3662,8 @@ solo actúa en el navegador no es un control de acceso.
 | Un campo de asignación | migración → `asignaciones.controller` (`getAsignacionCompleta`, create/update; en el `UPDATE`, `COALESCE` impide vaciar el campo — si debe poder vaciarse, va como `notas`, §6.1) → `asignaciones.routes` (validadores) → `AsignacionForm`/`AsignacionDetalle` → tests |
 | Quién va en una asignación (responsables / personal = «Equipo» en pantalla, D8) | migración v23 → `asignaciones.controller` (`leerMiembros`, `guardarMiembros`, `rolEnAsignacion`, `buscarSolapes`, filtro del listado) + `asignaciones.routes` (validadores `responsables`/`personal`, `user_id` opcional por compatibilidad) + `ownership.middleware` + nombres en `vehicles.controller` (ficha e historial), `flota.controller`, `vigilancia.service` y `avisosAsignacion.service` → `AsignacionForm` (`ListaMiembros`), `AsignacionDetalle`, `MisAsignaciones`, `AsignacionList`, `VehicleHistory` + `utils/miembrosAsignacion.js` → `scripts/seed-local.js` si siembra asignaciones. Reglas en §6.1 |
 | El orden del listado de asignaciones | `ORDEN_LISTADO` en `asignaciones.controller` (es un `ORDER BY` de SQL, **no** un `sort` en el navegador: `AsignacionList` pagina de 20 en 20 y ordenar solo la página que ha llegado daría un orden distinto en cada página). Hoy: cerradas (finalizada/cancelada) al final; las `activa` encabezan las abiertas; el resto por `fecha_inicio` ASC, la más próxima a activarse arriba; entre las cerradas, la que se cerró más tarde primero (`COALESCE(finalizado_at, fecha_fin)` — una cancelada no tiene `finalizado_at`). **El criterio de las `activa` parece redundante y no lo es**: `activarAsignacion` no mira el reloj, así que quien pulsa «Inicio de la asignación» antes de hora deja una `activa` con `fecha_inicio` futura, y sin él el servicio EN CURSO se hunde bajo los que no han empezado. `al.id` cierra el orden para que la paginación no repita ni pierda filas. Quien consume ese orden sin tocarlo: `AsignacionList`, y `MisAsignaciones` y `Dashboard`, que piden 50 y descartan las cerradas en el cliente (por eso mandarlas al final les llena la ventana de filas útiles) |
-| El calendario de «Mis trabajos» (qué sale y en qué días) | `trabajos.controller.miCalendario` (dos consultas: las ambulancias en las que va, con las fechas de ESA ambulancia, y los trabajos en los que está sin ir en ninguna —coordina, equipo del trabajo o vehículo v25—, con las del trabajo; `mi_papel` dice cuál) → `trabajos.service.miCalendario` → `utils/calendario.js` → `CalendarioPersonal` → `MisTrabajos`. **Trampas:** (1) el `NOT EXISTS` de la segunda consulta es la condición de la primera **sin las fechas**: si su ambulancia cae en otro mes, ese mes no trabaja en él aunque el trabajo lo pise; tocar una y no la otra duplica o pierde entradas. (2) Lo que acaba justo a medianoche no ocupa el día siguiente: el backend pide `fecha_fin > desde` (no `>=`) y `diasDeEntrada` mira el fin menos 1 ms; un servicio de 19:00 a 01:00 sí sale en los dos días. (3) Es siempre lo SUYO, también para gestión (`propios(uid)` sin mirar `veTodo`): el de todos es `/trabajos/calendario`. (4) Las asignaciones sueltas (sin trabajo) no salen: modelo antiguo, siguen en «Mis asignaciones». (5) El color lo da su ambulancia si va en una (su parte puede estar terminada con el trabajo abierto) y si no el trabajo. (6) Un fallo de carga se pinta como fallo, con «Reintentar» (`error` + `intento` en `CalendarioPersonal`): con la lista vacía decía «Este mes no tienes trabajos» a quien estaba sin cobertura. (7) La API solo acepta `year` 2020-2100 (400 fuera): las flechas se desactivan en `MES_MIN`/`MES_MAX` y `diaInicial` ignora un `?dia=` fuera de rango; si se amplía el validador de la ruta, ampliar las dos constantes. (8) El día dice «N trabajos» con `trabajosDistintos`, no con el número de entradas: quien va en dos ambulancias del mismo trabajo tiene dos entradas y un trabajo |
-| El orden del listado de trabajos | `ORDEN_LISTADO_TRABAJOS` en `trabajos.controller` (`listTrabajos`), el mismo criterio y por lo mismo que `ORDEN_LISTADO` de asignaciones (SQL, porque `TrabajoList` pagina de 15 en 15): cerrados (`finalizado`/`finalizado_anticipado`) al final; los «Sin cerrar» (`SQL_SIN_CERRAR`, §6.2, lleva un `?`) encabezan los abiertos y después los `activo` (un trabajo pasa a activo en cuanto arranca una de sus ambulancias, y eso puede ser antes de su `fecha_inicio`); el resto de abiertos (`programado`, `pendiente_cierre`) por `fecha_inicio` ASC; entre los cerrados, el último cerrado primero (`COALESCE(cerrado_at, fecha_fin)`: un v25 no tiene `cerrado_at`); `t.id` desempata. Hasta 2026-10-10 era `fecha_inicio DESC` a secas y el usuario pidió «ordenados por fecha»: el más lejano arriba enterraba los de hoy. El calendario (`listTrabajosCalendario`) y `misTrab` tienen su propio orden y no cambian. **Quien más lo consume sin tocarlo:** el panel del `Dashboard` (`list({ limit: 6 })`), que se llamaba «Últimos trabajos» porque con el `DESC` lo eran y desde entonces es «Próximos trabajos» — un consumidor nuevo de este listado tiene que saber que el orden no es cronológico inverso. Test del SQL en `trabajos.controller.test.js` |
+| El calendario de «Mis trabajos» (qué sale y en qué días) | `trabajos.controller.miCalendario` (dos consultas: las ambulancias en las que va, con las fechas de ESA ambulancia, y los trabajos en los que está sin ir en ninguna —coordina o equipo del trabajo—, con las del trabajo; `mi_papel` dice cuál) → `trabajos.service.miCalendario` → `utils/calendario.js` → `CalendarioPersonal` → `MisTrabajos`. **Trampas:** (1) el `NOT EXISTS` de la segunda consulta es la condición de la primera **sin las fechas**: si su ambulancia cae en otro mes, ese mes no trabaja en él aunque el trabajo lo pise; tocar una y no la otra duplica o pierde entradas. (2) Lo que acaba justo a medianoche no ocupa el día siguiente: el backend pide `fecha_fin > desde` (no `>=`) y `diasDeEntrada` mira el fin menos 1 ms; un servicio de 19:00 a 01:00 sí sale en los dos días. (3) Es siempre lo SUYO, también para gestión (`propios(uid)` sin mirar `veTodo`): el de todos es `/trabajos/calendario`. (4) Las asignaciones sueltas (sin trabajo) no salen: modelo antiguo, siguen en «Mis asignaciones». (5) El color lo da su ambulancia si va en una (su parte puede estar terminada con el trabajo abierto) y si no el trabajo. (6) Un fallo de carga se pinta como fallo, con «Reintentar» (`error` + `intento` en `CalendarioPersonal`): con la lista vacía decía «Este mes no tienes trabajos» a quien estaba sin cobertura. (7) La API solo acepta `year` 2020-2100 (400 fuera): las flechas se desactivan en `MES_MIN`/`MES_MAX` y `diaInicial` ignora un `?dia=` fuera de rango; si se amplía el validador de la ruta, ampliar las dos constantes. (8) El día dice «N trabajos» con `trabajosDistintos`, no con el número de entradas: quien va en dos ambulancias del mismo trabajo tiene dos entradas y un trabajo |
+| El orden del listado de trabajos | `ORDEN_LISTADO_TRABAJOS` en `trabajos.controller` (`listTrabajos`), el mismo criterio y por lo mismo que `ORDEN_LISTADO` de asignaciones (SQL, porque `TrabajoList` pagina de 15 en 15): cerrados (`finalizado`/`finalizado_anticipado`) al final; los «Sin cerrar» (`SQL_SIN_CERRAR`, §6.2, lleva un `?`) encabezan los abiertos y después los `activo` (un trabajo pasa a activo en cuanto arranca una de sus ambulancias, y eso puede ser antes de su `fecha_inicio`); el resto de abiertos (`programado`, `pendiente_cierre`) por `fecha_inicio` ASC; entre los cerrados, el último cerrado primero (`COALESCE(cerrado_at, fecha_fin)`: los cerrados antes de v33 no tienen `cerrado_at`); `t.id` desempata. Hasta 2026-10-10 era `fecha_inicio DESC` a secas y el usuario pidió «ordenados por fecha»: el más lejano arriba enterraba los de hoy. El calendario (`listTrabajosCalendario`) y `misTrab` tienen su propio orden y no cambian. **Quien más lo consume sin tocarlo:** el panel del `Dashboard` (`list({ limit: 6 })`), que se llamaba «Últimos trabajos» porque con el `DESC` lo eran y desde entonces es «Próximos trabajos» — un consumidor nuevo de este listado tiene que saber que el orden no es cronológico inverso. Test del SQL en `trabajos.controller.test.js` |
 | Un campo de vehículo | migración → `vehicles.controller` → `vehicles.routes` (validadores) → **dos formularios**: `VehicleForm` (modal del listado) y la edición en línea del Resumen en `VehicleHistory` (`CAMPOS_FICHA` + `formDesdeVehiculo`, que deciden si hay cambios sin guardar; el km en blanco **se omite del payload**, mandarlo como 0 borraba el cuentakilómetros) → `VehicleList` → `vehicleAlerts.js` si es fecha de caducidad |
 | El mínimo de km al cerrar un servicio | `asignaciones.controller.finalizarAsignacion` (compara con `vehiculo_km_actual`, añadido a `getAsignacionCompleta`) → `FinalizacionAsignacion.jsx` (min del input y aviso en el paso de kilometraje) → `utils/kmUtils.js` (`parseKm`, usado también en `VehicleForm`/`VehicleHistory` al editar el vehículo). Bajarlo a propósito: solo desde la ficha del vehículo, con `ConfirmDialog`. Detalle y porqué en §6.1 |
 | El material utilizado al cerrar un servicio | `asignaciones.controller.finalizarAsignacion` (es quien lo exige) + `asignaciones.routes` (solo acota el tamaño) → paso `material` de `FinalizacionAsignacion` (el **primero** del cierre, antes de las fotos de fin; por eso el botón izquierdo de cada paso es `BotonVolver`: «Cancelar» en el paso 0, «Atrás» en el resto) → dónde se lee: `AsignacionDetalle` y el grupo de la asignación en `getVehicleHistorial` → `VehicleHistory`. La columna es NULL-able a propósito (§4) |
@@ -3755,8 +3679,7 @@ solo actúa en el navegador no es un control de acceso.
 | Quién coordina un trabajo (uno o varios, v35) | `trabajo_coordinadores` + `coordinadores.service` (`ES_COORDINADOR`, `leerCoordinadores`, `guardarCoordinadores`) → `trabajos.controller` (`FILTRO_PROPIOS`, `getTrabajoCompleto`, `vistaParaUsuario`, `listTrabajos`, `miCalendario`, `misTrab`, `createTrabajo`, `updateTrabajo`, `cerrarTrabajo`) + `trabajos.routes` (`validarCoordinadores`) + `asignaciones.controller` (`getAsignacionCompleta`, `esCoordinador`) + `estadoTrabajo.avisarSiPendienteCierre` + `avisosAsignacion` → `utils/trabajos.js` (`coordinadoresDe`, `esCoordinadorDe`, formulario) → `TrabajoForm`, `TrabajoDetail`, `TrabajoList`, `AsignacionDetalle`. **Nunca comparar con `coordinador_user_id`**: es solo el principal (§6.2) |
 | Deshacer una activación por error (qué cuenta como «empezado», cuándo vuelve) | `haEmpezado` + `SQL_SIN_EMPEZAR` en `asignaciones.controller` (las dos a la vez: JS para decidir, SQL para el `WHERE` de la carrera) → la usan `updateAsignacion` (vuelta al mover la hora o pedida) y `trabajos.controller` (`motivoNoVuelveAProgramado`, `ofrecerVolverAProgramado` → `volver_a_programado` de la ficha, `volverAProgramado`) → `textoHoraPasada` (el aviso de cuál y a qué hora) → `TrabajoDetail` (botón y aviso) + `AsignacionForm` (`activaSinEmpezar`, `vuelta_a_programada`) + `inicioYaPasado` en `dateUtils` (aviso antes de guardar) → `reprogramar_trabajo` en `ACTION_LABEL` de `AdminPanel` (§6.1, §6.2) |
 | Cerrar un trabajo (quién, cuándo) | `trabajos.controller.cerrarTrabajo` (+ `puede_cerrar` en `vistaParaUsuario`, que tiene que decir lo mismo; los dos aceptan a cualquier coordinador) → `POST /trabajos/:id/cerrar` (clasificada `controlador` en `autorizacion-rutas.test.js`) → aviso previo `avisarTrabajoPendienteCierre` → acción `close_trabajo` en `ACTION_LABEL` de `AdminPanel` (§6.2). Dónde se ofrece: `TrabajoDetail` y, al finalizar la última ambulancia, la pantalla final de `FinalizacionAsignacion` (lee `puede_cerrar` con `trabajosService.get`); si nadie lo cierra, recordatorio del cron (`vigilancia.revisarTrabajosSinCerrar`, `AVISO_CIERRE_TRABAJO_MINUTOS`, candado v47) |
-| Responsables de un vehículo en un trabajo | v25 → `trabajos.controller` (`leerVehiculos`, `guardarResponsables`, `vistaParaUsuario`, `cargarVehiculoDelTrabajo`, `FILTRO_PROPIOS`) + `ownership.middleware` + `vehicles.controller` (`canOperacionalAccess`, listado de operacionales) → `TrabajoForm` (`ListaMiembros`) + `utils/trabajos.js`. Reglas en §6.2 |
-| El ciclo de vida por vehículo de un trabajo (v25, se retira en la fase 6) | `trabajos.controller` (`activarVehiculo`, `finalizeVehiculo`, candado de `uploadEvidencia`, `activarTrabajo`/`finalizeTrabajo` sin vehículos, `esV25`) + `estadoTrabajo.service` (`estadoTrabajoDesde`) + cron de `server.js` → `TrabajoV25` (`VehiculoTrabajo`, `CicloSinVehiculos`), `InicioTrabajo`, `Finalizacion`, `mis_vehiculos_v25` de `misTrab` → `MisTrabajos`. Los trabajos nuevos no lo usan: su ciclo es el de cada asignación. **Qué es v25 lo decide `esV25`** (lo usan `cerrarTrabajo`, `puede_cerrar` y el campo `v25` de la ficha): tocar la regla en un sitio y no en otro deja botones que dan 400. Un `previsto` (v41) nunca es v25, y para saberlo `esV25` necesita el `estado` |
+| El modelo v25 (ciclo por vehículo de un trabajo) | Retirado en v54: §6.2 «Retirado el modelo v25». Si aparece un `trabajo_vehiculos` en el código, es un resto |
 | Incidencias / comentarios | `vehicles.controller` (`createIncidencia`, `addIncidenciaComentario`, `updateIncidencia`) + `asignaciones.controller.crearIncidenciaDesdeAsignacion` → `ComentariosIncidencia`, `VehicleHistory`, `AsignacionDetalle` |
 | El aviso de incidencias del listado de vehículos | `vehicles.controller.listVehicles` (`veIncidencias`, `INCIDENCIAS_ABIERTAS`, `LEFT JOIN` agregado) → `VehicleList` (`IncidenciasAbiertas`, columna + filtro «Solo con incidencias») → enlace a `/vehiculos/:id?tab=incidencias` (`tabInicial` en `VehicleHistory`). Abierta = `estado <> 'resuelto'`; rojo si alguna es grave, ámbar si no. **Trampas:** (1) la gravedad máxima se saca con `MAX(gravedad + 0)` y `ELT`: `MAX()` sobre un ENUM compara el TEXTO en MySQL y daba `moderado` por encima de `grave`. (2) Solo se calcula para admin/gestor/superadmin (`veIncidencias`), **no** con `veFlota`: un técnico responsable lista su vehículo, y la ficha le niega las incidencias (`requireAdminOrGestor`). El filtro va en el `WHERE`, así que el total y la paginación ya salen filtrados |
 | El aviso de asignación del listado de vehículos | `vehicles.controller.listVehicles` (`conAsignacion` = `veFlota`, `LEFT JOIN` agregado sobre `asignaciones_libres` `programada`/`activa`) → `asignacion_estado` (`activa` gana a `programada`) + `asignacion_proxima_inicio` (la programada más próxima) → `VehicleList` (`AsignacionFlag`: verde «En servicio», azul «Programada · dd/MM HH:mm»; libre no se pinta). Es una columna, no un filtro: el `COUNT` no la lleva. Gateado con `veFlota` y no con `veIncidencias` porque es el mismo dato que el resumen de asignaciones de la ficha (`getVehicle`), que usa ese criterio |
@@ -3786,27 +3709,27 @@ solo actúa en el navegador no es un control de acceso.
 | Qué cuenta como «gasto de material» (pantalla Reposición) | `backend/src/utils/gastoMaterial.js` (`huboGastoMaterial`) → `finalizarAsignacion` guarda `gasto_material` → `reposicion.controller` (lista, contador) → `Reposicion.jsx` y contador de `Sidebar.jsx`. Añadir el texto real al test `gastoMaterial.test.js`. Los cierres ya guardados no se reclasifican solos (§2.11) |
 | El material gastado al cerrar una asignación | `components/asignaciones/MaterialGastado.jsx` + `utils/materialGastado.js` (buscador, `textoMaterial` del resumen) → `asignacionesService.finalizar` (`material_usado` + `material_items`) y `catalogoMaterial` → `finalizarAsignacion` + `catalogoMaterial` de `asignaciones.controller` → `services/materialGastado.service.js` (validación, texto montado en el servidor) → tabla `asignacion_material` (v45). El formato del texto está en los dos lados. No toca `material_movimientos` (§2.10 «Consumo en el cierre») |
 | Qué se purga en la retención | `CONDICION_PURGA` de `retencion.service.js`: la usan a la vez la búsqueda de candidatas y la de meses a archivar. Tocar una y no la otra deja meses purgados sin archivar. Desde v33 excluye las cerradas de un trabajo **sin cerrar** (se quedaría pendiente de cierre para siempre, sin ambulancias que cerrar), y `purgarUna` se lleva el trabajo cerrado o borrado con su última ambulancia (`DELETE … NOT EXISTS`, tras borrar la asignación). El informe mensual no cambia: cuenta por asignación y las de un trabajo entran solas (`docs/BACKUPS.md` §8) |
-| Cron de activación | `server.js` (`autoActivar`). Las asignaciones se activan **una a una** para poder avisar de cada una, y si tienen trabajo se sincroniza el padre (con su propio `catch`: un fallo ahí no deja sin activar al resto). Los trabajos solo arrancan por reloj si no tienen asignaciones (modelo v25). En el mismo tick, después de activar, corre `vigilancia.revisarAsignacionesSinIniciar()` — ese orden es a propósito: son las mismas filas, y así el aviso mira el estado ya actualizado y no el del minuto anterior |
+| Cron de activación | `server.js` (`autoActivar`). Las asignaciones se activan **una a una** para poder avisar de cada una, y si tienen trabajo se sincroniza el padre (con su propio `catch`: un fallo ahí no deja sin activar al resto). Los trabajos no arrancan por reloj: su estado lo deriva el de sus ambulancias. En el mismo tick, después de activar, corre `vigilancia.revisarAsignacionesSinIniciar()` — ese orden es a propósito: son las mismas filas, y así el aviso mira el estado ya actualizado y no el del minuto anterior |
 | Cuándo una foto de inicio cuenta como «subida tarde» | `FOTOS_INICIO_TARDE_MINUTOS` en backend `config/constants.js` (sin espejo en el frontend: le llega `umbral_min`). Lógica en `asignaciones.controller` (`marcarFotosInicioTarde` para la ficha **y** la subconsulta de `listAsignaciones`, con el mismo corte) → `AsignacionDetalle` (aviso + marca por miniatura) y `AsignacionList` (badge), solo para gestión. §6.1 |
-| Qué vale como motivo de fin anticipado | `errorMotivo` en backend `utils/motivo.utils.js` **y** su espejo `frontend/src/utils/motivo.js`. Lo usan `registrarFinServicio`, `finalizarAsignacion`, `finalizeVehiculo`, `finalizeTrabajo` (estos dos, del v25 y sin pantalla desde la fase 4) y las pantallas `AsignacionDetalle` y `FinalizacionAsignacion`. Si solo cambia uno, la pantalla deja pasar y la API da 400 (o al revés). Los mensajes no explican la regla de la letra repetida, a propósito (§6.1) |
+| Qué vale como motivo de fin anticipado | `errorMotivo` en backend `utils/motivo.utils.js` **y** su espejo `frontend/src/utils/motivo.js`. Lo usan `registrarFinServicio`, `finalizarAsignacion` y las pantallas `AsignacionDetalle` y `FinalizacionAsignacion`. Si solo cambia uno, la pantalla deja pasar y la API da 400 (o al revés). Los mensajes no explican la regla de la letra repetida, a propósito (§6.1) |
 | Cuánto antes se puede pulsar «Inicio de la asignación» | `INICIO_ANTICIPADO_MAX_MINUTOS` en backend `config/constants.js` **y** su espejo en `frontend/utils/constants.js` (§6.1). Si solo cambia uno, la pantalla y la API discrepan |
 | El margen antes de avisar de una asignación sin iniciar | `AVISO_SIN_INICIAR_MINUTOS` en `config/constants.js` (leíble por entorno) + `docker-compose.yml` + `.env.example`. La lógica no cambia: solo el corte. Vale a la vez para el push y para la alarma sonora de la app |
 | La alarma sonora (sirena, cadencia, quién la oye) | Con jornadas por día (v39) suenan también las jornadas sin iniciar: `vigilancia.revisarJornadasSinIniciar` + la segunda consulta de `listarAlarmasSinIniciar`, y `claveAlarma`/`tagAviso` con `jornada_id`. `components/common/AlarmaSinIniciar.jsx` (sonido, sondeo, UI) + `utils/alarmaSinIniciar.js` («Enterado») + `vigilancia.listarAlarmasSinIniciar` (qué suena) + ruta `GET /asignaciones/alarmas` (quién) + el `postMessage` de `sw.js`. §2.5 |
 | Un aviso push (texto, tag, a quién) | `services/avisosAsignacion.service.js` (texto y tag) + `services/push.service.js` (destinatarios y envío) + `frontend/src/sw.js` (cómo se pinta). Si el aviso va a técnicos: `notificarUsuarios` y url `urlParaMiembros` (la del trabajo, o `/mis-asignaciones` sin él), nunca `/asignaciones`. Una consulta nueva que alimente un aviso necesita `trabajo_id` y `trabajo_nombre` (como el cron y `vigilancia`), o el aviso pierde el enlace al trabajo |
 | La marca «Sin cerrar» de los trabajos (qué estados, el margen, desde qué hora cuenta) | `TRABAJO_SIN_CERRAR_MINUTOS` en backend `config/constants.js` → `SQL_FIN_PREVISTO_TRABAJO`/`SQL_SIN_CERRAR`/`limiteSinCerrar` de `trabajos.controller` (`listTrabajos`: columna, orden y filtro `?sin_cerrar=1`; mover un `?` descoloca los parámetros, test en `trabajos.controller.test.js`) → `sinCerrar` de `utils/trabajos.js` → `TrabajoList`. §6.2 |
-| Un trabajo previsto (v41: cuándo deja de serlo, cómo se ve) | `previstoCompleto` en `estadoTrabajo.service` (coordinador + una ambulancia viva) ← `sincronizarEstadoTrabajo` ← alta, `createAsignacion` y `updateTrabajo` (solo previsto + coordinadores guardados) + las guardas de `trabajos.controller` (`esV25`, `motivoNoManual`, `motivoNoSeCierra`, `modeloNuevo`) + `previsto` en `trabajos.routes` → `utils/trabajos.js` (`esPrevisto`, `faltaParaProgramado`, formulario) → `TrabajoForm` (casilla del alta), `TrabajoList` (fondo y filtro), `TrabajoDetail` (aviso), `CalendarioTrab` y `SITUACIONES` de `utils/calendario.js`. `TRABAJO_ESTADOS.PREVISTO` en las dos `constants.js`. §6.2 |
+| Un trabajo previsto (v41: cuándo deja de serlo, cómo se ve) | `previstoCompleto` en `estadoTrabajo.service` (coordinador + una ambulancia viva) ← `sincronizarEstadoTrabajo` ← alta, `createAsignacion` y `updateTrabajo` (solo previsto + coordinadores guardados) + las guardas de `trabajos.controller` (`motivoNoSeCierra`) + `previsto` en `trabajos.routes` → `utils/trabajos.js` (`esPrevisto`, `faltaParaProgramado`, formulario) → `TrabajoForm` (casilla del alta), `TrabajoList` (fondo y filtro), `TrabajoDetail` (aviso), `CalendarioTrab` y `SITUACIONES` de `utils/calendario.js`. `TRABAJO_ESTADOS.PREVISTO` en las dos `constants.js`. §6.2 |
 | El estado de un trabajo (qué lo mueve) | `services/estadoTrabajo.service.js` → quien lo llama: `asignaciones.controller` (create, activar, finalizar, `PUT` con estado o trabajo o al volver a programada, delete), `trabajos.controller` (ciclo antiguo, alta y `volverAProgramado`) y el cron de `server.js`. Un camino nuevo que cambie el estado de una asignación con trabajo **tiene que** sincronizar dentro de su transacción y, si puede dejarlo pendiente de cierre, llamar después a `avisarSiPendienteCierre` (§6.1) |
 | A quién avisa el «nuevo servicio» | `asignaciones.controller` (`createAsignacion`: todo el equipo; `updateAsignacion`: solo los que entran) **y** `trabajos.controller.createTrabajo` (las ambulancias del alta) → `avisarAsignacionNueva` (reparto por papel y exclusión de quien asigna) |
 | A quién avisa que lo han puesto en un trabajo | `trabajos.controller`: `createTrabajo` (coordinadores → `avisarCoordinadorTrabajo`; equipo del trabajo que no va en ninguna ambulancia del alta y no es coordinador → `avisarEquipoTrabajo`) y `updateTrabajo` (coordinadores solo los que **entran**; equipo solo quien **entra**, sin los coordinadores nuevos). Los tres avisos al empleado (servicio, equipo, coordinador) los reparte el controlador para que nadie reciba dos por lo mismo: si se añade un camino nuevo que meta gente, repetir ese reparto. Que le llegue de verdad depende de que haya pulsado «Activar avisos» en ese teléfono (columna de dispositivos en `UserList`) y, en iPhone, del `topic` (§2.5) |
 | Cuándo se puede cambiar el vehículo de una asignación | `updateAsignacion`: candado previo **y** el `WHERE` del `UPDATE` (carrera → 409) → `motivoVehiculoBloqueado` en `AsignacionForm` → `avisarCambioVehiculo`. Una revisión de material guardada también cuenta como evidencia (v50). Las tres a la vez, o el formulario y el backend dicen cosas distintas (§6.1) |
-| Qué cuenta como «ambulancia ocupada» | `buscarVehiculoOcupado` en `asignaciones.controller` (asignaciones abiertas + `trabajo_vehiculos` sin cerrar) → `textoVehiculoOcupado` en `miembrosAsignacion.js`. Un estado nuevo de asignación o de vehículo de trabajo hay que añadirlo al `IN (...)`. **Al iniciar es otra consulta y bloquea:** `ambulanciaEnOtroServicio` en `activarAsignacion` (§6.1); un cambio de criterio va en las dos |
+| Qué cuenta como «ambulancia ocupada» | `buscarVehiculoOcupado` en `asignaciones.controller` (solo asignaciones abiertas) → `textoVehiculoOcupado` en `miembrosAsignacion.js`. Un estado nuevo de asignación o de vehículo de trabajo hay que añadirlo al `IN (...)`. **Al iniciar es otra consulta y bloquea:** `ambulanciaEnOtroServicio` en `activarAsignacion` (§6.1); un cambio de criterio va en las dos |
 | Cuándo suena un aviso | `asignaciones.controller` (`activarAsignacion`, `uploadEvidencia`, `finalizarAsignacion`), el cron de `server.js` y `vigilancia.service.js`. Cada punto compara el estado **antes y después**: sin eso se avisa dos veces del mismo suceso. Los que salen del cron necesitan además una marca en BD, porque el «antes» se lo encuentran igual cada minuto |
 | Que un aviso suene más fuerte | **No es código.** Lo decide el sistema operativo: en Android el canal de notificaciones de la PWA instalada, en iPhone los ajustes de la app y el «Resumen programado». Lo único que sí está en el código es la ENTREGA (`urgency`/`TTL` en `push.service.js`) y el texto de ayuda en `AvisosPush` |
 | El mapa Leaflet (`MapaLeaflet`) | **Nada de animaciones que puedan seguir vivas al desmontar**: el primer `fitBounds` va con `animate: false` y el cleanup hace `stop()` antes de `remove()`. Sin eso, salir del mapa a mitad de una animación lanzaba «reading '_leaflet_pos'» (visto el 2026-09-26, 1 de cada 5 salidas rápidas). **Al elegir de la lista, el globo se abre en `moveend`, nunca a la vez que el `setView`**: el autoPan del popup para la animación a medio camino y el vehículo quedaba en una esquina en vez de centrado (2026-09-27; medido en 800×400: esquina (726,131) antes, centro (400,200) después). Y `stop()` antes del `setView`: con dos clics seguidos, el segundo llegaba con el zoom del primero aún animando, Leaflet lo ignoraba y el elegido quedaba fuera de la vista, abajo a la izquierda |
 | Algo del mapa de flota | `services/cartrack.service` (lo que se lee de Cartrack) → `utils/flota.utils` (el cruce y el estado) → `flota.controller` (lo que se junta con nuestra BD) → `frontend/utils/flota.js` (nombres y colores) → `MapaFlota` / `MapaLeaflet`. **Antes de tocar nada, correr `scripts/sonda-cartrack.js`**: dice qué manda la API hoy, que no es lo que dice su documentación (§2.6) |
 | Quién puede ver el mapa de flota | `routes/flota.routes.js` (el que manda: rol **y** flag) **y** `App.jsx` + `Sidebar.jsx` + los enlaces al mapa de `VehicleHistory` (botón «Ver en el mapa» y tarjeta «Asignada/Libre»; `puedeVerMapa`, comodidad). Superadmin siempre, administradores con `menu_flota` puesto — leer §2.6 antes de ampliarlo a nadie más |
 | Un feature flag que decida ACCESO y no solo menú | No basta con `requiredFeature` en `ProtectedRoute`: hay que añadir `requireFeature(key)` en las rutas del backend, o el endpoint queda abierto a quien sepa la URL (§2.3) |
-| La navegación hacia atrás (que «‹» y el atrás del navegador vuelvan a donde se estaba, como se estaba) | `hooks/useNavegacion.js`. **Regla:** lo que una pantalla tiene que conservar al ir a una ficha y volver (página, filtros, búsqueda, pestaña, vista, mes, día, lo elegido) va en la URL con `useEstadoEnUrl`, no en `useState`, que se pierde al desmontar; y se escribe con `replace`, para que mirar páginas y filtros no deje rastro y «atrás» salga de la pantalla. Los «‹ Volver» usan `useVolver(alternativa)`: `navigate(-1)` si hay una pantalla de la app detrás y, si no (aviso push en ventana nueva, enlace, marcador), la alternativa — ahí `navigate(-1)` no hacía nada o sacaba de la app. Lo usan `TrabajoList` (+ `CalendarioTrab`, controlado), `VehicleList`, `VehicleHistory`, `AsignacionList`, `AlertsPage`, `Informes`, `MapaFlota`, `TrabajoDetail` y `TrabajoV25`; `MisTrabajos` lo hace a mano (es anterior al hook). Revisión de todas las pantallas el 2026-10-11, a raíz de que el calendario de `/trabajos` volvía a «Lista». **Trampas:** (1) `cambiar` parte de la URL **del momento** (`navigator.location` del historial del router, vía `UNSAFE_NavigationContext`), no de los `params` del render: el router 7 aplica cada navegación en una transición y, hasta el 2026-10-17, un segundo `cambiar` antes del siguiente render se construía sobre la URL vieja y pisaba el primero — en `/trabajos`, quitar «Tiempos que no cuadran» y pulsar «Calendario» enseguida dejaba `?revisar=fin_evento&vista=calendario` y el filtro volvía (lo cazó la prueba funcional de ese día). La forma funcional `setParams(prev => …)` **no** lo arregla: el router la evalúa con los `params` de su propio render, no encola como `setState`. Con un router de datos (`RouterProvider`), cuyo navegador no expone `location`, se vuelve a la URL del render y la trampa reaparece. Aun así, lo que cambia junto (un filtro y la página 1) va en un solo `cambiar`: es una navegación en vez de dos. (2) Volver a la página 1 al cambiar un filtro va en ese mismo `cambiar`, **nunca** en un efecto sobre el filtro: el efecto también salta al montar y al volver se perdía la página (así estaba `VehicleList`). (3) Las dependencias de `useCallback`/`useEffect` son los valores sueltos (`url.estado`), no un objeto armado en cada render, o la carga entra en bucle. (4) «Hay pantalla detrás» mira `history.state.idx` del router y no la `key`: un `replace` en la primera entrada cambia la key y sigue sin haber nada detrás. (5) Lo que llega de la URL se valida (`paginaDeUrl`, `esDiaValido`, el patrón del mes): es texto que cualquiera puede escribir. (5 bis) **Un campo de texto nunca se ata a la URL directamente** (`value={url.q}` + `cambiar` en `onChange`): el router 7 aplica cada cambio de ubicación en una transición, el `value` llega un render tarde y React devuelve el campo al texto viejo entre medias — salta el cursor, se pierden teclas en un móvil lento, se lía el autocompletado del teclado. Los buscadores (`VehicleList`, `TrabajoList`, `MapaFlota`) usan `useBuscadorEnUrl`: texto en local, a la URL ya reposado (400 ms) y con la vuelta a la página 1 en esa escritura; si la URL cambia por fuera (atrás), el campo la sigue. Lo encontró la revisión del 2026-10-11 antes de subir. Los `<select>` y botones sí van directos: no hay cursor que perder. **Paneles encima de la pantalla** (`usePanelEnUrl`): el detalle de una asignación (`?ver=<id>` en `TrabajoDetail` y `MisAsignaciones`, `?id=<id>` en `AsignacionList`) y sus revisiones de inicio y fin (`?paso=inicio|fin`, dentro de `AsignacionDetalle`) se abren con un parámetro puesto con **push** y marcado en el estado de la navegación (`state.panel`): el atrás del móvil quita el parámetro y cierra solo la capa de arriba (cámara → revisión → detalle → trabajo), en vez de sacar de la pantalla entera como hasta 2026-10-11. Su botón de cerrar deshace esa entrada (`navigate(-1)`) si la puso la app, o quita el parámetro con `replace` si llegó de fuera (los enlaces `?id=` de `rutaAsignacion`), y la recarga de lo de debajo va en `alCerrar`, que corre se cierre como se cierre. Trampas: (6) `cerrar` mira la URL del momento (un ref), no la del render en que se creó: una subida larga puede acabar con el paso ya cerrado por «atrás», y con la del render viejo haría un `navigate(-1)` de más y cerraría también el detalle. Por lo mismo, un segundo `cerrar` antes de que se aplique el primero (`cerrando`) o con el dueño ya desmontado (`montado`) no hace nada. (7) `?paso=` va con `soloDesdeLaApp`: un enlace o una URL pegada no abre una revisión a medias. (8) `CameraCapture` sigue con su propio `pushState` (sin `idx` del router) y convive porque el router ve la vuelta a la entrada de debajo como un POP a la misma URL; un panel nuevo encima de la cámara tendría que respetar ese orden |
+| La navegación hacia atrás (que «‹» y el atrás del navegador vuelvan a donde se estaba, como se estaba) | `hooks/useNavegacion.js`. **Regla:** lo que una pantalla tiene que conservar al ir a una ficha y volver (página, filtros, búsqueda, pestaña, vista, mes, día, lo elegido) va en la URL con `useEstadoEnUrl`, no en `useState`, que se pierde al desmontar; y se escribe con `replace`, para que mirar páginas y filtros no deje rastro y «atrás» salga de la pantalla. Los «‹ Volver» usan `useVolver(alternativa)`: `navigate(-1)` si hay una pantalla de la app detrás y, si no (aviso push en ventana nueva, enlace, marcador), la alternativa — ahí `navigate(-1)` no hacía nada o sacaba de la app. Lo usan `TrabajoList` (+ `CalendarioTrab`, controlado), `VehicleList`, `VehicleHistory`, `AsignacionList`, `AlertsPage`, `Informes`, `MapaFlota`, `TrabajoDetail`; `MisTrabajos` lo hace a mano (es anterior al hook). Revisión de todas las pantallas el 2026-10-11, a raíz de que el calendario de `/trabajos` volvía a «Lista». **Trampas:** (1) `cambiar` parte de la URL **del momento** (`navigator.location` del historial del router, vía `UNSAFE_NavigationContext`), no de los `params` del render: el router 7 aplica cada navegación en una transición y, hasta el 2026-10-17, un segundo `cambiar` antes del siguiente render se construía sobre la URL vieja y pisaba el primero — en `/trabajos`, quitar «Tiempos que no cuadran» y pulsar «Calendario» enseguida dejaba `?revisar=fin_evento&vista=calendario` y el filtro volvía (lo cazó la prueba funcional de ese día). La forma funcional `setParams(prev => …)` **no** lo arregla: el router la evalúa con los `params` de su propio render, no encola como `setState`. Con un router de datos (`RouterProvider`), cuyo navegador no expone `location`, se vuelve a la URL del render y la trampa reaparece. Aun así, lo que cambia junto (un filtro y la página 1) va en un solo `cambiar`: es una navegación en vez de dos. (2) Volver a la página 1 al cambiar un filtro va en ese mismo `cambiar`, **nunca** en un efecto sobre el filtro: el efecto también salta al montar y al volver se perdía la página (así estaba `VehicleList`). (3) Las dependencias de `useCallback`/`useEffect` son los valores sueltos (`url.estado`), no un objeto armado en cada render, o la carga entra en bucle. (4) «Hay pantalla detrás» mira `history.state.idx` del router y no la `key`: un `replace` en la primera entrada cambia la key y sigue sin haber nada detrás. (5) Lo que llega de la URL se valida (`paginaDeUrl`, `esDiaValido`, el patrón del mes): es texto que cualquiera puede escribir. (5 bis) **Un campo de texto nunca se ata a la URL directamente** (`value={url.q}` + `cambiar` en `onChange`): el router 7 aplica cada cambio de ubicación en una transición, el `value` llega un render tarde y React devuelve el campo al texto viejo entre medias — salta el cursor, se pierden teclas en un móvil lento, se lía el autocompletado del teclado. Los buscadores (`VehicleList`, `TrabajoList`, `MapaFlota`) usan `useBuscadorEnUrl`: texto en local, a la URL ya reposado (400 ms) y con la vuelta a la página 1 en esa escritura; si la URL cambia por fuera (atrás), el campo la sigue. Lo encontró la revisión del 2026-10-11 antes de subir. Los `<select>` y botones sí van directos: no hay cursor que perder. **Paneles encima de la pantalla** (`usePanelEnUrl`): el detalle de una asignación (`?ver=<id>` en `TrabajoDetail` y `MisAsignaciones`, `?id=<id>` en `AsignacionList`) y sus revisiones de inicio y fin (`?paso=inicio|fin`, dentro de `AsignacionDetalle`) se abren con un parámetro puesto con **push** y marcado en el estado de la navegación (`state.panel`): el atrás del móvil quita el parámetro y cierra solo la capa de arriba (cámara → revisión → detalle → trabajo), en vez de sacar de la pantalla entera como hasta 2026-10-11. Su botón de cerrar deshace esa entrada (`navigate(-1)`) si la puso la app, o quita el parámetro con `replace` si llegó de fuera (los enlaces `?id=` de `rutaAsignacion`), y la recarga de lo de debajo va en `alCerrar`, que corre se cierre como se cierre. Trampas: (6) `cerrar` mira la URL del momento (un ref), no la del render en que se creó: una subida larga puede acabar con el paso ya cerrado por «atrás», y con la del render viejo haría un `navigate(-1)` de más y cerraría también el detalle. Por lo mismo, un segundo `cerrar` antes de que se aplique el primero (`cerrando`) o con el dueño ya desmontado (`montado`) no hace nada. (7) `?paso=` va con `soloDesdeLaApp`: un enlace o una URL pegada no abre una revisión a medias. (8) `CameraCapture` sigue con su propio `pushState` (sin `idx` del router) y convive porque el router ve la vuelta a la entrada de debajo como un POP a la misma URL; un panel nuevo encima de la cámara tendría que respetar ese orden |
 | La versión de Vite o Vitest | `frontend/package.json` (`vite`, `vite-plugin-pwa`, `@vitejs/plugin-react`, `vitest`, `@vitest/coverage-v8` y el `overrides` de `vite`) → lock con `npx npm@10.9.8` → `npm ls vite` tiene que dar UNA versión → tests con cobertura + build + cargar el detector desde el build (§3.1) |
 | El service worker | `frontend/src/sw.js` + `vite.config.js` (`injectManifest`) + `utils/swAvisos.js` + el bloque `FilesMatch` de `public/.htaccess` (gana el ÚLTIMO que encaja). Las reglas de caché en ejecución solo existen en el build (`CACHE_EN_EJECUCION`, §3.1): pruébalas con `vite preview` en un Chrome real, el navegador integrado no deja hacer fetch al SW |
 | Un origen externo nuevo en el frontend (API, CDN, fuentes, teselas) | La CSP de `frontend/public/.htaccess` **y** la de `deploy/app-web/Caddyfile` (`app.vapss.net`; la CI para si no coinciden) (§9). **Es obligatoria desde 2026-10-12**: sin añadirlo ahí no carga, y el bloqueo sale en el log del backend como «CSP: … ha bloqueado» |
@@ -4075,7 +3998,7 @@ Si el cambio da para más de un par de párrafos, va en su propio fichero de
 Al final de cada tarea, repasar las secciones afectadas y la fecha de
 «última revisión».
 
-Última revisión: **2026-11-08** (solo personal: sin la marca de «pegado» y textos sin base, §6.1). Antes, **2026-11-07** (asignaciones de solo personal sin ambulancia, v43: §4, §5, §6.1 y §8). Antes, **2026-10-12** (revisión de errores acumulados: §7 con el estado real de los flags en PRO, §9 CSP obligatoria y backups instalados, §2.2 sin el `GET /push/estado`, §10 planes que quedan, §3.1 y §8 Vite 7 para build y tests; antes, ese mismo día, facturas de mantenimiento §2.8 y mantenimiento por km §2.9). Antes, **2026-10-11** (Informes: «Por técnico» arriba, detalle de cada técnico con lo que no cuadra y PDF, y cada servicio se abre encima del informe: §2.2, §2.4, §2.7, §3.2, §3.3, §8). Antes, **2026-10-10** (listado de trabajos ordenado por fecha con las fechas destacadas, y «Añadir otro trabajo» tras un alta: §3.2, §3.3, §8). Antes, **2026-10-04** («Por técnico»: carga de trabajo en pestañas con total de horas: §2.4, §2.7; antes, 2026-09-27: fuera los km del informe mensual: §2.7; antes, informes para administración: §2.1, §2.2, §2.4, §2.7 nueva, §3.2, §3.3, §4, §5 —estaba en v26 y ya iba por v27—, §7 y §8).
+Última revisión: **2026-12-06** (retirado el modelo v25: migración v54, §1, §2.1, §3, §4, §6.1, §6.2 y §8). Antes, **2026-11-08** (solo personal: sin la marca de «pegado» y textos sin base, §6.1). Antes, **2026-11-07** (asignaciones de solo personal sin ambulancia, v43: §4, §5, §6.1 y §8). Antes, **2026-10-12** (revisión de errores acumulados: §7 con el estado real de los flags en PRO, §9 CSP obligatoria y backups instalados, §2.2 sin el `GET /push/estado`, §10 planes que quedan, §3.1 y §8 Vite 7 para build y tests; antes, ese mismo día, facturas de mantenimiento §2.8 y mantenimiento por km §2.9). Antes, **2026-10-11** (Informes: «Por técnico» arriba, detalle de cada técnico con lo que no cuadra y PDF, y cada servicio se abre encima del informe: §2.2, §2.4, §2.7, §3.2, §3.3, §8). Antes, **2026-10-10** (listado de trabajos ordenado por fecha con las fechas destacadas, y «Añadir otro trabajo» tras un alta: §3.2, §3.3, §8). Antes, **2026-10-04** («Por técnico»: carga de trabajo en pestañas con total de horas: §2.4, §2.7; antes, 2026-09-27: fuera los km del informe mensual: §2.7; antes, informes para administración: §2.1, §2.2, §2.4, §2.7 nueva, §3.2, §3.3, §4, §5 —estaba en v26 y ya iba por v27—, §7 y §8).
 
 Antes, **2026-09-24** (Trabajos multi-vehículo, v25: §1, §2.1,
 §2.2, §2.3, §3.2–3.4, §4, §5, §6.2 nueva, §7 y §8 — ciclo de vida por
