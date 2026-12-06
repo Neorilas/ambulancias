@@ -68,23 +68,69 @@ log "=== backup de ${STACK_NAME} ==="
 # conservarse años en Drive). El dump principal las ignora con
 # --ignore-table y un segundo mysqldump --no-data deja su ESTRUCTURA en el
 # mismo fichero: al restaurar quedan creadas y vacías. La lista sale de
-# information_schema, así que las tablas chat_* futuras entran solas. Los dos
-# terminan en «Dump completed» y cuentan en el CREATE TABLE de abajo.
-docker exec "$MYSQL_C" sh -c 'set -e
-    export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
-    CHAT=$(mysql -uroot -N -e "SELECT table_name FROM information_schema.tables \
-        WHERE table_schema = \"$MYSQL_DATABASE\" AND table_type = \"BASE TABLE\" \
-          AND LEFT(table_name, 5) = \"chat_\" ORDER BY table_name")
-    IGNORAR=""
-    for t in $CHAT; do IGNORAR="$IGNORAR --ignore-table=$MYSQL_DATABASE.$t"; done
-    # $IGNORAR sin comillas a propósito: son varios argumentos
-    mysqldump -uroot \
-      --single-transaction --quick --routines --triggers --events \
-      --no-tablespaces --set-gtid-purged=OFF $IGNORAR "$MYSQL_DATABASE"
-    if [ -n "$CHAT" ]; then
-      mysqldump -uroot --no-data --no-tablespaces --set-gtid-purged=OFF "$MYSQL_DATABASE" $CHAT
-    fi' \
-  | gzip > "${DUMP}.parcial"
+# information_schema, así que las tablas chat_* futuras entran solas.
+#
+# Las facturas van SIN el PDF (decisión del usuario, 2026-12-06): el PDF está
+# en facturas.contenido (MEDIUMBLOB) y era casi todo el peso de cada dump. Van
+# las filas (proveedor, número, fecha, importe, vehículo…) con `contenido`
+# vacío, para que el listado tenga sentido tras restaurar; el PDF no se
+# recupera desde el backup (docs/BACKUPS.md §1.2). mysqldump no sabe saltarse
+# una columna: la tabla se ignora en el dump principal y va ANTES, como
+# estructura (--no-data) + INSERTs hechos con QUOTE() columna a columna. La
+# lista de columnas sale de information_schema: las nuevas entran solas.
+# Va antes y no después porque el fichero tiene que acabar en el «Dump
+# completed» de un mysqldump (comprobación de abajo); FOREIGN_KEY_CHECKS=0
+# porque al restaurar aún no existen vehicles ni users.
+#
+# El script del contenedor va por un heredoc con comillas: el host no expande
+# nada, las variables ($MYSQL_DATABASE…) son las del contenedor.
+docker exec -i "$MYSQL_C" sh -s <<'EN_EL_CONTENEDOR' | gzip > "${DUMP}.parcial"
+set -e
+export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
+BD="$MYSQL_DATABASE"
+tablas() { # tablas de la BD que cumplen la condición $1
+  mysql -uroot -N -e "SELECT table_name FROM information_schema.tables
+    WHERE table_schema = '$BD' AND table_type = 'BASE TABLE' AND $1
+    ORDER BY table_name"
+}
+CHAT=$(tablas "LEFT(table_name, 5) = 'chat_'")
+FACTURAS=$(tablas "table_name = 'facturas'")
+
+if [ -n "$FACTURAS" ]; then
+  mysqldump -uroot --no-data --no-tablespaces --set-gtid-purged=OFF "$BD" facturas
+  echo "-- Filas de facturas SIN el PDF (contenido vacío): docs/BACKUPS.md §1.2"
+  echo "SET NAMES utf8mb4;"
+  echo "SET @FK_ANTES = @@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS = 0;"
+  # --raw: QUOTE() ya escapa; sin él, el cliente volvería a escapar las \.
+  mysql -uroot -N -B --raw --default-character-set=utf8mb4 "$BD" <<'SQL'
+SET SESSION group_concat_max_len = 65536;
+SELECT CONCAT(
+         'SELECT CONCAT(''INSERT INTO `facturas` (',
+         GROUP_CONCAT(CONCAT('`', column_name, '`') ORDER BY ordinal_position SEPARATOR ', '),
+         ') VALUES ('', ',
+         GROUP_CONCAT(IF(column_name = 'contenido', 'QUOTE('''')', CONCAT('QUOTE(`', column_name, '`)'))
+                      ORDER BY ordinal_position SEPARATOR ', '', '', '),
+         ', '');'') FROM `facturas` ORDER BY id')
+  INTO @q
+  FROM information_schema.columns
+ WHERE table_schema = DATABASE() AND table_name = 'facturas';
+PREPARE filas FROM @q;
+EXECUTE filas;
+DEALLOCATE PREPARE filas;
+SQL
+  echo "SET FOREIGN_KEY_CHECKS = @FK_ANTES;"
+fi
+
+IGNORAR=""
+for t in $CHAT $FACTURAS; do IGNORAR="$IGNORAR --ignore-table=$BD.$t"; done
+# $IGNORAR sin comillas a propósito: son varios argumentos
+mysqldump -uroot \
+  --single-transaction --quick --routines --triggers --events \
+  --no-tablespaces --set-gtid-purged=OFF $IGNORAR "$BD"
+if [ -n "$CHAT" ]; then
+  mysqldump -uroot --no-data --no-tablespaces --set-gtid-purged=OFF "$BD" $CHAT
+fi
+EN_EL_CONTENEDOR
 
 # Comprobaciones antes de darlo por bueno. Ojo: nada de `| grep -q` sobre el
 # gzip -dc — con pipefail, grep corta, gzip recibe SIGPIPE y la tubería "falla"
@@ -101,8 +147,16 @@ TABLAS_BD=$(docker exec "$MYSQL_C" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec 
 [ "$TABLAS_DUMP" -eq "$TABLAS_BD" ] \
   || fallo "el dump tiene ${TABLAS_DUMP} tablas y la BD ${TABLAS_BD}"
 
+# Filas de facturas (sin PDF) frente a las de la BD. Solo AVISO y no fallo: el
+# buzón puede meter una factura entre los dos SELECT, y eso no estropea la copia.
+FACT_DUMP=$(gzip -dc "${DUMP}.parcial" | grep -c '^INSERT INTO `facturas`' || true)
+FACT_BD=$(docker exec "$MYSQL_C" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -N -e \
+  "SELECT COUNT(*) FROM \`$MYSQL_DATABASE\`.facturas" 2>/dev/null' || echo 0)
+[ "$FACT_DUMP" -eq "$FACT_BD" ] \
+  || log "AVISO: el dump tiene ${FACT_DUMP} facturas y la BD ${FACT_BD}" >&2
+
 mv "${DUMP}.parcial" "$DUMP"
-log "BD OK: ${DUMP} ($(du -h "$DUMP" | cut -f1), ${TABLAS_DUMP} tablas)"
+log "BD OK: ${DUMP} ($(du -h "$DUMP" | cut -f1), ${TABLAS_DUMP} tablas, ${FACT_DUMP} facturas sin PDF)"
 
 find "${BACKUP_DIR}/db" -name "${STACK_NAME}_*.sql.gz" -mtime +"${RETENCION_DIAS}" -delete
 find "${BACKUP_DIR}/db" -name "*.parcial" -mmin +120 -delete
