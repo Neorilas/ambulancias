@@ -273,9 +273,9 @@ async function createAsignacion(req, res, next) {
       return error(res, 'fecha_fin debe ser posterior a fecha_inicio', 400);
     }
 
-    // La ambulancia dentro de su trabajo (v33). Opcional hasta la fase 8, que
-    // va DESPUÉS de encender menu_trabajos: con el flag apagado, el alta
-    // suelta de AsignacionList no lo manda (MAPA_CODIGO.md §7).
+    // La ambulancia dentro de su trabajo (v33). Sigue siendo opcional,
+    // pero ninguna pantalla ofrece ya el alta suelta (AsignacionList sin botón
+    // de alta). Exigir trabajo_id es una decisión aparte.
     const trabajoId = req.body.trabajo_id ? Number(req.body.trabajo_id) : null;
     let trabajo = null;
     if (trabajoId) {

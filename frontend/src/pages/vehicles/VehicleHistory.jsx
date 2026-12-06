@@ -17,7 +17,6 @@ import { facturasService } from '../../services/facturas.service.js';
 import { usersService } from '../../services/users.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { useFeatures } from '../../context/FeaturesContext.jsx';
 import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
 import ComentariosIncidencia from '../../components/common/ComentariosIncidencia.jsx';
 import Modal from '../../components/common/Modal.jsx';
@@ -1484,7 +1483,6 @@ export default function VehicleHistory() {
   const { pathname, search } = useLocation();
   const [params, setParams] = useSearchParams();
   const { canManageVehicles, isSuperAdmin, isAdmin } = useAuth();
-  const { isFeatureEnabled } = useFeatures();
   // «← Volver» es la pantalla de donde se vino (el listado, Informes, Alertas,
   // el mapa…), no siempre el listado; sin pantalla anterior, el listado
   const volver = useVolver('/vehiculos');
@@ -1590,7 +1588,7 @@ export default function VehicleHistory() {
   const asignaciones = ficha.vehicle?.asignaciones || null;
   const activa       = asignaciones?.activa || null;
   // Misma condición que el menú y la ruta /flota (§2.6 del mapa).
-  const puedeVerMapa = isFeatureEnabled('menu_flota') && (isSuperAdmin() || isAdmin());
+  const puedeVerMapa = isSuperAdmin() || isAdmin();
 
   return (
     <div className="space-y-5 max-w-4xl mx-auto">
@@ -1606,7 +1604,7 @@ export default function VehicleHistory() {
             <p className="text-sm mt-0.5">
               <EnlaceAsignacion
                 asignacion={activa}
-                enlazar={isFeatureEnabled('menu_asignaciones')}
+                enlazar={isSuperAdmin()}
               />
             </p>
           )}
@@ -1723,7 +1721,7 @@ export default function VehicleHistory() {
           recargarFacturas={ficha.cargarFacturas}
           puedeBorrar={isAdmin() || isSuperAdmin()}
 
-          enlaceFacturas={isFeatureEnabled('menu_facturas')}
+          enlaceFacturas={isAdmin() || isSuperAdmin()}
         />
       )}
 

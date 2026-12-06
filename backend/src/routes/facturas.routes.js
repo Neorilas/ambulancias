@@ -5,8 +5,6 @@
  * Solo administradores y superadmin, por rol. Y OCULTA para el resto (decisión
  * del usuario, 2026-10-04): quien no lo es recibe el mismo 404 que una ruta
  * que no existe, no un 403 que confirme que está aquí (ocultarSalvoRoles).
- * El flag `menu_facturas` solo pone la pantalla en el menú, y tampoco se le
- * enseña al resto (features.controller, FLAGS_OCULTOS).
  *
  * El rol se comprueba ANTES de multer: un rechazo no llega a leer el PDF.
  */

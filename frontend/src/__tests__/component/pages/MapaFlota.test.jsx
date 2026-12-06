@@ -22,11 +22,11 @@ vi.mock('../../../components/flota/MapaLeaflet.jsx', () => ({
     </div>
   ),
 }));
-// Los flags se fijan por test: `menu_asignaciones` decide si la asignación se
-// enlaza o solo se nombra.
-const flags = vi.hoisted(() => ({ activos: [] }));
-vi.mock('../../../context/FeaturesContext.jsx', () => ({
-  useFeatures: () => ({ isFeatureEnabled: (k) => flags.activos.includes(k) }),
+// El rol se fija por test: /asignaciones es solo del superadmin, y de él
+// depende que la asignación se enlace o solo se nombre.
+const auth = vi.hoisted(() => ({ superadmin: false }));
+vi.mock('../../../context/AuthContext.jsx', () => ({
+  useAuth: () => ({ isSuperAdmin: () => auth.superadmin }),
 }));
 
 import { flotaService }         from '../../../services/flota.service.js';
@@ -91,7 +91,7 @@ async function montar(url) {
 describe('MapaFlota · ?vehiculo=', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    flags.activos = [];
+    auth.superadmin = false;
     flotaService.getUbicaciones.mockResolvedValue(DATOS);
   });
 
@@ -115,7 +115,7 @@ describe('MapaFlota · ?vehiculo=', () => {
 describe('MapaFlota · lo elegido sobrevive a ir a la ficha del vehículo', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    flags.activos = [];
+    auth.superadmin = false;
     flotaService.getUbicaciones.mockResolvedValue(DATOS);
   });
 
@@ -158,7 +158,7 @@ describe('MapaFlota · lo elegido sobrevive a ir a la ficha del vehículo', () =
 describe('MapaFlota · asignación activa', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    flags.activos = ['menu_asignaciones'];
+    auth.superadmin = true;
     flotaService.getUbicaciones.mockResolvedValue(DATOS);
   });
 
@@ -180,8 +180,8 @@ describe('MapaFlota · asignación activa', () => {
     expect(await screen.findByText('destino /asignaciones?id=55')).toBeInTheDocument();
   });
 
-  it('sin menu_asignaciones la nombra pero no la enlaza', async () => {
-    flags.activos = [];
+  it('un administrador la nombra pero no la enlaza', async () => {
+    auth.superadmin = false;
     await montar('/flota?vehiculo=2');
     expect(screen.getByRole('heading', { name: 'Ambulancia 2' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Asignación #55/ })).not.toBeInTheDocument();
@@ -206,7 +206,7 @@ describe('MapaFlota · recorrido del servicio activo', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    flags.activos = [];
+    auth.superadmin = false;
     flotaService.getUbicaciones.mockResolvedValue(DATOS);
     flotaService.getRecorrido.mockResolvedValue(RECORRIDO);
   });

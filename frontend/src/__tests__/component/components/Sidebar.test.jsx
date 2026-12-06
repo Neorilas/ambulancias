@@ -3,21 +3,25 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
-// Qué entradas enseña el menú según rol y flags. El menú del técnico (sin
-// acceso de gestión) llevaba «Mis asignaciones» con `show: true` fijo: con el
-// flag apagado en PRO se veía igual y la guardia lo devolvía a la portada.
-const estado = vi.hoisted(() => ({ gestion: false, features: [] }));
+// Qué entradas enseña el menú según el rol. Los flags de menú se retiraron
+// (mapa §7): solo `menu_chat` sigue siendo un interruptor.
+const estado = vi.hoisted(() => ({ roles: [], features: ['menu_chat'] }));
 
-vi.mock('../../../context/AuthContext.jsx', () => ({
-  useAuth: () => ({
-    canAccessGestion: () => estado.gestion,
-    canManageUsers: () => estado.gestion,
-    canManageVehicles: () => estado.gestion,
-    canManageTrabajos: () => estado.gestion,
-    isAdmin: () => estado.gestion,
-    isSuperAdmin: () => false,
-  }),
-}));
+vi.mock('../../../context/AuthContext.jsx', () => {
+  const tiene = (r) => estado.roles.includes(r);
+  const gestion = () => tiene('superadmin') || tiene('administrador') || tiene('gestor');
+  return {
+    useAuth: () => ({
+      canAccessGestion: gestion,
+      // admin y gestor llevan los cinco permisos de gestión (mapa §6)
+      canManageUsers: gestion,
+      canManageVehicles: gestion,
+      canManageTrabajos: gestion,
+      isAdmin: () => tiene('administrador'),
+      isSuperAdmin: () => tiene('superadmin'),
+    }),
+  };
+});
 vi.mock('../../../context/FeaturesContext.jsx', () => ({
   useFeatures: () => ({ isFeatureEnabled: (f) => estado.features.includes(f) }),
 }));
@@ -38,54 +42,40 @@ import { chatService } from '../../../services/chat.service.js';
 
 const pintar = () => render(<MemoryRouter><Sidebar isOpen onClose={() => {}} /></MemoryRouter>);
 
-describe('Sidebar: «Mis asignaciones» obedece a su flag', () => {
+// El menú de cada rol, como en PRO (lista exacta de enlaces, en orden)
+describe('Sidebar: menú por rol', () => {
   beforeEach(() => {
-    estado.gestion = false;
-    estado.features = [];
+    estado.roles = [];
+    estado.features = ['menu_chat'];
+    reposicionService.pendientes.mockReset();
+    reposicionService.pendientes.mockResolvedValue(0);
+    chatService.noLeidos.mockReset();
+    chatService.noLeidos.mockResolvedValue(0);
   });
 
-  it('técnico con los flags de PRO: «Mis trabajos» sí, «Mis asignaciones» no', () => {
-    estado.features = ['menu_mis_trabajos'];
-    pintar();
-    expect(screen.getByRole('link', { name: 'Mis trabajos' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Mis asignaciones' })).not.toBeInTheDocument();
-  });
+  const ADMINISTRACION = ['Dashboard', 'Mis trabajos', 'Chat', 'Vehículos', 'Trabajos', 'Mapa de flota',
+    'Usuarios', 'Alertas', 'Informes', 'Facturas', 'Almacén', 'Reposición'];
 
-  it('técnico con el flag encendido: la ve', () => {
-    estado.features = ['menu_mis_asignaciones'];
+  it.each([
+    [['superadmin'], ['Dashboard', 'Mis trabajos', 'Chat', 'Mis asignaciones', 'Vehículos', 'Asignaciones',
+      'Trabajos', 'Mapa de flota', 'Usuarios', 'Alertas', 'Informes', 'Facturas', 'Almacén', 'Reposición', 'Superadmin']],
+    [['administrador'], ADMINISTRACION],
+    [['administrador', 'tecnico'], ADMINISTRACION],
+    [['gestor'], ['Dashboard', 'Mis trabajos', 'Chat', 'Vehículos', 'Trabajos', 'Usuarios', 'Reposición']],
+    [['tecnico'], ['Mis trabajos', 'Chat']],
+    [[], ['Mis trabajos', 'Chat']],
+  ])('%j ve exactamente lo suyo', async (roles, esperado) => {
+    estado.roles = roles;
     pintar();
-    expect(screen.getByRole('link', { name: 'Mis asignaciones' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Mis trabajos' })).not.toBeInTheDocument();
-  });
-
-  // Menú vacío a propósito: la portada cae en /perfil, que va en la barra de
-  // arriba. Mejor eso que un enlace que la guardia rebota.
-  it('técnico con los dos apagados: ningún enlace', () => {
-    pintar();
-    expect(screen.queryAllByRole('link')).toHaveLength(0);
-  });
-
-  it('gestión con el flag apagado: tampoco la ve', () => {
-    estado.gestion = true;
-    estado.features = ['menu_mis_trabajos'];
-    pintar();
-    expect(screen.getByRole('link', { name: 'Mis trabajos' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Mis asignaciones' })).not.toBeInTheDocument();
-  });
-
-  it('gestión con el flag encendido: la ve', () => {
-    estado.gestion = true;
-    estado.features = ['menu_mis_asignaciones'];
-    pintar();
-    expect(screen.getByRole('link', { name: 'Mis asignaciones' })).toBeInTheDocument();
+    await act(async () => {});
+    expect(screen.getAllByRole('link').map(l => l.textContent.replace(/\d+.*$/, '').trim())).toEqual(esperado);
   });
 });
 
 // Reposición de material (v48): administradores y gestores, con contador
 describe('Sidebar: «Reposición» con el material pendiente', () => {
   beforeEach(() => {
-    estado.gestion = true;
-    estado.features = ['menu_reposicion'];
+    estado.roles = ['gestor'];
     reposicionService.pendientes.mockReset();
   });
 
@@ -111,14 +101,7 @@ describe('Sidebar: «Reposición» con el material pendiente', () => {
   });
 
   it('el técnico ni la ve ni pregunta', () => {
-    estado.gestion = false;
-    pintar();
-    expect(screen.queryByRole('link', { name: /Reposición/ })).not.toBeInTheDocument();
-    expect(reposicionService.pendientes).not.toHaveBeenCalled();
-  });
-
-  it('con el flag apagado tampoco', () => {
-    estado.features = [];
+    estado.roles = ['tecnico'];
     pintar();
     expect(screen.queryByRole('link', { name: /Reposición/ })).not.toBeInTheDocument();
     expect(reposicionService.pendientes).not.toHaveBeenCalled();
@@ -128,8 +111,10 @@ describe('Sidebar: «Reposición» con el material pendiente', () => {
 // Chat (§2.12): la entrada está en las DOS ramas del menú y solo con el flag
 describe('Sidebar: «Chat» con los mensajes sin leer', () => {
   beforeEach(() => {
-    estado.gestion = false;
+    estado.roles = ['tecnico'];
     estado.features = ['menu_chat'];
+    reposicionService.pendientes.mockReset();
+    reposicionService.pendientes.mockResolvedValue(0);
     chatService.noLeidos.mockReset();
     chatService.noLeidos.mockResolvedValue(0);
   });
@@ -141,7 +126,7 @@ describe('Sidebar: «Chat» con los mensajes sin leer', () => {
   });
 
   it('gestión (menú de gestión): también la ve', async () => {
-    estado.gestion = true;
+    estado.roles = ['gestor'];
     pintar();
     await act(async () => {});
     expect(screen.getByRole('link', { name: 'Chat' })).toHaveAttribute('href', '/chat');
@@ -162,7 +147,7 @@ describe('Sidebar: «Chat» con los mensajes sin leer', () => {
   });
 
   it('con el flag apagado ni la ve ni pregunta', () => {
-    estado.features = ['menu_mis_trabajos'];
+    estado.features = [];
     pintar();
     expect(screen.queryByRole('link', { name: /Chat/ })).not.toBeInTheDocument();
     expect(chatService.noLeidos).not.toHaveBeenCalled();

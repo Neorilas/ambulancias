@@ -1424,7 +1424,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
   it('la v54 está escrita pero fuera de MIGRATIONS hasta la tanda 2', () => {
     expect(TODAS_LAS_MIGRACIONES.map(m => m.name)).toContain('v54_retirar_v25');
     expect(MIGRATIONS.map(m => m.name)).not.toContain('v54_retirar_v25');
-    expect([...PENDIENTES_DE_TANDA]).toEqual(['v54_retirar_v25']);
+    expect(PENDIENTES_DE_TANDA.has('v54_retirar_v25')).toBe(true);
   });
 
   // ── v54: fuera el modelo v25 ──────────────────────────────
@@ -1433,7 +1433,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
                           'vehicle_images.trabajo_id', 'vehicle_incidencias.trabajo_id'];
     const TABLAS_V25 = ['trabajo_vehiculo_responsables', 'trabajo_vehiculos'];
     const completo = (extra = {}) => mockDb({
-      aplicadas: hasta('v53_chat'),
+      aplicadas: [...hasta('v53_chat'), 'v56_retirar_flags_decididos'],
       tablas: TABLAS_V25, columnas: COLUMNAS_V25,
       fks: {
         'vehicle_incidencias.trabajo_id': ['vehicle_incidencias_ibfk_2'],
@@ -1500,13 +1500,37 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     });
 
     it('ya retirado (sin tablas ni columnas) se apunta sin ningún DROP ni ALTER', async () => {
-      const { ejecutadas, ledger } = mockDb({ aplicadas: hasta('v53_chat') });
+      const { ejecutadas, ledger } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v56_retirar_flags_decididos'] });
       const { aplicadas, fallida } = await runMigrations(TODAS_LAS_MIGRACIONES);
 
       expect(fallida).toBeNull();
       expect(aplicadas).toEqual(['v54_retirar_v25']);
       expect(ledger).toContain('v54_retirar_v25');
       expect(ejecutadas.some(q => /^(DROP|ALTER)/.test(q))).toBe(false);
+    });
+  });
+
+  // ── v56: fuera los flags que ya no deciden nada (tanda 1: escrita, sin aplicar) ──
+  describe('v56_retirar_flags_decididos', () => {
+    it('está escrita pero fuera de MIGRATIONS hasta la tanda 2', () => {
+      expect(TODAS_LAS_MIGRACIONES.map(m => m.name)).toContain('v56_retirar_flags_decididos');
+      expect(MIGRATIONS.map(m => m.name)).not.toContain('v56_retirar_flags_decididos');
+      expect(PENDIENTES_DE_TANDA.has('v56_retirar_flags_decididos')).toBe(true);
+    });
+
+    it('borra los 13 flags retirados y no toca menu_chat', async () => {
+      const { ledger } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v54_retirar_v25'] });
+      const { aplicadas, fallida } = await runMigrations(TODAS_LAS_MIGRACIONES);
+
+      expect(fallida).toBeNull();
+      expect(aplicadas).toEqual(['v56_retirar_flags_decididos']);
+      expect(ledger).toContain('v56_retirar_flags_decididos');
+      const borrado = query.mock.calls.find(([sql]) => String(sql).includes('DELETE FROM app_features'));
+      expect(borrado).toBeDefined();
+      const claves = borrado[1];
+      expect(claves).toHaveLength(13);
+      expect(claves).not.toContain('menu_chat');
+      expect(claves).toEqual(expect.arrayContaining(['menu_flota', 'menu_asignaciones', 'menu_mis_trabajos']));
     });
   });
 });

@@ -2,13 +2,9 @@
  * middleware/features.middleware.js
  * Feature flags como control de acceso REAL, no solo como menú.
  *
- * Hasta ahora los flags de `app_features` solo vivían en el frontend
- * (`FeaturesContext` + `ProtectedRoute`), y para lo que se usaban —enseñar u
- * ocultar pantallas de trabajos que nadie usa— bastaba. El mapa de flota es
- * otra cosa: su flag decide **quién puede ver dónde está cada vehículo**, y un
- * interruptor que solo actúa en el navegador no es un control de acceso. Sin
- * esto, un administrador con el menú oculto seguiría pudiendo llamar a
- * `GET /api/v1/flota/ubicaciones` a mano y obtener las posiciones.
+ * Hoy lo usa un único flag, `menu_chat` (routes/chat.routes.js): apagado, el
+ * backend corta el chat con 403, y no solo se oculta el menú. Un interruptor
+ * que solo actúa en el navegador no es un control de acceso.
  *
  * Se consulta en cada petición, igual que los permisos (`auth.middleware`): un
  * flag que el superadmin acaba de apagar tiene que surtir efecto ya, no en el
