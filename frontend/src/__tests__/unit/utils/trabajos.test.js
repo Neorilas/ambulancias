@@ -214,6 +214,8 @@ describe('utils/trabajos', () => {
     it.each([
       ['sin pulsar el inicio', { inicio_real_at: null }, 'Inicio de la asignación'],
       ['sin las fotos de inicio', { progreso_fotos: { inicio: { completo: false } } }, 'Fotos de inicio'],
+      // v50: la revisión de material va antes que las fotos
+      ['sin la revisión de material', { revision_material: { inicio_pendiente: true }, progreso_fotos: { inicio: { completo: false } } }, 'Revisión de material'],
       ['de camino', {}, 'Inicio evento/servicio'],
       ['en el evento', { llegada_servicio_at: 'x' }, 'Fin evento/servicio'],
       ['de vuelta', { llegada_servicio_at: 'x', fin_servicio_at: 'y' }, 'Finalizar asignación'],
@@ -231,6 +233,7 @@ describe('utils/trabajos', () => {
       ['programada', { estado: 'programada' }, /^Programada · empieza/],
       ['activa por el cron', { inicio_real_at: null }, /^Sin iniciar$/],
       ['sin fotos', { progreso_fotos: { inicio: { completo: false } } }, /faltan fotos de inicio/],
+      ['sin la revisión de material', { revision_material: { inicio_pendiente: true } }, /falta la revisión de material$/],
       ['sin la carrocería', { progreso_fotos: { inicio: { completo: false, faltantes: ['frontal', 'trasera'] } } },
         /faltan fotos de la carrocería$/],
       // En «Mis trabajos» no llega el progreso: no se inventa que faltan

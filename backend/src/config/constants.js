@@ -89,6 +89,11 @@ module.exports = {
   // marca como tardía para los administradores. No bloquea nada. Lo calcula el
   // backend (`asignaciones.controller`); el frontend solo pinta lo que recibe.
   FOTOS_INICIO_TARDE_MINUTOS: 30,
+  // Revisión de material al iniciar y finalizar (v50, MAPA_CODIGO.md §6.1).
+  // Tipos de trabajo cuyas asignaciones NO la llevan («Botiquín» sí).
+  TIPOS_TRABAJO_SIN_REVISION_MATERIAL: ['logistica_nave'],
+  // Largo máximo de la nota de la revisión (faltas u observaciones).
+  REVISION_MATERIAL_NOTA_MAX: 2000,
   // «Fin evento/servicio» pulsado a estos minutos o menos de «Finalizar
   // asignación»: casi seguro que se pulsó ya en base, al cerrar, y no al
   // terminar en el sitio. Se marca para revisión (también si no se pulsó),

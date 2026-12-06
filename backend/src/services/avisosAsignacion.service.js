@@ -144,6 +144,23 @@ function avisarLlegadaEvento(asig) {
 }
 
 /**
+ * Falta material en la revisión de una asignación (v50). Solo se llama la
+ * primera vez que una asignación trae faltas (decisión del usuario): si la de
+ * inicio ya avisó, la de fin no repite. Tag por asignación y momento.
+ */
+function avisarFaltaMaterial(asig, momento, nombres, nota) {
+  const cuando = momento === 'inicio' ? 'Al iniciar' : 'Al finalizar';
+  const texto = `${cuando}: ${(nombres || []).join(', ')}.${nota ? ` ${nota}` : ''}`;
+  return disparar(push.notificarAdmins({
+    titulo:        `Falta material en ${etiquetaVehiculo(asig)}`,
+    cuerpo:        texto.length > 180 ? `${texto.slice(0, 177)}...` : texto,
+    url:           urlAsignacion(asig),
+    tag:           `falta-material-${asig.id}-${momento}`,
+    excluirUserId: asig.user_id,
+  }));
+}
+
+/**
  * «Fin evento/servicio»: se ha terminado en el sitio y la ambulancia
  * vuelve a base. NO es el cierre de la asignación (`avisarAsignacionFinalizada`),
  * que llega después, con las fotos de fin; de ahí el texto distinto.
@@ -459,6 +476,7 @@ module.exports = {
   avisarFotosInicioCompletas,
   avisarLlegadaEvento,
   avisarFinEvento,
+  avisarFaltaMaterial,
   avisarInicioJornada,
   avisarFinJornada,
   avisarAsignacionSinIniciar,

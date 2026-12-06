@@ -261,6 +261,14 @@ export default function TrabajoList() {
                                 (backend; null a quien no le toca verlo). El
                                 texto lo eligió el usuario (2026-10-11); el
                                 número de ambulancias va en el `title` */}
+                            {/* Material que faltaba en alguna revisión (v50);
+                                el backend solo lo manda a quien gestiona */}
+                            {Number(t.asignaciones_falta_material) > 0 && (
+                              <span className="badge-red whitespace-nowrap" data-testid="trabajo-falta-material"
+                                    title="En la revisión de material de alguna ambulancia faltaba algo. El detalle, dentro de cada ambulancia">
+                                Falta material
+                              </span>
+                            )}
                             {Number(t.asignaciones_a_revisar) > 0 && (
                               <span className="badge-red whitespace-nowrap" data-testid="trabajo-a-revisar"
                                     title={`${Number(t.asignaciones_a_revisar) === 1 ? '1 ambulancia' : `${t.asignaciones_a_revisar} ambulancias`} en las que «Fin evento/servicio» no se pulsó, o se pulsó justo antes de finalizar (probablemente ya en base). El detalle, dentro de cada ambulancia`}>

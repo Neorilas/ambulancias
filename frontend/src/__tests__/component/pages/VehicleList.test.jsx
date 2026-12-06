@@ -209,3 +209,26 @@ describe('VehicleHistory · tabInicial', () => {
     expect(tabInicial('/vehiculos/1/historial', '?tab=nada')).toBe('fotos');
   });
 });
+
+// Falta material (v50): la última revisión del vehículo traía faltas
+describe('VehicleList · falta material', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    vehiclesService.list.mockResolvedValue({
+      data: [
+        { id: 1, alias: 'Ambulancia 1', matricula: '1111AAA', material_faltan: 2 },
+        { id: 2, alias: 'Ambulancia 2', matricula: '2222BBB', material_faltan: 0 },
+        { id: 3, alias: 'Ambulancia 3', matricula: '3333CCC', material_faltan: null },
+      ],
+      pagination: { total: 3, totalPages: 1 },
+    });
+  });
+
+  it('marca solo la que tiene faltas en su última revisión', async () => {
+    sesion(['administrador']);
+    montar();
+    const tabla = await screen.findByRole('table');
+    expect(within(tabla).getAllByText('Falta material')).toHaveLength(1);
+  });
+});

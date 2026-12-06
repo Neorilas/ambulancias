@@ -24,12 +24,14 @@ jest.mock('../../../services/avisosAsignacion.service', () => ({
   avisarFinEvento:            jest.fn(),
   avisarAsignacionFinalizada: jest.fn(),
   avisarTrabajoPendienteCierre: jest.fn(),
+  avisarFaltaMaterial:        jest.fn(),
 }));
 
 const {
   listAsignaciones, listAlarmas, getAsignacion, createAsignacion, updateAsignacion,
   catalogoMaterial, deleteAsignacion, activarAsignacion, registrarLlegada, registrarFinServicio, finalizarAsignacion, uploadEvidencia,
   crearIncidenciaDesdeAsignacion, rolEnAsignacion, esCoordinador, leerMiembros,
+  registrarRevisionInicio, productosRevision,
 } = require('../../../controllers/asignaciones.controller');
 const avisos = require('../../../services/avisosAsignacion.service');
 const { deleteFile } = require('../../../middleware/upload.middleware');
@@ -47,6 +49,16 @@ function progresoCompletoRows() {
   ];
 }
 
+// Revisión de material (v50): la lista activa y una revisión correcta de esa lista.
+const PROD_REV = [{ id: 1, nombre: 'Pulsi' }, { id: 2, nombre: 'DESA' }];
+const REV_OK = { items: [{ producto_id: 1, presente: true }, { producto_id: 2, presente: true }] };
+const mockProductosRevision = () => query.mockResolvedValueOnce([PROD_REV]);
+// Lo que consume guardarRevision en la transacción del cierre: cabecera + un item por producto
+const mockGuardarRevision = () => {
+  query.mockResolvedValueOnce([{ insertId: 90 }]);
+  PROD_REV.forEach(() => query.mockResolvedValueOnce([{}]));
+};
+
 // Helper: mock getAsignacionCompleta (main + miembros + evidencias + incidencias + getProgreso)
 // `miembros` (opcional) son las filas de asignacion_usuarios; por defecto el
 // user_id de la asignación como único responsable, que es lo que deja v23.
@@ -57,7 +69,7 @@ function progresoCompletoRows() {
 // y hacía una consulta más (buscarVehiculoOcupado) que no tenía mock. El test
 // fallaba 2 de cada 3 veces sin que nada estuviera roto.
 const INSTANTE_MOCK = Date.now();
-function mockAsignacionCompleta({ miembros, evidencias, incidencias, ...overrides } = {}) {
+function mockAsignacionCompleta({ miembros, evidencias, incidencias, revisionesRows, ...overrides } = {}) {
   const base = {
     id: 1, vehicle_id: 1, user_id: 2, estado: 'activa',
     fecha_inicio: new Date(INSTANTE_MOCK), fecha_fin: new Date(INSTANTE_MOCK + 86400000),
@@ -65,6 +77,9 @@ function mockAsignacionCompleta({ miembros, evidencias, incidencias, ...override
     matricula: 'ABC1234', vehiculo_alias: 'AMB-1',
     responsable_nombre: 'Tec User', responsable_username: 'tec',
     creado_por_nombre: 'Admin U',
+    // v50: por defecto exenta de la revisión de INICIO (como las ya iniciadas
+    // al desplegar); los tests de la revisión la desactivan
+    revision_material_exenta: 1,
     ...overrides,
   };
   query.mockResolvedValueOnce([[base]]); // main query
@@ -74,6 +89,12 @@ function mockAsignacionCompleta({ miembros, evidencias, incidencias, ...override
   // getAsignacionCompleta solo pide comentarios si hay incidencias.
   if (incidencias && incidencias.length) {
     query.mockResolvedValueOnce([[]]); // comentarios de esas incidencias
+  }
+  // v50: con revisiones guardadas (`num_revisiones_material`), revisionesDe
+  // hace dos consultas más: cabeceras e items.
+  if (revisionesRows) {
+    query.mockResolvedValueOnce([revisionesRows.cab]);
+    query.mockResolvedValueOnce([revisionesRows.items || []]);
   }
   query.mockResolvedValueOnce([[]]);     // getProgreso
 }
@@ -1222,7 +1243,7 @@ describe('asignaciones.controller', () => {
     function mockConInicio(overrides, completo = true) {
       query.mockResolvedValueOnce([[{
         id: 1, vehicle_id: 1, user_id: 2, estado: 'activa', inicio_real_at: new Date(),
-        llegada_servicio_at: null, matricula: 'ABC1234', ...overrides,
+        llegada_servicio_at: null, matricula: 'ABC1234', revision_material_exenta: 1, ...overrides,
       }]]);
       query.mockResolvedValueOnce([[{ user_id: 2, rol: 'responsable', orden: 0 }]]);
       query.mockResolvedValueOnce([[]]);                                // evidencias
@@ -1506,12 +1527,14 @@ describe('asignaciones.controller', () => {
       mockAsignacionCompleta({ estado: 'activa', fecha_fin: new Date(Date.now() - 3600000) });
       // getProgreso (called inside finalizarAsignacion) — evidencias completas
       query.mockResolvedValueOnce([progresoCompletoRows()]);
+      mockProductosRevision();
       query.mockResolvedValueOnce([]); // UPDATE asignación
       query.mockResolvedValueOnce([]); // UPDATE km del vehículo
+      mockGuardarRevision();
       mockAsignacionCompleta({ estado: 'finalizada' });
 
       const req = mockReq({
-        params: { id: '1' }, body: { km_fin: 50100, material_usado: 'Sin gasto de material' },
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50100, material_usado: 'Sin gasto de material' },
         user: { id: 2, roles: ['tecnico'], permissions: [] },
       });
       const res = mockRes();
@@ -1531,15 +1554,17 @@ describe('asignaciones.controller', () => {
         { id: 8, nombre: 'Guantes M', presentacion: 'Caja' },
       ]]);                                               // cargarProductos
       query.mockResolvedValueOnce([progresoCompletoRows()]);
+      mockProductosRevision();
       query.mockResolvedValueOnce([{ affectedRows: 1 }]); // UPDATE asignación
       query.mockResolvedValueOnce([]);                    // INSERT producto 3
       query.mockResolvedValueOnce([]);                    // INSERT producto 8
+      mockGuardarRevision();
       mockAsignacionCompleta({ estado: 'finalizada' });
 
       const res = mockRes();
       await finalizarAsignacion(mockReq({
         params: { id: '1' },
-        body: {
+        body: { revision_material: REV_OK,
           material_usado: ' 1 manta térmica ',
           material_items: [{ producto_id: 3, cantidad: 1 }, { producto_id: 8, cantidad: 1 }, { producto_id: 3, cantidad: 1 }],
         },
@@ -1561,13 +1586,15 @@ describe('asignaciones.controller', () => {
       mockAsignacionCompleta({ estado: 'activa', fecha_fin: new Date(Date.now() - 3600000) });
       query.mockResolvedValueOnce([[{ id: 3, nombre: 'Suero 500 ml', presentacion: '' }]]);
       query.mockResolvedValueOnce([progresoCompletoRows()]);
+      mockProductosRevision();
       query.mockResolvedValueOnce([{ affectedRows: 1 }]);
       query.mockResolvedValueOnce([]);
+      mockGuardarRevision();
       mockAsignacionCompleta({ estado: 'finalizada' });
 
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { material_items: [{ producto_id: 3, cantidad: 4 }] },
+        params: { id: '1' }, body: { revision_material: REV_OK, material_items: [{ producto_id: 3, cantidad: 4 }] },
         user: { id: 2, roles: ['tecnico'], permissions: [] },
       }), res, mockNext());
 
@@ -1581,7 +1608,7 @@ describe('asignaciones.controller', () => {
       query.mockResolvedValueOnce([[]]);   // cargarProductos: no está
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { material_items: [{ producto_id: 99, cantidad: 1 }] },
+        params: { id: '1' }, body: { revision_material: REV_OK, material_items: [{ producto_id: 99, cantidad: 1 }] },
         user: { id: 2, roles: ['tecnico'], permissions: [] },
       }), res, mockNext());
 
@@ -1598,7 +1625,7 @@ describe('asignaciones.controller', () => {
       mockAsignacionCompleta({ estado: 'activa', fecha_fin: new Date(Date.now() - 3600000) });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { material_usado: 'algo', material_items: items },
+        params: { id: '1' }, body: { revision_material: REV_OK, material_usado: 'algo', material_items: items },
         user: { id: 2, roles: ['tecnico'], permissions: [] },
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
@@ -1612,12 +1639,14 @@ describe('asignaciones.controller', () => {
         fecha_fin: new Date(Date.now() - 3600000),
       });
       query.mockResolvedValueOnce([progresoCompletoRows()]);
+      mockProductosRevision();
       query.mockResolvedValueOnce([]); // UPDATE asignaciones_libres
       query.mockResolvedValueOnce([]); // UPDATE vehicles
+      mockGuardarRevision();
       mockAsignacionCompleta({ estado: 'finalizada' });
 
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 50100, material_usado: '2 mascarillas' },
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50100, material_usado: '2 mascarillas' },
         user: { id: 2, roles: ['tecnico'], permissions: [] },
       }), mockRes(), mockNext());
 
@@ -1638,12 +1667,14 @@ describe('asignaciones.controller', () => {
         fecha_fin: new Date(Date.now() - 3600000),
       });
       query.mockResolvedValueOnce([progresoCompletoRows()]);
+      mockProductosRevision();
       query.mockResolvedValueOnce([]); // UPDATE asignaciones_libres
+      mockGuardarRevision();
       mockAsignacionCompleta({ estado: 'finalizada' });
 
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { material_usado: 'Sin gasto de material' },   // sin km_fin
+        params: { id: '1' }, body: { revision_material: REV_OK, material_usado: 'Sin gasto de material' },   // sin km_fin
         user: { id: 2, roles: ['tecnico'], permissions: [] },
       }), res, mockNext());
 
@@ -1655,7 +1686,7 @@ describe('asignaciones.controller', () => {
       mockAsignacionCompleta({ estado: 'finalizada' });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 50100 },
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50100 },
         user: { id: 2, roles: ['tecnico'], permissions: [] },
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
@@ -1664,7 +1695,7 @@ describe('asignaciones.controller', () => {
     it('returns 404 when asignacion not found', async () => {
       query.mockResolvedValueOnce([[]]); // not found
       const res = mockRes();
-      await finalizarAsignacion(mockReq({ params: { id: '999' }, body: { km_fin: 50000 }, user: { id: 2, roles: ['tecnico'], permissions: [] } }), res, mockNext());
+      await finalizarAsignacion(mockReq({ params: { id: '999' }, body: { revision_material: REV_OK, km_fin: 50000 }, user: { id: 2, roles: ['tecnico'], permissions: [] } }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(404);
     });
 
@@ -1673,7 +1704,7 @@ describe('asignaciones.controller', () => {
       mockAsignacionCompleta({ estado: 'activa', user_id: 2 });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 50000 },
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50000 },
         user: { id: 99, roles: ['tecnico'], permissions: [] },
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(403);
@@ -1683,7 +1714,7 @@ describe('asignaciones.controller', () => {
       mockAsignacionCompleta({ estado: 'cancelada', user_id: 2 });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 50000 },
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50000 },
         user: { id: 2, roles: ['tecnico'], permissions: [] },
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
@@ -1694,8 +1725,10 @@ describe('asignaciones.controller', () => {
     function mockCierreOk(overrides) {
       mockAsignacionCompleta({ estado: 'activa', user_id: 2, fecha_fin: new Date(Date.now() + 86400000), ...overrides });
       query.mockResolvedValueOnce([progresoCompletoRows()]);
+      mockProductosRevision();
       query.mockResolvedValueOnce([]); // UPDATE asignaciones_libres
       query.mockResolvedValueOnce([]); // UPDATE vehicles
+      mockGuardarRevision();
       mockAsignacionCompleta({ estado: 'finalizada' });
     }
     const updCierre = () => query.mock.calls.find(([sql]) => /estado\s*=\s*'finalizada'/.test(sql));
@@ -1705,7 +1738,7 @@ describe('asignaciones.controller', () => {
       mockAsignacionCompleta({ estado: 'activa', user_id: 2, fecha_fin: new Date(Date.now() + 86400000) });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 50100, material_usado: 'Sin gasto de material' }, user: TEC,
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50100, material_usado: 'Sin gasto de material' }, user: TEC,
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res._json.message).toMatch(/motivo/);
@@ -1715,17 +1748,18 @@ describe('asignaciones.controller', () => {
       query.mockImplementation(async (sql) => {
         if (sql.startsWith('SELECT al.*')) {
           return [[{ id: 1, vehicle_id: 1, user_id: 2, trabajo_id: 40, estado: 'activa',
-            inicio_real_at: new Date(), matricula: 'ABC1234', km_inicio: 50000,
+            inicio_real_at: new Date(), matricula: 'ABC1234', km_inicio: 50000, revision_material_exenta: 1,
             fecha_fin: new Date(Date.now() + 3600000), trabajo_evento_fin: new Date(Date.now() - 60000) }]];
         }
         if (sql.includes('SELECT au.user_id')) return [[{ user_id: 2, rol: 'responsable', orden: 0 }]];
         if (sql.includes('FROM vehicle_images WHERE asignacion_id')) return [progresoCompletoRows()];
+        if (sql.includes('FROM revision_material_productos')) return [PROD_REV];
         if (sql.startsWith('UPDATE')) return [{ affectedRows: 1 }];
         return [[]];
       });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 50100, material_usado: 'Sin gasto de material' }, user: TEC,
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50100, material_usado: 'Sin gasto de material' }, user: TEC,
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
       expect(updCierre()[1][1]).toBeNull();
@@ -1735,7 +1769,7 @@ describe('asignaciones.controller', () => {
       mockCierreOk();
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 50100, material_usado: 'Sin gasto de material', motivo_fin: ' Avería ' }, user: TEC,
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50100, material_usado: 'Sin gasto de material', motivo_fin: ' Avería ' }, user: TEC,
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
       expect(updCierre()[0]).toContain('COALESCE(?, motivo_fin)');
@@ -1746,7 +1780,7 @@ describe('asignaciones.controller', () => {
       mockCierreOk();
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 50100, material_usado: 'Sin gasto de material', motivo_fin: 'xxxxx' }, user: TEC,
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50100, material_usado: 'Sin gasto de material', motivo_fin: 'xxxxx' }, user: TEC,
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res._json.message).toMatch(/motivo válido/);
@@ -1758,7 +1792,7 @@ describe('asignaciones.controller', () => {
         fin_servicio_at: new Date(), motivo_fin: null });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 50100, material_usado: 'Sin gasto de material' }, user: TEC,
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50100, material_usado: 'Sin gasto de material' }, user: TEC,
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res._json.errors).toEqual([expect.objectContaining({ field: 'motivo_fin' })]);
@@ -1768,7 +1802,7 @@ describe('asignaciones.controller', () => {
       mockCierreOk({ fin_servicio_at: new Date(), motivo_fin: 'Paciente trasladado' });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 50100, material_usado: 'Sin gasto de material' }, user: TEC,
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50100, material_usado: 'Sin gasto de material' }, user: TEC,
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
       expect(updCierre()[1][1]).toBeNull();   // NULL → COALESCE deja el que había
@@ -1778,7 +1812,7 @@ describe('asignaciones.controller', () => {
       mockAsignacionCompleta({ estado: 'activa', user_id: 2, km_inicio: 50000, fecha_fin: new Date(Date.now() - 3600000) });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 49000, material_usado: 'Sin gasto de material' }, // less than km_inicio
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 49000, material_usado: 'Sin gasto de material' }, // less than km_inicio
         user: { id: 2, roles: ['tecnico'], permissions: [] },
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
@@ -1794,7 +1828,7 @@ describe('asignaciones.controller', () => {
       });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 45000, material_usado: 'Sin gasto de material' },
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 45000, material_usado: 'Sin gasto de material' },
         user: { id: 2, roles: ['tecnico'], permissions: [] },
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
@@ -1807,13 +1841,15 @@ describe('asignaciones.controller', () => {
         fecha_fin: new Date(Date.now() - 3600000),
       });
       query.mockResolvedValueOnce([progresoCompletoRows()]);
+      mockProductosRevision();
       query.mockResolvedValueOnce([]); // UPDATE asignaciones_libres
       query.mockResolvedValueOnce([]); // UPDATE vehicles
+      mockGuardarRevision();
       mockAsignacionCompleta({ estado: 'finalizada' });
 
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 50000, material_usado: 'Sin gasto de material' },
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50000, material_usado: 'Sin gasto de material' },
         user: { id: 2, roles: ['tecnico'], permissions: [] },
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
@@ -1825,7 +1861,7 @@ describe('asignaciones.controller', () => {
       mockAsignacionCompleta({ estado: 'activa', user_id: 2, fecha_fin: new Date(Date.now() - 3600000) });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 50100 },   // sin material_usado
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50100 },   // sin material_usado
         user: { id: 2, roles: ['tecnico'], permissions: [] },
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
@@ -1837,7 +1873,7 @@ describe('asignaciones.controller', () => {
       mockAsignacionCompleta({ estado: 'activa', user_id: 2, fecha_fin: new Date(Date.now() - 3600000) });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 50100, material_usado: '   ' },
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50100, material_usado: '   ' },
         user: { id: 2, roles: ['tecnico'], permissions: [] },
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
@@ -1846,12 +1882,14 @@ describe('asignaciones.controller', () => {
     it('guarda el material utilizado, ya recortado', async () => {
       mockAsignacionCompleta({ estado: 'activa', user_id: 2, fecha_fin: new Date(Date.now() - 3600000) });
       query.mockResolvedValueOnce([progresoCompletoRows()]);
+      mockProductosRevision();
       query.mockResolvedValueOnce([]); // UPDATE asignaciones_libres
+      mockGuardarRevision();
       mockAsignacionCompleta({ estado: 'finalizada' });
 
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { material_usado: '  1 collarin cervical  ' },
+        params: { id: '1' }, body: { revision_material: REV_OK, material_usado: '  1 collarin cervical  ' },
         user: { id: 2, roles: ['tecnico'], permissions: [] },
       }), res, mockNext());
 
@@ -1868,7 +1906,7 @@ describe('asignaciones.controller', () => {
       query.mockResolvedValueOnce([[]]); // empty getProgreso
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { km_fin: 50100, material_usado: 'Sin gasto de material' },
+        params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50100, material_usado: 'Sin gasto de material' },
         user: { id: 2, roles: ['tecnico'], permissions: [] },
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
@@ -1899,7 +1937,7 @@ describe('asignaciones.controller', () => {
             query.mockResolvedValueOnce([filas]); // getProgreso
             const res = mockRes();
             await finalizarAsignacion(mockReq({
-              params: { id: '1' }, body: { km_fin: 50100, material_usado: 'Sin gasto de material' }, user,
+              params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 50100, material_usado: 'Sin gasto de material' }, user,
             }), res, mockNext());
 
             expect(res.status).toHaveBeenCalledWith(400);
@@ -2284,13 +2322,14 @@ describe('asignaciones.controller', () => {
           estado: 'activa', id: 4, fecha_fin: new Date(Date.now() - 3600000),
         });
         query.mockResolvedValueOnce([progresoCompletoRows()]);
+        mockProductosRevision();
         query.mockResolvedValueOnce([]); // UPDATE asignaciones_libres
         query.mockResolvedValueOnce([]); // UPDATE vehicles
         mockAsignacionCompleta({ estado: 'finalizada' });
 
         const res = mockRes();
         await finalizarAsignacion(mockReq({
-          params: { id: '4' }, body: { km_fin: 50100, material_usado: 'Sin gasto de material' }, user: TECNICO,
+          params: { id: '4' }, body: { revision_material: REV_OK, km_fin: 50100, material_usado: 'Sin gasto de material' }, user: TECNICO,
         }), res, mockNext());
 
         expect(res.status).toHaveBeenCalledWith(200);
@@ -2307,7 +2346,7 @@ describe('asignaciones.controller', () => {
 
         const res = mockRes();
         await finalizarAsignacion(mockReq({
-          params: { id: '1' }, body: { km_fin: 100 }, user: TECNICO,
+          params: { id: '1' }, body: { revision_material: REV_OK, km_fin: 100 }, user: TECNICO,
         }), res, mockNext());
 
         expect(res.status).toHaveBeenCalledWith(400);
@@ -2319,7 +2358,7 @@ describe('asignaciones.controller', () => {
 
         const res = mockRes();
         await finalizarAsignacion(mockReq({
-          params: { id: '1' }, body: {}, user: TECNICO,
+          params: { id: '1' }, body: { revision_material: REV_OK,}, user: TECNICO,
         }), res, mockNext());
 
         expect(res.status).toHaveBeenCalledWith(400);
@@ -2399,7 +2438,7 @@ describe('asignaciones.controller', () => {
       mockAsignacionCompleta({ miembros: EQUIPO });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '1' }, body: { material_usado: 'Sin gasto de material' }, user: personal,
+        params: { id: '1' }, body: { revision_material: REV_OK, material_usado: 'Sin gasto de material' }, user: personal,
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(403);
     });
@@ -2762,6 +2801,7 @@ describe('asignación dentro de un trabajo (v33)', () => {
       trabajo_descripcion: 'Cobertura', trabajo_ubicacion: 'Retiro', trabajo_estado: 'activo',
       trabajo_fecha_inicio: new Date(T0 - 3600000), trabajo_fecha_fin: new Date(T0 + 2 * 86400000),
       trabajo_coordinador_id: 5, trabajo_coordinador_nombre: 'Carla', trabajo_coordinador_apellidos: 'Ruiz',
+      revision_material_exenta: 1,
       ...over,
     };
   }
@@ -2781,6 +2821,7 @@ describe('asignación dentro de un trabajo (v33)', () => {
       ['FROM trabajo_coordinadores tc\n     JOIN users u', [[{ id: 5, nombre: 'Carla', apellidos: 'Ruiz' },
                                                      { id: 6, nombre: 'Pablo', apellidos: 'Gil' }]]],
       ['SELECT au.user_id, au.rol, au.orden', [[{ user_id: asig.user_id, rol: 'responsable', orden: 0, nombre: 'Tec', username: 'tec' }]]],
+      ['FROM revision_material_productos', [PROD_REV]],
       ['created_at AS uploaded_at', [evidencias]],
       ['SELECT tipo_imagen, momento FROM vehicle_images WHERE asignacion_id', [evidencias]],
       ['AS borrada FROM asignaciones_libres WHERE trabajo_id', [estadosTrabajo.map(estado => ({ estado, borrada: 0 }))]],
@@ -3047,7 +3088,7 @@ describe('asignación dentro de un trabajo (v33)', () => {
       });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '10' }, body: { material_usado: 'Sin gasto de material' }, user: ADMIN,
+        params: { id: '10' }, body: { revision_material: REV_OK, material_usado: 'Sin gasto de material' }, user: ADMIN,
       }), res, mockNext());
       await vaciarAvisos();
 
@@ -3064,7 +3105,7 @@ describe('asignación dentro de un trabajo (v33)', () => {
       });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '10' }, body: { material_usado: 'Sin gasto de material' }, user: ADMIN,
+        params: { id: '10' }, body: { revision_material: REV_OK, material_usado: 'Sin gasto de material' }, user: ADMIN,
       }), res, mockNext());
       await vaciarAvisos();
 
@@ -3149,7 +3190,7 @@ describe('asignación dentro de un trabajo (v33)', () => {
       });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '10' }, body: { material_usado: 'Sin gasto de material' }, user: COORD,
+        params: { id: '10' }, body: { revision_material: REV_OK, material_usado: 'Sin gasto de material' }, user: COORD,
       }), res, mockNext());
 
       expect(res.status).toHaveBeenCalledWith(200);
@@ -3161,7 +3202,7 @@ describe('asignación dentro de un trabajo (v33)', () => {
       bd([], { asig: personalFila({ estado: 'activa', motivo_fin: 'Acabó antes la carrera' }) });
       const res = mockRes();
       await finalizarAsignacion(mockReq({
-        params: { id: '10' }, body: { material_usado: 'Nada', km_fin: 1200 }, user: ADMIN,
+        params: { id: '10' }, body: { revision_material: REV_OK, material_usado: 'Nada', km_fin: 1200 }, user: ADMIN,
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
       expect(llamadas('UPDATE asignaciones_libres')).toHaveLength(0);
@@ -3325,6 +3366,250 @@ describe('asignación dentro de un trabajo (v33)', () => {
         await editar({ fecha_fin: fin }, fila({ horario_propio: 1 }));
         expect(llamadas('DELETE FROM asignacion_jornadas')).toHaveLength(0);
       });
+    });
+  });
+  // ── Revisión de material (v50) ─────────────────────────
+  describe('revisión de material (v50)', () => {
+    const TEC = { id: 2, roles: ['tecnico'], permissions: [] };
+    const ya = { id: 1, momento: 'inicio', faltan: 0, nota: null, created_at: new Date(), user_id: 2, user_nombre: 'T', user_apellidos: 'U' };
+    const REV_FALTA = { items: [{ producto_id: 1, presente: true }, { producto_id: 2, presente: false }], nota: 'Se quedó en la base' };
+    const iniciada = (over = {}) => ({ estado: 'activa', inicio_real_at: new Date(), revision_material_exenta: 0, ...over });
+    const huboInsertCabecera = () => query.mock.calls.some(([sql]) => sql.includes('INSERT INTO asignacion_revisiones_material'));
+
+    it('GET productos: la lista activa', async () => {
+      query.mockResolvedValueOnce([PROD_REV]);
+      const res = mockRes();
+      await productosRevision(mockReq({ user: TEC }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res._json.data).toEqual(PROD_REV);
+    });
+
+    it('inicio todo presente: guarda, audita y no avisa', async () => {
+      mockAsignacionCompleta(iniciada());
+      mockProductosRevision();
+      mockGuardarRevision();
+      mockAsignacionCompleta(iniciada({ num_revisiones_material: 1, revisionesRows: { cab: [ya] } }));
+      const res = mockRes();
+      await registrarRevisionInicio(mockReq({ params: { id: '1' }, body: REV_OK, user: TEC }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(huboInsertCabecera()).toBe(true);
+      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'revision_material_inicio' }));
+      expect(avisos.avisarFaltaMaterial).not.toHaveBeenCalled();
+    });
+
+    it('inicio con faltas: audita con los nombres y avisa a administración', async () => {
+      mockAsignacionCompleta(iniciada());
+      mockProductosRevision();
+      mockGuardarRevision();
+      mockAsignacionCompleta(iniciada({ num_revisiones_material: 1, revisionesRows: { cab: [{ ...ya, faltan: 1 }] } }));
+      const res = mockRes();
+      await registrarRevisionInicio(mockReq({ params: { id: '1' }, body: REV_FALTA, user: TEC }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'revision_material_inicio', details: expect.objectContaining({ faltan: ['DESA'] }),
+      }));
+      expect(avisos.avisarFaltaMaterial).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), 'inicio', ['DESA'], 'Se quedó en la base');
+    });
+
+    it('con faltas y sin nota: 400 y nada escrito', async () => {
+      mockAsignacionCompleta(iniciada());
+      mockProductosRevision();
+      const res = mockRes();
+      await registrarRevisionInicio(mockReq({
+        params: { id: '1' }, body: { items: REV_FALTA.items }, user: TEC,
+      }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(huboInsertCabecera()).toBe(false);
+    });
+
+    it('segundo envío: 200 con ya_registrada, sin escribir, auditar ni avisar', async () => {
+      mockAsignacionCompleta(iniciada({ num_revisiones_material: 1, revisionesRows: { cab: [ya] } }));
+      const res = mockRes();
+      await registrarRevisionInicio(mockReq({ params: { id: '1' }, body: REV_OK, user: TEC }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res._json.data.ya_registrada).toBe(true);
+      expect(huboInsertCabecera()).toBe(false);
+      expect(logAudit).not.toHaveBeenCalled();
+    });
+
+    it('doble toque en carrera (ER_DUP_ENTRY): mismo 200 idempotente', async () => {
+      mockAsignacionCompleta(iniciada());
+      mockProductosRevision();
+      transaction.mockRejectedValueOnce(Object.assign(new Error('dup'), { code: 'ER_DUP_ENTRY' }));
+      mockAsignacionCompleta(iniciada({ num_revisiones_material: 1, revisionesRows: { cab: [ya] } }));
+      const res = mockRes();
+      await registrarRevisionInicio(mockReq({ params: { id: '1' }, body: REV_OK, user: TEC }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res._json.data.ya_registrada).toBe(true);
+      expect(logAudit).not.toHaveBeenCalled();
+    });
+
+    it('sin «Inicio de la asignación»: 400', async () => {
+      mockAsignacionCompleta({ estado: 'programada', inicio_real_at: null, revision_material_exenta: 0 });
+      const res = mockRes();
+      await registrarRevisionInicio(mockReq({ params: { id: '1' }, body: REV_OK, user: TEC }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res._json.message).toMatch(/Inicio de la asignación/);
+    });
+
+    it('el personal del equipo no la hace: 403', async () => {
+      mockAsignacionCompleta(iniciada({ miembros: [
+        { user_id: 2, rol: 'responsable', orden: 0 }, { user_id: 5, rol: 'personal', orden: 1 },
+      ] }));
+      const res = mockRes();
+      await registrarRevisionInicio(mockReq({
+        params: { id: '1' }, body: REV_OK, user: { id: 5, roles: ['tecnico'], permissions: [] },
+      }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(403);
+    });
+
+    it('solo personal: 400, no lleva revisión', async () => {
+      mockAsignacionCompleta(iniciada({ solo_personal: 1, vehicle_id: null }));
+      const res = mockRes();
+      await registrarRevisionInicio(mockReq({ params: { id: '1' }, body: REV_OK, user: TEC }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res._json.message).toMatch(/no lleva revisión/);
+    });
+
+    it('«Inicio evento/servicio» con la revisión de inicio pendiente: 400 sin sellar', async () => {
+      const inicioCompleto = IMAGEN_TIPOS_INICIO.map(t => ({ tipo_imagen: t, momento: 'inicio' }));
+      query.mockResolvedValueOnce([[{ id: 1, vehicle_id: 1, user_id: 2, estado: 'activa', inicio_real_at: new Date(),
+        llegada_servicio_at: null, matricula: 'ABC1234', revision_material_exenta: 0 }]]);
+      query.mockResolvedValueOnce([[{ user_id: 2, rol: 'responsable', orden: 0 }]]);
+      query.mockResolvedValueOnce([[]]);
+      query.mockResolvedValueOnce([[]]);
+      query.mockResolvedValueOnce([inicioCompleto]);
+      const res = mockRes();
+      await registrarLlegada(mockReq({ params: { id: '1' }, user: TEC }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res._json.message).toMatch(/revisión de material de inicio/);
+      expect(query.mock.calls.some(([sql]) => /SET llegada_servicio_at/.test(sql))).toBe(false);
+    });
+
+    describe('al finalizar', () => {
+      const cierre = (over = {}) => mockAsignacionCompleta({
+        estado: 'activa', fecha_fin: new Date(Date.now() - 3600000), ...over,
+      });
+      const finalizar = (body) => finalizarAsignacion(
+        mockReq({ params: { id: '1' }, body: { material_usado: 'Sin gasto de material', ...body }, user: TEC }),
+        mockRes(), mockNext());
+
+      it('sin la revisión de inicio: 400', async () => {
+        cierre({ revision_material_exenta: 0 });
+        query.mockResolvedValueOnce([progresoCompletoRows()]);
+        const res = mockRes();
+        await finalizarAsignacion(mockReq({
+          params: { id: '1' }, body: { material_usado: 'Sin gasto de material', revision_material: REV_OK }, user: TEC,
+        }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(res._json.message).toMatch(/INICIO/);
+        expect(query.mock.calls.some(([sql]) => sql.includes('UPDATE asignaciones_libres SET'))).toBe(false);
+      });
+
+      it('sin revision_material en el cuerpo: 400 que manda actualizar la app', async () => {
+        cierre();
+        query.mockResolvedValueOnce([progresoCompletoRows()]);
+        const res = mockRes();
+        await finalizarAsignacion(mockReq({
+          params: { id: '1' }, body: { material_usado: 'Sin gasto de material' }, user: TEC,
+        }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(res._json.message).toMatch(/vuelve a abrir la app/);
+      });
+
+      it('con faltas y sin nota: 400 y nada escrito', async () => {
+        cierre();
+        query.mockResolvedValueOnce([progresoCompletoRows()]);
+        mockProductosRevision();
+        const res = mockRes();
+        await finalizarAsignacion(mockReq({
+          params: { id: '1' }, body: { material_usado: 'Sin gasto de material', revision_material: { items: REV_FALTA.items } }, user: TEC,
+        }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(query.mock.calls.some(([sql]) => sql.includes('UPDATE asignaciones_libres SET'))).toBe(false);
+        expect(huboInsertCabecera()).toBe(false);
+      });
+
+      it('correcto: inserta cabecera e items después del UPDATE del cierre', async () => {
+        cierre();
+        query.mockResolvedValueOnce([progresoCompletoRows()]);
+        mockProductosRevision();
+        query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+        mockGuardarRevision();
+        mockAsignacionCompleta({ estado: 'finalizada' });
+        await finalizar({ revision_material: { ...REV_OK, nota: ' Todo bien ' } });
+        const sqls = query.mock.calls.map(([sql]) => sql);
+        const iUpd = sqls.findIndex(q => q.includes('UPDATE asignaciones_libres SET'));
+        const iRev = sqls.findIndex(q => q.includes('INSERT INTO asignacion_revisiones_material'));
+        expect(iUpd).toBeGreaterThan(-1);
+        expect(iRev).toBeGreaterThan(iUpd);
+        expect(query.mock.calls[iRev][1].slice(0, 5)).toEqual([1, 'fin', 0, 'Todo bien', 2]);
+        expect(sqls.filter(q => q.includes('INSERT INTO asignacion_revision_material_items'))).toHaveLength(2);
+        expect(avisos.avisarFaltaMaterial).not.toHaveBeenCalled();
+      });
+
+      it('falta algo y la de inicio estaba completa: avisa una vez', async () => {
+        cierre({ num_revisiones_material: 1, revisionesRows: { cab: [{ ...ya, faltan: 0 }] } });
+        query.mockResolvedValueOnce([progresoCompletoRows()]);
+        mockProductosRevision();
+        query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+        mockGuardarRevision();
+        mockAsignacionCompleta({ estado: 'finalizada' });
+        await finalizar({ revision_material: REV_FALTA });
+        expect(avisos.avisarFaltaMaterial).toHaveBeenCalledTimes(1);
+        expect(avisos.avisarFaltaMaterial).toHaveBeenCalledWith(expect.anything(), 'fin', ['DESA'], 'Se quedó en la base');
+      });
+
+      it('falta algo y la de inicio ya tenía faltas: NO hay segundo aviso, pero se guarda y se audita', async () => {
+        cierre({ num_revisiones_material: 1, revisionesRows: { cab: [{ ...ya, faltan: 1 }] } });
+        query.mockResolvedValueOnce([progresoCompletoRows()]);
+        mockProductosRevision();
+        query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+        mockGuardarRevision();
+        mockAsignacionCompleta({ estado: 'finalizada' });
+        await finalizar({ revision_material: REV_FALTA });
+        expect(avisos.avisarFaltaMaterial).not.toHaveBeenCalled();
+        expect(huboInsertCabecera()).toBe(true);
+        expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
+          action: 'finalize_asignacion',
+          details: expect.objectContaining({ revision_material: { faltan: ['DESA'], nota: 'Se quedó en la base' } }),
+        }));
+      });
+
+      it('falta algo y la falta de inicio ya se repuso: avisa (es un problema nuevo)', async () => {
+        cierre({ num_revisiones_material: 1, revisionesRows: { cab: [{ ...ya, faltan: 1, repuesto_at: new Date('2026-12-06T10:00:00Z') }] } });
+        query.mockResolvedValueOnce([progresoCompletoRows()]);
+        mockProductosRevision();
+        query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+        mockGuardarRevision();
+        mockAsignacionCompleta({ estado: 'finalizada' });
+        await finalizar({ revision_material: REV_FALTA });
+        expect(avisos.avisarFaltaMaterial).toHaveBeenCalledTimes(1);
+      });
+
+      it('solo personal: cierra sin revisión', async () => {
+        cierre({ solo_personal: 1, vehicle_id: null });
+        query.mockResolvedValueOnce([[]]);   // getProgreso: sin fotos
+        query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+        mockAsignacionCompleta({ estado: 'finalizada' });
+        const res = mockRes();
+        await finalizarAsignacion(mockReq({
+          params: { id: '1' }, body: { material_usado: 'Sin gasto de material' }, user: TEC,
+        }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(huboInsertCabecera()).toBe(false);
+      });
+    });
+
+    it('cambiar de vehículo con la revisión de inicio guardada: 400', async () => {
+      mockAsignacionCompleta(iniciada({ num_revisiones_material: 1, revisionesRows: { cab: [ya] } }));
+      query.mockResolvedValueOnce([[{ id: 9, deleted_at: null }]]);   // el vehículo nuevo
+      const res = mockRes();
+      await updateAsignacion(mockReq({
+        params: { id: '1' }, body: { vehicle_id: 9 }, user: { id: 9, roles: ['administrador'], permissions: ['manage_trabajos'] },
+      }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res._json.message).toMatch(/evidencia o incidencias/);
     });
   });
 });

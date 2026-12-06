@@ -110,7 +110,7 @@ function trabajoConAsignaciones({ trabajo = {}, asignaciones, miembros, fotosAsi
       coordinador_user_id: 50, coordinador_nombre: 'Carla', coordinador_apellidos: 'Ruiz',
       fecha_inicio: AYER(), fecha_fin: MANANA(), ...trabajo,
     }]]],
-    ['LEFT JOIN vehicles v ON v.id = al.vehicle_id\n     WHERE al.trabajo_id = ?', [asignaciones || [
+    ['LEFT JOIN trabajos tt ON tt.id = al.trabajo_id\n     WHERE al.trabajo_id = ?', [asignaciones || [
       { id: 201, vehicle_id: 7, estado: 'activa', km_inicio: 1000, inicio_real_at: AYER(),
         fecha_inicio: AYER(), fecha_fin: MANANA(), matricula: '7777AAA', vehiculo_alias: 'UVI-1' },
       { id: 202, vehicle_id: 8, estado: 'programada', km_inicio: 2000, inicio_real_at: null,
@@ -586,6 +586,21 @@ describe('trabajos.controller', () => {
           expect(sqlCount).not.toMatch(/asignaciones_libres al\s/);
         }
       });
+    });
+
+    // Falta material (v50): solo para quien gestiona, y sin parámetros nuevos
+    it('falta material: el recuento llega a la oficina y a los demás les sale NULL', async () => {
+      bd([['COUNT(*) AS total', [[{ total: 1 }]]], ['AS num_vehiculos', [[{ id: 4, asignaciones_falta_material: 1 }]]]]);
+      const res = mockRes();
+      await listTrabajos(mockReq({ query: {}, user: admin }), res, mockNext());
+      const [sql] = query.mock.calls[1];
+      expect(sql).toMatch(/rm\.faltan > 0\s+AND rm\.repuesto_at IS NULL\) AS asignaciones_falta_material/);
+      expect(res._json.data[0].asignaciones_falta_material).toBe(1);
+
+      query.mockReset();
+      bd([['COUNT(*) AS total', [[{ total: 0 }]]]]);
+      await listTrabajos(mockReq({ query: {}, user: resp1 }), mockRes(), mockNext());
+      expect(query.mock.calls[1][0]).toContain('NULL AS asignaciones_falta_material');
     });
 
     // «Sin cerrar» (2026-10-25): abierto pasada la última vuelta a base

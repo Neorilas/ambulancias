@@ -22,13 +22,33 @@ export const reposicionService = {
     return api.get('/reposicion', { params: { estado } }).then(r => r.data.data);
   },
 
-  /** Cuántos cierres con gasto quedan sin reponer (contador del menú). */
+  /** Cuántos cierres con gasto y revisiones con faltas quedan sin reponer (contador del menú). */
   pendientes() {
     return api.get('/reposicion/pendientes').then(r => r.data.data.pendientes);
   },
 
   async marcarRepuesto(id) {
     const data = (await api.post(`/reposicion/${id}/repuesto`)).data.data;
+    avisarMenu(data.pendientes);
+    return data;
+  },
+
+  /**
+   * Revisiones de material con faltas (v51). estado: 'pendiente' | 'repuesto'.
+   * El id de las dos acciones de abajo es el de la REVISIÓN, no el de la asignación.
+   */
+  faltas(estado = 'pendiente') {
+    return api.get('/reposicion/faltas', { params: { estado } }).then(r => r.data.data);
+  },
+
+  async marcarFaltaRepuesta(id) {
+    const data = (await api.post(`/reposicion/faltas/${id}/repuesto`)).data.data;
+    avisarMenu(data.pendientes);
+    return data;
+  },
+
+  async deshacerFalta(id) {
+    const data = (await api.delete(`/reposicion/faltas/${id}/repuesto`)).data.data;
     avisarMenu(data.pendientes);
     return data;
   },

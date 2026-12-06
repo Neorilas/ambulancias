@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 vi.mock('../../../services/asignaciones.service.js', () => ({
-  asignacionesService: { uploadEvidencia: vi.fn(), finalizar: vi.fn(), catalogoMaterial: vi.fn(() => Promise.resolve([])) },
+  asignacionesService: {
+    uploadEvidencia: vi.fn(), finalizar: vi.fn(), catalogoMaterial: vi.fn(() => Promise.resolve([])),
+    productosRevision: vi.fn(() => Promise.resolve([{ id: 1, nombre: 'Pulsi' }, { id: 2, nombre: 'DESA' }])),
+  },
 }));
 
 vi.mock('../../../services/trabajos.service.js', () => ({
@@ -439,5 +442,76 @@ describe('FinalizacionAsignacion — cerrar el trabajo tras la última ambulanci
     fireEvent.click(screen.getByRole('button', { name: 'Finalizar asignación' }));
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(trabajosService.get).not.toHaveBeenCalled();
+  });
+});
+
+// Revisión de material (v50): paso tras «Material utilizado»
+describe('FinalizacionAsignacion — revisión de material', () => {
+  const CON = {
+    ...ASIGNACION,
+    revision_material: { exigida: true, exenta: false, inicio: { faltan: 0 }, fin: null, inicio_pendiente: false },
+  };
+  const pintar = (asig) => render(
+    <NotificationProvider>
+      <FinalizacionAsignacion asignacion={asig} onDone={() => {}} onCancel={() => {}} />
+    </NotificationProvider>
+  );
+
+  it('añade el paso tras el material y bloquea «Siguiente» hasta tenerla completa', async () => {
+    pintar(CON);
+    expect(screen.getByText(/Paso 1 de 5/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'No' }));
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+
+    expect(screen.getByRole('heading', { name: 'Revisión de material' })).toBeInTheDocument();
+    await screen.findByRole('checkbox', { name: 'Pulsi' });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Pulsi' }));
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    // Falta DESA y no hay nota: no avanza
+    expect(screen.getByRole('heading', { name: 'Revisión de material' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'DESA' }));
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    expect(screen.getByRole('heading', { name: 'Estado exterior' })).toBeInTheDocument();
+  });
+
+  it('finalizar manda revision_material en el cuerpo', async () => {
+    asignacionesService.finalizar.mockReset();
+    asignacionesService.finalizar.mockResolvedValue({});
+    asignacionesService.uploadEvidencia.mockResolvedValue({});
+    pintar(CON);
+    fireEvent.click(screen.getByRole('button', { name: 'No' }));
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    await screen.findByRole('checkbox', { name: 'Pulsi' });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Pulsi' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'DESA' }));
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    // Exterior
+    fireEvent.click(screen.getByRole('button', { name: 'Cámara guiada' }));
+    fireEvent.click(screen.getByRole('button', { name: 'completar cámara' }));
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    // Km
+    fireEvent.click(screen.getByText('Kilómetros finales').closest('div').parentElement.querySelector('[class*=aspect]'));
+    fireEvent.click(screen.getByRole('button', { name: 'completar cámara' }));
+    fireEvent.change(screen.getByPlaceholderText(/Mín\. 1000/), { target: { value: '1200' } });
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    expect(screen.getByTestId('resumen-revision-material')).toHaveTextContent('todo presente');
+    fireEvent.click(screen.getByRole('button', { name: 'Finalizar asignación' }));
+
+    await waitFor(() => expect(asignacionesService.finalizar).toHaveBeenCalled());
+    expect(asignacionesService.finalizar.mock.calls[0][1].revision_material).toEqual({
+      items: [{ producto_id: 1, presente: true }, { producto_id: 2, presente: true }], nota: '',
+    });
+  });
+
+  it('si falta la revisión de inicio, no deja finalizar (y no ofrece hacerla aquí)', () => {
+    pintar({ ...CON, revision_material: { ...CON.revision_material, inicio: null, inicio_pendiente: true } });
+    expect(screen.getByTestId('falta-revision-inicio')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Material utilizado' })).not.toBeInTheDocument();
+  });
+
+  it('solo personal o sin «exigida»: sin paso', () => {
+    pintar({ ...ASIGNACION, solo_personal: true, revision_material: { exigida: false, inicio_pendiente: false } });
+    expect(screen.getByText(/Paso 1 de 2/)).toBeInTheDocument();
   });
 });

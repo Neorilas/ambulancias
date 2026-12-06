@@ -25,6 +25,7 @@ const estadoTrabajo              = require('../services/estadoTrabajo.service');
 const coordinadores              = require('../services/coordinadores.service');
 const jornadasSrv                = require('../services/jornadas.service');
 const materialGastado            = require('../services/materialGastado.service');
+const revisionMaterial           = require('../services/revisionMaterial.service');
 const { huboGastoMaterial }     = require('../utils/gastoMaterial');
 
 // ============================================================
@@ -227,7 +228,7 @@ function finEventoPrevisto(asig) {
 function trabajoAparte(fila) {
   const {
     trabajo_identificador, trabajo_nombre, trabajo_descripcion, trabajo_ubicacion, trabajo_ubicacion_url,
-    trabajo_estado, trabajo_fecha_inicio, trabajo_fecha_fin, trabajo_evento_inicio, trabajo_evento_fin,
+    trabajo_tipo, trabajo_estado, trabajo_fecha_inicio, trabajo_fecha_fin, trabajo_evento_inicio, trabajo_evento_fin,
     trabajo_coordinador_id,
     trabajo_coordinador_nombre, trabajo_coordinador_apellidos, ...asig
   } = fila;
@@ -238,6 +239,7 @@ function trabajoAparte(fila) {
     descripcion:   trabajo_descripcion,
     ubicacion:     trabajo_ubicacion,
     ubicacion_url: trabajo_ubicacion_url,
+    tipo:          trabajo_tipo,
     estado:        trabajo_estado,
     fecha_inicio:  trabajo_fecha_inicio,
     fecha_fin:     trabajo_fecha_fin,
@@ -262,11 +264,13 @@ async function getAsignacionCompleta(id) {
             t.identificador AS trabajo_identificador, t.nombre AS trabajo_nombre,
             t.descripcion AS trabajo_descripcion, t.ubicacion AS trabajo_ubicacion,
             t.ubicacion_url AS trabajo_ubicacion_url,
-            t.estado AS trabajo_estado,
+            t.tipo AS trabajo_tipo, t.estado AS trabajo_estado,
             t.fecha_inicio AS trabajo_fecha_inicio, t.fecha_fin AS trabajo_fecha_fin,
             t.evento_inicio AS trabajo_evento_inicio, t.evento_fin AS trabajo_evento_fin,
             t.coordinador_user_id AS trabajo_coordinador_id,
-            co.nombre AS trabajo_coordinador_nombre, co.apellidos AS trabajo_coordinador_apellidos
+            co.nombre AS trabajo_coordinador_nombre, co.apellidos AS trabajo_coordinador_apellidos,
+            (SELECT COUNT(*) FROM asignacion_revisiones_material rm
+              WHERE rm.asignacion_id = al.id) AS num_revisiones_material
      FROM asignaciones_libres al
      -- LEFT: una asignación de solo personal (v43) no tiene vehículo
      LEFT JOIN vehicles v ON al.vehicle_id = v.id
@@ -386,6 +390,24 @@ async function getAsignacionCompleta(id) {
       : null,
     comentarios: comentariosPorInc.get(r.id) || [],
   }));
+
+  // Revisión de material (v50). Solo se consulta si ya hay alguna (el COUNT va
+  // en la primera fila): una consulta incondicional descolocaría la cola de
+  // respuestas de los tests, que las encolan por orden.
+  const numRevisiones = Number(asig.num_revisiones_material) || 0;
+  delete asig.num_revisiones_material;
+  const revisiones = numRevisiones > 0
+    ? await revisionMaterial.revisionesDe(id)
+    : { inicio: null, fin: null };
+  asig.revision_material_exenta = !!Number(asig.revision_material_exenta);
+  asig.revision_material = {
+    exigida: revisionMaterial.exigeRevision(asig),
+    exenta:  asig.revision_material_exenta,
+    inicio:  revisiones.inicio,
+    fin:     revisiones.fin,
+  };
+  asig.revision_material.inicio_pendiente = revisionMaterial.revisionInicioPendiente(asig);
+
   asig.progreso = await getProgreso(id, asig.solo_personal);
 
   return asig;
@@ -789,6 +811,10 @@ async function listAsignaciones(req, res, next) {
                 WHERE ti.asignacion_id = al.id AND ti.momento = 'inicio'
                   AND al.inicio_real_at IS NOT NULL
                   AND ti.created_at > al.inicio_real_at + INTERVAL ? MINUTE) AS fotos_inicio_tarde,
+              -- Material que faltaba en la revisión de inicio y/o fin (v50).
+              -- Sin parámetros: no descoloca los parámetros de arriba.
+              (SELECT SUM(rm.faltan) FROM asignacion_revisiones_material rm
+                WHERE rm.asignacion_id = al.id AND rm.repuesto_at IS NULL) AS material_faltas,
               -- 'pegado' / 'sin_fin' si hay que revisarla (marcarFinEventoEnBase);
               -- NULL para quien no es de la oficina (veRevisionFinEvento).
               ${revision ? SQL_REVISAR_FIN_EVENTO : 'NULL'} AS revisar_fin_evento
@@ -1113,7 +1139,7 @@ async function updateAsignacion(req, res, next) {
       // `activa` sin fotos (el técnico llama porque la ambulancia no le vale)
       // sí se puede cambiar. El UPDATE de abajo repite la condición para la
       // carrera con la primera foto.
-      if (cambiaVehiculo && (asig.evidencias.length || asig.incidencias.length)) {
+      if (cambiaVehiculo && (asig.evidencias.length || asig.incidencias.length || asig.revision_material.inicio)) {
         return error(res, 'No se puede cambiar el vehículo: ya hay evidencia o incidencias registradas en esta asignación', 400);
       }
     }
@@ -1173,7 +1199,7 @@ async function updateAsignacion(req, res, next) {
       if (asig.estado !== 'programada') {
         return error(res, 'Solo se puede pasar a otro trabajo una ambulancia que aún no ha empezado', 400);
       }
-      if (asig.evidencias.length || asig.incidencias.length) {
+      if (asig.evidencias.length || asig.incidencias.length || asig.revision_material.inicio) {
         return error(res, 'No se puede pasar a otro trabajo: ya hay evidencia o incidencias registradas en esta asignación', 400);
       }
       trabajoDestino = await cargarTrabajo(Number(trabajoPedido));
@@ -1239,7 +1265,8 @@ async function updateAsignacion(req, res, next) {
              AND (? = 0 OR (
                    estado IN ('programada', 'activa')
                AND NOT EXISTS (SELECT 1 FROM vehicle_images     WHERE asignacion_id = asignaciones_libres.id)
-               AND NOT EXISTS (SELECT 1 FROM vehicle_incidencias WHERE asignacion_id = asignaciones_libres.id)))`,
+               AND NOT EXISTS (SELECT 1 FROM vehicle_incidencias WHERE asignacion_id = asignaciones_libres.id)
+               AND NOT EXISTS (SELECT 1 FROM asignacion_revisiones_material WHERE asignacion_id = asignaciones_libres.id)))`,
           [
             fecha_inicio || null,
             vehicle_id   || null,
@@ -1514,6 +1541,9 @@ async function registrarLlegada(req, res, next) {
         400
       );
     }
+    if (asig.revision_material.inicio_pendiente) {
+      return error(res, 'Antes de la llegada haz la revisión de material de inicio', 400);
+    }
 
     // `IS NULL` en el WHERE: si dos pulsaciones se cruzan, solo la primera
     // sella la hora y solo ella deja rastro en la auditoría.
@@ -1682,6 +1712,9 @@ async function iniciarJornada(req, res, next) {
       return error(res,
         `Antes de la primera jornada sube las fotos de inicio (faltan: ${asig.progreso.inicio.faltantes.join(', ')})`,
         400);
+    }
+    if (asig.revision_material.inicio_pendiente) {
+      return error(res, 'Antes de la primera jornada haz la revisión de material de inicio', 400);
     }
     // Como «Inicio de la asignación»: no antes de media hora de la prevista.
     // Y no una que ya terminó: su hora real sería la de hoy, no la de ese día.
@@ -1948,6 +1981,27 @@ async function finalizarAsignacion(req, res, next) {
       );
     }
 
+    // Revisión de material (v50): la de inicio tiene que estar (salvo las ya
+    // iniciadas al desplegar) y la de fin viene en este mismo cuerpo. Solo las
+    // asignaciones con ambulancia; si no se exige, lo que llegue se ignora.
+    if (asig.revision_material.inicio_pendiente) {
+      return error(res, 'No se puede finalizar: falta la revisión de material de INICIO', 400);
+    }
+    let revisionFin = null;
+    let productosRevision = null;
+    if (asig.revision_material.exigida) {
+      if (!req.body.revision_material) {
+        return error(
+          res,
+          'Falta la revisión de material del cierre. Si no te aparece, cierra y vuelve a abrir la app para actualizarla',
+          400
+        );
+      }
+      productosRevision = await revisionMaterial.productosActivos();
+      revisionFin = revisionMaterial.normalizarRevision(req.body.revision_material, productosRevision);
+      if (revisionFin.error) return error(res, revisionFin.error, 400);
+    }
+
     // Cerrar la asignación y poner al día el vehículo van juntos: si el
     // kilometraje de la flota no avanzara, la ficha del vehículo se quedaría
     // congelada aunque la ambulancia lleve meses saliendo. Y el estado del
@@ -2016,6 +2070,16 @@ async function finalizarAsignacion(req, res, next) {
             [km_fin, fechaEnEspana(), asig.vehicle_id, km_fin]
           );
         }
+        // Revisión de material de fin (v50), tras el UPDATE con `estado` en el
+        // WHERE: un doble «Finalizar» no la apunta dos veces.
+        if (revisionFin) {
+          await revisionMaterial.guardarRevision(conn, {
+            asignacionId: asig.id, momento: 'fin', items: revisionFin.items,
+            faltan: revisionFin.faltan, nota: revisionFin.nota, userId: req.user.id,
+            productos: productosRevision,
+          });
+        }
+
         if (asig.trabajo_id) {
           sincronizado = await estadoTrabajo.sincronizarEstadoTrabajo(conn, asig.trabajo_id);
         }
@@ -2042,13 +2106,32 @@ async function finalizarAsignacion(req, res, next) {
     avisos.avisarAsignacionFinalizada(asig, { km_fin });
     if (asig.trabajo_id) estadoTrabajo.avisarSiPendienteCierre(asig.trabajo_id, sincronizado);
 
+    // Falta material al cerrar: push solo si es la primera vez que esta
+    // asignación trae faltas (decisión del usuario): si la de inicio ya
+    // avisó, la de fin no repite (la ficha y las marcas sí la reflejan).
+    let revisionAudit;
+    if (revisionFin) {
+      const nombresFaltan = productosRevision
+        .filter(p => revisionFin.items.some(i => i.producto_id === Number(p.id) && !i.presente))
+        .map(p => p.nombre);
+      revisionAudit = { faltan: nombresFaltan, nota: revisionFin.nota };
+      // «Solo la primera vez»: no se repite el aviso mientras la falta de
+      // inicio siga sin reponer. Si ya se marcó «Repuesto» (v51), lo que
+      // falte al cerrar es un problema nuevo y sí se avisa.
+      const inicioPendiente = asig.revision_material.inicio?.faltan > 0 && !asig.revision_material.inicio?.repuesto_at;
+      if (revisionFin.faltan > 0 && !inicioPendiente) {
+        avisos.avisarFaltaMaterial(asig, 'fin', nombresFaltan, revisionFin.nota);
+      }
+    }
+
     logAudit({
       userId:   req.user.id,
       userInfo: req.user.username,
       action:   'finalize_asignacion',
       entityType: 'asignacion', entityId: asig.id,
       details:  { vehiculo: asig.matricula, km_fin: km_fin ?? null, anticipada: esAnticipada, motivo_fin: pideMotivo ? motivo : undefined, material_usado: material,
-        material_items: materialItems.length ? materialItems : undefined },
+        material_items: materialItems.length ? materialItems : undefined,
+        revision_material: revisionAudit },
       ip: req.ip,
     });
     const updated = await getAsignacionCompleta(asig.id);
@@ -2271,8 +2354,85 @@ async function catalogoMaterial(req, res, next) {
   }
 }
 
+// GET /asignaciones/revision-material/productos — la lista de equipos a
+// revisar (v50): id y nombre de los activos. Cualquier sesión: es lo que ve
+// el técnico en el asistente.
+async function productosRevision(req, res, next) {
+  try {
+    return success(res, await revisionMaterial.productosActivos());
+  } catch (err) {
+    next(err);
+  }
+}
+
+// POST /asignaciones/:id/revision-material — revisión de material de INICIO
+// (v50). La de fin va dentro de `finalizar`. No se rehace: un segundo envío
+// devuelve la ya guardada (`ya_registrada`) sin escribir ni avisar, así el
+// reintento tras perder la respuesta por cobertura es idempotente.
+async function registrarRevisionInicio(req, res, next) {
+  try {
+    const asig = await getAsignacionCompleta(req.params.id);
+    if (!asig) return notFound(res, 'Asignación');
+
+    if (!puedeOperar(asig, req.user)) {
+      return forbidden(res, 'Solo un responsable puede hacer la revisión de material');
+    }
+    if (!asig.revision_material.exigida) {
+      return error(res, 'Esta asignación no lleva revisión de material', 400);
+    }
+    if (asig.revision_material.inicio) {
+      return success(res, { ...asig, ya_registrada: true }, 'La revisión de material ya estaba guardada');
+    }
+    if (asig.estado === 'finalizada' || asig.estado === 'cancelada') {
+      return error(res, `No se puede hacer la revisión de material en una asignación ${asig.estado}`, 400);
+    }
+    if (!asig.inicio_real_at) {
+      return error(res, 'Primero pulsa «Inicio de la asignación»', 400);
+    }
+
+    const productos = await revisionMaterial.productosActivos();
+    const revision = revisionMaterial.normalizarRevision(req.body, productos);
+    if (revision.error) return error(res, revision.error, 400);
+
+    try {
+      await transaction(async (conn) => {
+        await revisionMaterial.guardarRevision(conn, {
+          asignacionId: asig.id, momento: 'inicio', items: revision.items,
+          faltan: revision.faltan, nota: revision.nota, userId: req.user.id, productos,
+        });
+      });
+    } catch (err) {
+      // Doble toque: la otra petición ya la guardó. Mismo 200 idempotente.
+      if (err?.code === 'ER_DUP_ENTRY') {
+        const ya = await getAsignacionCompleta(asig.id);
+        return success(res, { ...ya, ya_registrada: true }, 'La revisión de material ya estaba guardada');
+      }
+      throw err;
+    }
+
+    const nombresFaltan = productos
+      .filter(p => revision.items.some(i => i.producto_id === Number(p.id) && !i.presente))
+      .map(p => p.nombre);
+    logAudit({
+      userId:   req.user.id,
+      userInfo: req.user.username,
+      action:   'revision_material_inicio',
+      entityType: 'asignacion', entityId: asig.id,
+      details:  { vehiculo: asig.matricula, faltan: nombresFaltan, nota: revision.nota },
+      ip: req.ip,
+    });
+    if (revision.faltan > 0) avisos.avisarFaltaMaterial(asig, 'inicio', nombresFaltan, revision.nota);
+
+    return success(res, await getAsignacionCompleta(asig.id), 'Revisión de material guardada');
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   catalogoMaterial,
+  productosRevision,
+  registrarRevisionInicio,
   listAsignaciones,
   listAlarmas,
   getAsignacion,

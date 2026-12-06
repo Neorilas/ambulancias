@@ -291,6 +291,7 @@ export function misAmbulancias(trabajo) {
 export function siguientePaso(a) {
   if (!a || a.estado === 'finalizada' || a.estado === 'cancelada') return null;
   if (!a.inicio_real_at) return 'Inicio de la asignación';
+  if (a.revision_material?.inicio_pendiente) return 'Revisión de material';
   if (a.progreso_fotos && !a.progreso_fotos.inicio?.completo) return 'Fotos de inicio';
   // Con horario por días (v39), cada día «Inicio/Fin de jornada» en vez del evento
   const j = resumenJornadas(a);
@@ -312,6 +313,7 @@ export function textoEstadoAmbulancia(a) {
     case 'programada': return `Programada · empieza ${formatDateTimeShort(a.fecha_inicio)}`;
     default:
       if (!a.inicio_real_at) return 'Sin iniciar';
+      if (a.revision_material?.inicio_pendiente) return 'Iniciada · falta la revisión de material';
       if (a.progreso_fotos && !a.progreso_fotos.inicio?.completo) {
         return faltaSoloCarroceria(a.progreso_fotos.inicio)
           ? 'Iniciada · faltan fotos de la carrocería'

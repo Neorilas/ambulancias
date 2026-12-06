@@ -2,7 +2,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 vi.mock('../../../services/asignaciones.service.js', () => ({
-  asignacionesService: { uploadEvidencia: vi.fn(), activar: vi.fn(), crearIncidencia: vi.fn() },
+  asignacionesService: {
+    uploadEvidencia: vi.fn(), activar: vi.fn(), crearIncidencia: vi.fn(),
+    productosRevision: vi.fn(), registrarRevisionInicio: vi.fn(),
+  },
 }));
 
 // La cámara real usa getUserMedia; aquí un botón completa de golpe los tipos pedidos
@@ -135,5 +138,79 @@ describe('InicioAsignacion — fotos en dos tandas', () => {
     await screen.findByText(/falta de cobertura \(0 de 3 subidas\).*«Guardar»/);
     expect(screen.queryByTestId('pausa-carroceria')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Revisión mecánica' })).toBeInTheDocument();
+  });
+});
+
+// Revisión de material (v50): paso entre «Inicio» y la mecánica
+describe('InicioAsignacion — revisión de material', () => {
+  const PRODUCTOS = [{ id: 1, nombre: 'Pulsi' }, { id: 2, nombre: 'DESA' }];
+  const CON_REVISION = {
+    ...INICIADA,
+    revision_material: { exigida: true, exenta: false, inicio: null, fin: null, inicio_pendiente: true },
+  };
+  beforeEach(() => {
+    asignacionesService.productosRevision.mockReset();
+    asignacionesService.productosRevision.mockResolvedValue(PRODUCTOS);
+    asignacionesService.registrarRevisionInicio.mockReset();
+    asignacionesService.registrarRevisionInicio.mockResolvedValue({ revision_material: { inicio: { items: [], faltan: 0 } } });
+  });
+
+  it('iniciada y sin revisión, se abre por «Revisión de material»', async () => {
+    montar(CON_REVISION);
+    expect(screen.getByRole('heading', { name: 'Revisión de material' })).toBeInTheDocument();
+    expect(await screen.findByRole('checkbox', { name: 'Pulsi' })).toBeInTheDocument();
+  });
+
+  it('tras «Inicio de la asignación» el siguiente paso es la revisión', async () => {
+    asignacionesService.activar.mockResolvedValue({});
+    montar({ ...CON_REVISION, estado: 'programada', inicio_real_at: null,
+      fecha_inicio: new Date().toISOString() });
+    fireEvent.click(screen.getByRole('button', { name: /Inicio de la asignación/ }));
+    // Header se redefine en cada render (se remonta): se vuelve a consultar
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Revisión de material' })).toBeInTheDocument());
+  });
+
+  it('«Guardar» manda la revisión y pasa a la mecánica', async () => {
+    montar(CON_REVISION);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Pulsi' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'DESA' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await screen.findByRole('heading', { name: 'Revisión mecánica' });
+    expect(asignacionesService.registrarRevisionInicio).toHaveBeenCalledWith(9, {
+      items: [{ producto_id: 1, presente: true }, { producto_id: 2, presente: true }], nota: '',
+    });
+  });
+
+  it('con algo sin marcar y sin nota no guarda y avisa de la nota', async () => {
+    montar(CON_REVISION);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Pulsi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Explica qué ha pasado/);
+    expect(asignacionesService.registrarRevisionInicio).not.toHaveBeenCalled();
+  });
+
+  it('sin cobertura: avisa, lo marcado sigue y no avanza', async () => {
+    asignacionesService.registrarRevisionInicio.mockRejectedValue(
+      Object.assign(new Error('Network Error'), { request: {}, code: 'ERR_NETWORK' }));
+    montar(CON_REVISION);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Pulsi' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'DESA' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+
+    await screen.findByText(/Sin conexión: no se ha guardado la revisión/);
+    expect(screen.getByRole('heading', { name: 'Revisión de material' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Pulsi' })).toBeChecked();
+  });
+
+  it('con la revisión ya en el servidor, se abre en la mecánica', () => {
+    montar({ ...CON_REVISION, revision_material: { ...CON_REVISION.revision_material, inicio: { faltan: 0, items: [] }, inicio_pendiente: false } });
+    expect(screen.getByRole('heading', { name: 'Revisión mecánica' })).toBeInTheDocument();
+  });
+
+  it('sin «exigida» (solo personal, Logística nave) o exenta, no hay paso', () => {
+    montar({ ...INICIADA, revision_material: { exigida: false, exenta: false, inicio: null, inicio_pendiente: false } });
+    expect(screen.getByRole('heading', { name: 'Revisión mecánica' })).toBeInTheDocument();
+    expect(screen.getByText(/Paso 2 de 4/)).toBeInTheDocument();
   });
 });

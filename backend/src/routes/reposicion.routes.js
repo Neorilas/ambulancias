@@ -22,6 +22,10 @@ router.use(ocultarSalvoRoles(ROLES.SUPERADMIN, ROLES.ADMINISTRADOR, ROLES.GESTOR
 
 router.get('/', ctrl.listReposicion);
 router.get('/pendientes', ctrl.pendientes);
+// Faltas de la revisión (v51): antes que /:id/repuesto
+router.get('/faltas', ctrl.listFaltas);
+router.post('/faltas/:id/repuesto', ctrl.marcarFaltaRepuesta);
+router.delete('/faltas/:id/repuesto', ctrl.desmarcarFaltaRepuesta);
 router.post('/:id/repuesto', ctrl.marcarRepuesto);
 router.delete('/:id/repuesto', ctrl.desmarcarRepuesto);
 

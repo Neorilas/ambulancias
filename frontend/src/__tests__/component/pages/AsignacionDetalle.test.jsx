@@ -220,6 +220,48 @@ describe('AsignacionDetalle — llegada a evento/servicio', () => {
     expect(screen.queryByText('Faltan fotos de inicio')).not.toBeInTheDocument();
   });
 
+  // v50: la revisión de material cuenta como inicio incompleto
+  it('con las fotos hechas pero sin la revisión de material, la tarjeta lo dice y no deja llegar', async () => {
+    asignacionesService.get.mockResolvedValue({
+      ...ACTIVA_TRAS_INICIO,
+      revision_material: { exigida: true, exenta: false, inicio: null, fin: null, inicio_pendiente: true },
+    });
+    montar();
+
+    // Sale en la tarjeta y en el aviso de la barra de pasos
+    expect((await screen.findAllByText('Falta la revisión de material')).length).toBeGreaterThan(0);
+    expect(screen.getByText('Hazla antes de salir: marca lo que está en la ambulancia')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Revisar material' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Inicio evento/servicio' })).not.toBeInTheDocument();
+  });
+
+  it('con la revisión hecha enseña el bloque de lectura con Inicio y Fin', async () => {
+    const rev = (faltan, nombre) => ({
+      faltan, nota: faltan ? 'Se quedó en la base' : null, created_at: '2026-09-21T06:10:00.000Z',
+      user: { id: 2, nombre: 'Jose', apellidos: 'Lopez' },
+      items: [{ nombre: 'Pulsi', presente: true }, { nombre, presente: !faltan }],
+    });
+    asignacionesService.get.mockResolvedValue({
+      ...BASE,
+      revision_material: { exigida: true, exenta: false, inicio: rev(0, 'DESA'), fin: rev(1, 'DESA'), inicio_pendiente: false },
+    });
+    montar();
+
+    const bloque = await screen.findByTestId('bloque-revision-material');
+    expect(bloque).toHaveTextContent('Todo presente');
+    expect(bloque).toHaveTextContent('Faltaba: DESA');
+    expect(bloque).toHaveTextContent('«Se quedó en la base»');
+  });
+
+  it('exenta y sin revisión de inicio: dice que no se pedía', async () => {
+    asignacionesService.get.mockResolvedValue({
+      ...BASE,
+      revision_material: { exigida: true, exenta: true, inicio: null, fin: null, inicio_pendiente: false },
+    });
+    montar();
+    expect(await screen.findByText(/no se pedía/)).toBeInTheDocument();
+  });
+
   it('al pulsarla registra la llegada y el botón desaparece', async () => {
     asignacionesService.get.mockResolvedValue(ACTIVA_TRAS_INICIO);
     asignacionesService.registrarLlegada.mockResolvedValue({

@@ -16,6 +16,11 @@ vi.mock('../../../pages/asignaciones/AsignacionDetalle.jsx', () => ({
   ),
 }));
 vi.mock('../../../pages/asignaciones/AsignacionForm.jsx', () => ({ default: () => null }));
+// El badge «Falta material» es solo de gestión (v50): se fija por test
+const auth = vi.hoisted(() => ({ gestiona: true }));
+vi.mock('../../../context/AuthContext.jsx', () => ({
+  useAuth: () => ({ canManageTrabajos: () => auth.gestiona }),
+}));
 // Los flags se fijan por test: el enlace al trabajo depende de su pantalla.
 const flags = vi.hoisted(() => ({ activos: [] }));
 vi.mock('../../../context/FeaturesContext.jsx', () => ({
@@ -193,5 +198,35 @@ describe('AsignacionList · trabajo (v33)', () => {
       expect.objectContaining({ trabajo_id: '40' })));
     await user.click(screen.getByRole('button', { name: 'Quitar filtro' }));
     await waitFor(() => expect(screen.getByTestId('url')).toBeEmptyDOMElement());
+  });
+});
+
+// Falta material (v50): solo para gestión
+describe('AsignacionList · «Falta material»', () => {
+  const fila = (id, material_faltas) => ({
+    id, estado: 'finalizada', fecha_inicio: '2026-12-01T08:00:00Z', fecha_fin: '2026-12-01T10:00:00Z',
+    vehiculo_alias: `AMB-${id}`, matricula: `000${id}AAA`, responsable_nombre: 'Ana Ruiz', material_faltas,
+  });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    flags.activos = [];
+    asignacionesService.list.mockResolvedValue({
+      data: [fila(1, '2'), fila(2, null)], pagination: { total: 2, totalPages: 1 },
+    });
+  });
+
+  it('a gestión le sale en la que tiene faltas', async () => {
+    auth.gestiona = true;
+    montar('/asignaciones');
+    await screen.findByText('AMB-1');
+    expect(screen.getAllByTestId('falta-material')).toHaveLength(1);
+  });
+
+  it('a quien no gestiona no le sale aunque el dato llegue', async () => {
+    auth.gestiona = false;
+    montar('/asignaciones');
+    await screen.findByText('AMB-1');
+    expect(screen.queryByTestId('falta-material')).not.toBeInTheDocument();
+    auth.gestiona = true;
   });
 });
