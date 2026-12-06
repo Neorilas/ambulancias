@@ -1378,6 +1378,7 @@ prueba `__tests__/component/components/Sidebar.test.jsx`.
 | `Facturas` (+ `components/facturas/SubirFactura`) | `facturas.service` (`leer` y `subir`, los dos pasos de la subida, §2.8; `subir` con el timeout de las fotos, `SUBIDA_FOTO_TIMEOUT_MS`; `descargar` como blob) | `/facturas` |
 | `Login`, `AuthContext` | `auth.service` | `/auth/*` |
 | `Perfil` → `AvisosPush` (todos; hasta 2026-09-25 solo `MANAGE_TRABAJOS`) | `push.service` + `utils/push.js` | `/push/*` |
+| `Perfil` → `PermisoCamara` (todos, también impersonando) | `utils/permisos.js` | — (solo el navegador; §3.5 «Permiso de cámara») |
 | `FeaturesContext` | `features.service.getActive` | `GET /features/active` |
 | `TrabajoList/Detail/Form`, `MisTrabajos`, `CalendarioTrab`, `CalendarioPersonal` (`miCalendario` → `GET /trabajos/mi-calendario`, + `utils/calendario.js`) | `trabajos.service` (+ `utils/trabajos.js`) | `/trabajos` (`cerrar` → `POST /trabajos/:id/cerrar`). Las ambulancias se operan con `asignaciones.service`: `TrabajoDetail` abre `AsignacionDetalle` y añade con `AsignacionForm` (`trabajo_id`). **Modelo v25, hasta la fase 6:** `TrabajoV25` → `InicioTrabajo` y `Finalizacion` (de trabajos) con los métodos `activarVehiculo`, `finalizeVehiculo`, `activar`, `finalize` y `uploadEvidencia` del servicio (+ `accionesVehiculo`, `vehiculosConAcciones` de `utils/trabajos.js`). Se retiraron en la fase 4 y se recuperaron de master el 2026-10-10 |
 | `TrabajoForm` | `trabajos.service`, `vehicles.service`, `users.service` | Datos + coordinadores (1..N, `ListaMiembros` con `minimo={1}`, v35) + equipo del trabajo (`usuarios`, `ListaMiembros`). En el alta, además, las ambulancias que se sepan, **o ninguna** (vehículo, responsables y equipo —con la gente ya asociada al trabajo arriba y el resto debajo, `destacados`—, horas propias opcionales). Editar: datos, coordinadores y equipo del trabajo. `payloadTrabajo(form, { alta })` manda `coordinadores` (ya no `coordinador_user_id`) y no manda nunca `vehiculos` (400 en el backend). Tras crear, `TrabajoList` lleva a la ficha nueva y se enseñan los `avisos_alta`. **Alta encadenada (2026-10-10):** esa navegación lleva `state: { recienCreado: true }` y `TrabajoDetail` pinta entonces, solo a gestión, el aviso «Trabajo creado» con «Añadir otro trabajo», que abre otro `TrabajoForm` de alta en la misma ficha y al guardar va a la del nuevo con el mismo estado (se puede seguir encadenando) y con `replace`: la ficha nueva sustituye a la anterior en el historial, para que «‹» (`navigate(-1)`) tras varias altas vuelva al listado y no recorra las fichas recién creadas, cada una con su aviso. Va en el estado de la navegación y no en la URL para que un enlace compartido no lo arrastre; sí sobrevive a recargar la ficha (el router lo guarda en `history.state`) |
@@ -1504,6 +1505,7 @@ reloj del móvil adelantado, como mucho se refresca una vez de más por foto.
 | `utils/destinoLogin.js` | Adónde volver tras el login (`destinoTrasLogin`, `urlLoginVolviendo`, `rutaInterna`): `state.from` o `?volver=`, con query y hash y sin salir del origen (§3.2) |
 | `utils/reporteErrores.js` | Errores que ve la app → `POST /errores-cliente`. `instalarReporteDeErrores()` (en `main.jsx`, antes de montar React) engancha `error`/`unhandledrejection`; `reportarErrorDePeticion` lo llama el interceptor de `api.js`; `reportarFalloDeCarga(err, pantalla)` lo llama a mano una pantalla que se queda en «no se pudo cargar» (hoy `VehicleList` y el inicio de admin). Cola en localStorage (`erroresPendientes`), envío a los 3 s, al volver la red o la pestaña. Reglas en §8 «Errores en el panel» |
 | `utils/push.js` | Lo que se le pregunta al NAVEGADOR: si admite push, si está instalada, si es iOS, permiso, suscribir/desuscribir |
+| `utils/permisos.js` | El permiso de CÁMARA del navegador: `estadoCamara`, `vigilarCamara`, `pedirCamara`, `navegadorActual` (§3.5 «Permiso de cámara») |
 | `utils/alarmaSinIniciar.js` | Qué alarmas de «sin iniciar» suenan en este dispositivo: lo atendido con «Enterado» (localStorage, se poda solo) y las etiquetas. El sonido está en el componente `AlarmaSinIniciar` (§2.5) |
 | `utils/swAvisos.js` | Las dos decisiones del service worker que sí se pueden probar: leer el payload del push y componer la ruta del aviso. Está fuera de `sw.js` porque un SW no se monta en jsdom |
 | `utils/calendario.js` | El calendario de «Mis trabajos»: cuadrícula del mes de lunes a domingo (`cuadriculaMes`), qué días ocupa cada entrada (`diasDeEntrada`, `entradasDelDia`), color (`situacionEntrada`, `SITUACIONES`), «Llevas UVI-1»/«Coordinas…» (`textoPapel`), el día a abrir (`diaInicial`, `diaAlCambiarDeMes`, acotados a `MES_MIN`..`MES_MAX`) y cuántos trabajos hay en un día (`trabajosDistintos`). Todo en días ESPAÑOLES `yyyy-MM-dd` y meses `yyyy-MM`, sin `Date` del dispositivo. Reglas en §8 |
@@ -1527,6 +1529,7 @@ reloj del móvil adelantado, como mucho se refresca una vez de más por foto.
 | `components/common/` | `Modal`, `ConfirmDialog`, `StatusBadge`, `LoadingSpinner`, `Toast`, `InstallPWAButton`, `SWUpdater`, `ProtectedRoute`, `ComentariosIncidencia`, `VehicleExpirationAlerts`, `AvisosPush`, `AlarmaSinIniciar` (§2.5) |
 | `components/common/VehicleExpirationAlerts.jsx` | Las alertas flotantes de caducidad (abajo a la derecha, solo admin/superadmin). **Arrancan plegadas** (2026-10-17, pedido del usuario: tapaban la pantalla en cada carga): solo se ven «Gestionar» y el botón rojo `bg-bad-600` «Ver N alertas»; las tarjetas salen al pulsarlo. El plegado vive en memoria, no en `localStorage`: cada recarga vuelve a plegarlas, y como `Layout` no se desmonta al navegar, lo abierto sigue abierto entre páginas |
 | `components/common/AvisosPush.jsx` | Además del alta/baja, el bloque plegable «¿Suena demasiado flojo o llega tarde?»: `AjustesDelTelefono` elige entre `AjustesIPhone` y `AjustesAndroid` según `esIOS()`. Son instrucciones del SISTEMA OPERATIVO, no ajustes de la app — están aquí porque el volumen y el tono no se pueden tocar desde el código (§2.5) |
+| `components/common/PermisoCamara.jsx`, `PasosDesbloqueoCamara.jsx` | La tarjeta «Cámara de este dispositivo» del perfil y los pasos para desbloquearla por navegador; los pasos los usa también la pantalla de error de `CameraCapture` (§3.5 «Permiso de cámara») |
 | `index.css`, `tailwind.config.js` | Estilos. Tailwind **purga** `@layer components` no usadas en `src`. Los grises que cambian con el tema salen de variables (ver «Tema oscuro» abajo) |
 | `utils/tema.js` | Tema `claro`/`oscuro`: `leerTema`, `aplicarTema` (pone `data-tema` en `<html>`), `cambiarTema`. Se aplica en `main.jsx` antes del primer render; el botón luna/sol está en `Navbar` |
 
@@ -1726,6 +1729,41 @@ mientras se revisa; si el técnico pulsa antes de que acabe, sigue sin aviso.
   siempre en el primer uso (CacheFirst `deteccion-cache`). Por eso el modelo
   lleva versión en la carpeta: un modelo nuevo va en `coco-ssd-v2/` y se
   cambia la ruta en `detectorVehiculo.js`.
+
+#### Permiso de cámara (2026-12-06, v9.2.0)
+
+Un técnico de Android no podía hacer fotos: tenía la cámara bloqueada para la
+web y no sabía quitarlo. **Una web no puede cambiar sus permisos ni abrir los
+ajustes del navegador o del móvil**: con el permiso en `denied`, `getUserMedia`
+falla al momento y el navegador ya no pregunta. Lo que hace la app:
+
+- **Perfil → «Cámara de este dispositivo»** (`PermisoCamara`): estado con chip
+  (permitida / sin decidir / bloqueada / sin comprobar / sin cámara). Sin
+  decidir → «Permitir cámara» saca el aviso del navegador (`pedirCamara`, que
+  abre y suelta la cámara). Bloqueada → `PasosDesbloqueoCamara` + «Ya lo he
+  cambiado, comprobar» + «Recargar la página». Se refresca sola con el
+  `change` del permiso y con `visibilitychange` (lo fiable al volver de los
+  ajustes de Android). No toca el backend: se ve también impersonando.
+- **Pantalla de error de `CameraCapture`**: `useCameraStream` da `errorTipo`
+  (`permiso` / `sin-camara` / `otro`) y `reintentar()` (sube `intento`, que
+  está en las dependencias del efecto que arranca la cámara). Con `permiso`
+  salen los pasos ahí mismo. **No manda al perfil a propósito**: la cámara se
+  abre en mitad del inicio o del fin y salir perdería el flujo.
+  `NotReadableError` (otra app tiene la cámara) tiene mensaje propio.
+- **Pasos por navegador** (`navegadorActual`): Chrome, Samsung Internet (va
+  antes que Chrome: su user agent también lleva «Chrome»), iPhone (todos sus
+  navegadores son Safari por dentro) y «otro». Con la PWA instalada en
+  Android los permisos son los de Chrome.
+
+Trampas: (1) `permissions.query({ name: 'camera' })` lanza en Firefox y en
+Safari antiguos → `desconocido`, y entonces solo `pedirCamara` sabe la
+respuesta; (2) en Chrome Android, tras cambiar el permiso en los ajustes, a
+veces `getUserMedia` no lo ve hasta recargar: por eso el botón de recarga, y
+las fotos ya subidas no se pierden (cuentan en `getProgreso`); (3) en los
+pasos, «Reintentar» va en negrita como texto: en tests, buscar el botón por
+rol. **El desbloqueo de verdad en un Android real está sin probar.** Tests:
+`unit/utils/permisos.test.js`, `PermisoCamara.test.jsx`,
+`CameraCapture.permiso.test.jsx`, `useCameraStream.permiso.test.jsx`.
 
 ---
 

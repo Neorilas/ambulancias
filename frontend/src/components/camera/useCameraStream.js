@@ -44,6 +44,12 @@ export function useCameraStream({ wantLandscape = false, pause = false, granAngu
 
   const [cameraReady, setCameraReady] = useState(false);
   const [error,       setError]       = useState(null);
+  // 'permiso' | 'sin-camara' | 'otro': CameraCapture enseña los pasos para
+  // desbloquear la cámara solo cuando es de permiso (PasosDesbloqueoCamara).
+  const [errorTipo,   setErrorTipo]   = useState(null);
+  // Sube con «Reintentar» en la pantalla de error: vuelve a correr el efecto
+  // que arranca la cámara, con los mismos argumentos.
+  const [intento,     setIntento]     = useState(0);
   const [facingMode,  setFacingMode]  = useState('environment');
   // Flash = la linterna de la cámara encendida (constraint `torch`). La foto
   // es un fotograma del vídeo, no una foto de la app de cámara: no hay
@@ -116,6 +122,7 @@ export function useCameraStream({ wantLandscape = false, pause = false, granAngu
       streamRef.current.getTracks().forEach(t => t.stop());
     }
     setError(null);
+    setErrorTipo(null);
     setCameraReady(false);
     setFlashDisponible(false);
     setZoomTrack(null);
@@ -171,12 +178,19 @@ export function useCameraStream({ wantLandscape = false, pause = false, granAngu
         setUltraId(null);
         return;
       }
-      if (err.name === 'NotAllowedError')
-        setError('Permiso de cámara denegado. Permite el acceso en la configuración del navegador.');
-      else if (err.name === 'NotFoundError')
+      if (err.name === 'NotAllowedError' || err.name === 'SecurityError') {
+        setErrorTipo('permiso');
+        setError('La cámara está bloqueada para esta app. Sin ella no se pueden hacer las fotos.');
+      } else if (err.name === 'NotFoundError') {
+        setErrorTipo('sin-camara');
         setError('No se encontró ninguna cámara en este dispositivo.');
-      else
+      } else if (err.name === 'NotReadableError') {
+        setErrorTipo('otro');
+        setError('Otra app está usando la cámara. Ciérrala y pulsa Reintentar.');
+      } else {
+        setErrorTipo('otro');
         setError(`Error de cámara: ${err.message}`);
+      }
     }
   }, []);
 
@@ -194,7 +208,7 @@ export function useCameraStream({ wantLandscape = false, pause = false, granAngu
       arranqueRef.current++;
       streamRef.current?.getTracks().forEach(t => t.stop());
     };
-  }, [pause, facingMode, usarUltra, startCamera]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pause, facingMode, usarUltra, startCamera, intento]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Zoom del gran angular, en caliente ───────────────────────
   // Al pulsar 0,5× o cambiar de paso con el mismo track. El arranque ya deja
@@ -291,7 +305,9 @@ export function useCameraStream({ wantLandscape = false, pause = false, granAngu
     []
   );
 
-  return { videoRef, canvasRef, cameraReady, error, isLandscape, facingMode, areaVideo, toggleCamera, captureBlob,
+  const reintentar = useCallback(() => setIntento(n => n + 1), []);
+
+  return { videoRef, canvasRef, cameraReady, error, errorTipo, reintentar, isLandscape, facingMode, areaVideo, toggleCamera, captureBlob,
            flash, flashDisponible: flashDisponible && cameraReady, toggleFlash,
            ancho, anchoDisponible: cameraReady && facingMode === 'environment' && (!!ultraId || !!zoomTrack),
            toggleAncho };
