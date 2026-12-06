@@ -105,7 +105,7 @@ describe('calendario', () => {
 
   describe('textoPapel', () => {
     it('dice qué pinta en cada caso', () => {
-      expect(textoPapel({ mi_papel: 'responsable', vehiculo: 'UVI-1' })).toBe('Llevas UVI-1');
+      expect(textoPapel({ mi_papel: 'responsable', vehiculo: 'UVI-1' })).toBe('Conduces UVI-1');
       expect(textoPapel({ mi_papel: 'equipo', vehiculo: 'SVB-2' })).toBe('Vas en el equipo de SVB-2');
       expect(textoPapel({ mi_papel: 'coordinador' })).toBe('Coordinas este trabajo');
       expect(textoPapel({ mi_papel: 'equipo_trabajo' })).toBe('Estás en el equipo del trabajo');

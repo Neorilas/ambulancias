@@ -57,7 +57,9 @@ export function formularioInicial(trabajo) {
     // 1..N coordinadores (v35), el principal primero; sin ninguno (el alta),
     // una fila vacía para elegirlo
     coordinadores: coordinadoresDe(trabajo).length ? coordinadoresDe(trabajo).map(c => c.id) : [''],
-    usuarios:     (trabajo?.usuarios || []).map(u => u.user_id),
+    // Los conductores entran solos al equipo: no son filas editables
+    usuarios:     (trabajo?.usuarios || []).map(u => u.user_id)
+                    .filter(id => !conductoresDelTrabajo(trabajo).some(c => c.id === id)),
     // El horario por días (v39), en días y tramos de hora española
     horario:      horarioDesdeApi(trabajo?.horario),
     asignaciones: [],
@@ -209,11 +211,11 @@ export function validarTrabajo(form, { alta = false } = {}) {
   // D5 es de ambulancias: varios grupos de solo personal (v43) no chocan
   const ids  = ambs.filter(a => !a.solo_personal).map(a => parseInt(a.vehicle_id, 10));
   if (ambs.some(a => !a.solo_personal && !parseInt(a.vehicle_id, 10))) {
-    e.asignaciones = 'Cada ambulancia necesita el vehículo y al menos un responsable';
-  } else if (ambs.some(a => !idsElegidos(a.responsables).length)) {
-    e.asignaciones = ambs.some(a => a.solo_personal)
-      ? 'Cada ambulancia o grupo de personal necesita al menos un responsable'
-      : 'Cada ambulancia necesita el vehículo y al menos un responsable';
+    e.asignaciones = 'Cada ambulancia necesita el vehículo y su conductor';
+  } else if (ambs.some(a => !a.solo_personal && idsElegidos(a.responsables).length !== 1)) {
+    e.asignaciones = 'Cada ambulancia necesita el vehículo y su conductor';
+  } else if (ambs.some(a => a.solo_personal && !idsElegidos(a.responsables).length)) {
+    e.asignaciones = 'Cada grupo de personal necesita al menos un responsable';
   } else if (new Set(ids).size !== ids.length) {
     e.asignaciones = 'La misma ambulancia está dos veces';
   } else if (ambs.some(a => {
@@ -375,6 +377,23 @@ export function asociadosDeTrabajo(trabajo) {
 /** Desde el formulario de alta: lo que ya se ha rellenado en él. */
 export function asociadosDeFormulario(form) {
   return juntarAsociados(form?.usuarios, form?.coordinadores, form?.asignaciones);
+}
+
+/**
+ * Conductores del trabajo: el responsable de cada ambulancia viva (no cancelada
+ * ni de solo personal), sin repetir. Mismo criterio que el backend
+ * (`conductoresDelTrabajo`): entran solos en el equipo del trabajo.
+ */
+export function conductoresDelTrabajo(trabajo) {
+  const vistos = new Set();
+  const lista = [];
+  for (const a of trabajo?.asignaciones || []) {
+    if (a.solo_personal || a.estado === 'cancelada') continue;
+    for (const r of a.responsables || []) {
+      if (!vistos.has(r.id)) { vistos.add(r.id); lista.push(r); }
+    }
+  }
+  return lista;
 }
 
 /** Nombres de una lista de personas: «Ana Ruiz, Luis Gil». */

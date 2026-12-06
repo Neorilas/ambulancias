@@ -74,7 +74,7 @@ describe('MisTrabajos', () => {
     await screen.findByText('Maratón');
     const [maraton, feria, concierto] = screen.getAllByTestId('tarjeta-trabajo');
     expect(maraton).toHaveTextContent('Tu ambulancia: UVI-1 · En el evento/servicio');
-    expect(concierto).toHaveTextContent('Vas en el equipo. Lo lleva Luis Gil.');
+    expect(concierto).toHaveTextContent('Vas en el equipo. Conduce Luis Gil.');
     expect(feria).toHaveTextContent('Coordinas este trabajo: todas han terminado, falta que lo cierres');
   });
 
@@ -191,7 +191,7 @@ describe('MisTrabajos', () => {
       expect(entradas).toHaveLength(2);
       expect(entradas[0]).toHaveTextContent('Maratón');
       expect(entradas[0]).toHaveTextContent('08:00 – 14:00');
-      expect(entradas[0]).toHaveTextContent('Llevas UVI-1 · Retiro');
+      expect(entradas[0]).toHaveTextContent('Conduces UVI-1 · Retiro');
       expect(entradas[1]).toHaveTextContent('Feria');
       expect(entradas[1]).toHaveTextContent('02/09 10:00 → 04/09 20:00');
       expect(entradas[1]).toHaveTextContent('Coordinas este trabajo');

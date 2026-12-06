@@ -135,8 +135,11 @@ function conexion({ estados = [], asignaciones = [], insertId = 500,
       }
       // Lecturas dentro de la transacción: las mismas reglas de bd()
       if (sql.includes('SELECT user_id FROM trabajo_coordinadores')) return (await query(sql, params)) || [[]];
+      if (sql.includes('SELECT DISTINCT au.user_id')) return (await query(sql, params)) || [[]];
       // Sin AUTO_INCREMENT, MySQL devuelve insertId 0
       if (sql.startsWith('INSERT INTO trabajo_coordinadores')) return [{ insertId: 0, affectedRows: 1 }];
+      // El conductor entra solo en el equipo: no gasta un insertId
+      if (sql.startsWith('INSERT IGNORE INTO trabajo_usuarios')) return [{ affectedRows: 1 }];
       if (sql.startsWith('INSERT')) return [{ insertId: insertId++ }];
       // El resto de lecturas (jornadas, v39): sin filas
       if (sql.trimStart().startsWith('SELECT')) return [[]];
@@ -677,7 +680,9 @@ describe('trabajos.controller', () => {
     it.each([
       ['no es lista', 'x', 'debe ser una lista'],
       ['sin vehículo', [{ responsables: [1] }], 'vehicle_id'],
-      ['sin responsable', [{ vehicle_id: 7 }], 'al menos un responsable'],
+      ['sin conductor', [{ vehicle_id: 7 }], 'necesita su conductor'],
+      ['dos conductores', [{ vehicle_id: 7, responsables: [2, 3] }], 'un conductor, y solo uno'],
+      ['solo personal sin responsable', [{ solo_personal: true }], 'al menos un responsable'],
       ['persona repetida', [{ vehicle_id: 7, responsables: [2], personal: [2] }], 'dos veces'],
       ['ambulancia repetida (D5)', [{ vehicle_id: 7, responsables: [2] }, { vehicle_id: 7, responsables: [3] }], 'misma ambulancia'],
       ['fechas al revés', [{ vehicle_id: 7, responsables: [2], fecha_inicio: '2026-10-15 21:00:00' }], 'posterior'],
@@ -711,7 +716,7 @@ describe('trabajos.controller', () => {
       descripcion: '  Cobertura  ', ubicacion: '',
       fecha_inicio: '2026-10-15 08:00:00', fecha_fin: '2026-10-15 20:00:00',
       coordinador_user_id: 50,
-      asignaciones: [{ vehicle_id: 7, responsables: [20, 21], personal: [30], km_inicio: 1200 }],
+      asignaciones: [{ vehicle_id: 7, responsables: [20], personal: [21, 30], km_inicio: 1200 }],
       ...extra,
     });
     const reglasOk = (extra = []) => [
@@ -787,10 +792,13 @@ describe('trabajos.controller', () => {
       expect(insAsig.params[1]).toBe(20);
       expect(insAsig.params.slice(-2)).toEqual([10, 0]);
       const miembros = ejecutadas.find(e => e.sql.includes('INSERT INTO asignacion_usuarios'));
-      expect(miembros.params).toEqual([11, 20, 'responsable', 0, 11, 21, 'responsable', 1, 11, 30, 'personal', 0]);
+      expect(miembros.params).toEqual([11, 20, 'responsable', 0, 11, 21, 'personal', 0, 11, 30, 'personal', 1]);
+      // El conductor entra solo en el equipo del trabajo
+      const equipoIns = ejecutadas.filter(e => e.sql.startsWith('INSERT IGNORE INTO trabajo_usuarios'));
+      expect(equipoIns.map(e => e.params)).toContainEqual([10, 20]);
       expect(ejecutadas.find(e => e.sql.includes('UPDATE trabajos SET estado')).params[0]).toBe('programado');
       // Nada del modelo anterior
-      expect(ejecutadas.some(e => e.sql.includes('trabajo_vehiculos (') || e.sql.includes('trabajo_usuarios'))).toBe(false);
+      expect(ejecutadas.some(e => e.sql.includes('trabajo_vehiculos (') || e.sql.startsWith('INSERT INTO trabajo_usuarios'))).toBe(false);
 
       expect(avisos.avisarAsignacionNueva).toHaveBeenCalledWith(
         expect.objectContaining({ id: 11 }), [20, 21, 30], { asignadoPor: 1 });
@@ -967,7 +975,7 @@ describe('trabajos.controller', () => {
       const res = mockRes();
       await createTrabajo(mockReq({ body: body({ asignaciones: [{ vehicle_id: 7 }] }), user: admin }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res._json.message).toContain('al menos un responsable');
+      expect(res._json.message).toContain('necesita su conductor');
     });
 
     it('404 si una ambulancia no existe', async () => {
@@ -1151,6 +1159,18 @@ describe('trabajos.controller', () => {
         mockRes(), mockNext());
       expect(ejecutadas.some(e => e.sql.includes('DELETE FROM trabajo_usuarios'))).toBe(true);
       expect(ejecutadas.filter(e => e.sql.includes('INSERT IGNORE INTO trabajo_usuarios'))).toHaveLength(2);
+    });
+
+    it('reescribir el equipo no saca a los conductores y no les avisa de «nuevo trabajo»', async () => {
+      bd([existente(), usuariosOk, ['SELECT DISTINCT au.user_id', [[{ user_id: 21 }]]], ...trabajoBase()]);
+      const { ejecutadas } = conexion();
+      avisos.avisarEquipoTrabajo.mockClear();
+      await updateTrabajo(mockReq({ params: { id: '1' }, body: { usuarios: [21, 30] }, user: admin }),
+        mockRes(), mockNext());
+      const ins = ejecutadas.filter(e => e.sql.includes('INSERT IGNORE INTO trabajo_usuarios')).map(e => e.params);
+      expect(ins).toContainEqual([1, 21]);
+      const avisados = avisos.avisarEquipoTrabajo.mock.calls.flatMap(c => c[1]);
+      expect(avisados).not.toContain(21);
     });
 
     it('quien ya iba no bloquea la edición aunque esté de baja', async () => {

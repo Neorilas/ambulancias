@@ -32,14 +32,43 @@ export function usuariosDisponibles(users, ocupados, propio) {
 }
 
 /** Estado inicial del formulario a partir de una asignación completa (o ninguna). */
-export function miembrosIniciales(asignacion) {
+export function miembrosIniciales(asignacion, { unConductor = false } = {}) {
   if (!asignacion) return { responsables: [''], personal: [] };
   const responsables = (asignacion.responsables || []).map(r => r.id);
-  return {
+  const inicial = {
     // Una asignación anterior a v23 sin miembros cargados: su user_id.
     responsables: responsables.length ? responsables : [asignacion.user_id || ''],
     personal:     (asignacion.personal || []).map(p => p.id),
   };
+  return unConductor ? unSoloConductor(inicial) : inicial;
+}
+
+/**
+ * Deja el primer responsable como conductor y pasa el resto al equipo (delante
+ * del personal que ya había, sin repetir). Para las asignaciones antiguas de
+ * un trabajo con varios responsables.
+ */
+export function unSoloConductor({ responsables, personal }) {
+  const [conductor, ...resto] = responsables || [];
+  const pers = [...resto, ...(personal || [])]
+    .filter((id, i, a) => id !== conductor && id !== '' && a.indexOf(id) === i);
+  return { responsables: [conductor ?? ''], personal: pers };
+}
+
+/** ¿Es una ambulancia de un trabajo (lleva conductor y no «responsables»)? */
+export function llevaConductor(a) {
+  return !!a?.trabajo_id && !Number(a?.solo_personal);
+}
+
+/**
+ * Etiqueta de quien lleva la ambulancia: «Conductor» en una de trabajo,
+ * «Responsable» en una libre o de solo personal. En plural solo las antiguas
+ * con varios. `enTrabajo` fuerza el caso cuando la fila no trae `trabajo_id`.
+ */
+export function etiquetaQuienLleva(a, n, { enTrabajo } = {}) {
+  const conductor = (enTrabajo ?? llevaConductor(a)) && !Number(a?.solo_personal);
+  if (conductor) return n > 1 ? 'Conductores' : 'Conductor';
+  return n > 1 ? 'Responsables' : 'Responsable';
 }
 
 /** ¿Se puede añadir otra fila? Solo cuando todas las que hay están rellenas. */
