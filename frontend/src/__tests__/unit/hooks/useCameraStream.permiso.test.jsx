@@ -50,3 +50,14 @@ describe('useCameraStream — permiso y reintento', () => {
     expect(estado()).toMatch(/^false\|otro\|Otra app está usando la cámara/);
   });
 });
+
+describe('useCameraStream — navegador sin mediaDevices', () => {
+  afterEach(() => { vi.restoreAllMocks(); delete navigator.mediaDevices; });
+
+  it('sin getUserMedia → sin-camara, con mensaje claro y sin TypeError', async () => {
+    delete navigator.mediaDevices;
+    render(<Harness />);
+    await act(async () => {});
+    expect(estado()).toMatch(/^false\|sin-camara\|Este navegador no permite usar la cámara/);
+  });
+});

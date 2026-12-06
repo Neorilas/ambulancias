@@ -35,8 +35,9 @@ export default function PermisoCamara() {
 
   const revisar = useCallback(async () => {
     const e = await estadoCamara();
-    // Un 'sin-camara' ya averiguado no lo deshace una consulta que no lo sabe.
-    setEstado((prev) => (prev === 'sin-camara' && e === 'desconocido' ? prev : e));
+    // Lo ya averiguado probando la cámara (Firefox, Safari antiguo) no lo
+    // deshace una consulta que no lo sabe.
+    setEstado((prev) => (prev !== 'cargando' && e === 'desconocido' ? prev : e));
   }, []);
 
   useEffect(() => {

@@ -127,6 +127,13 @@ export function useCameraStream({ wantLandscape = false, pause = false, granAngu
     setFlashDisponible(false);
     setZoomTrack(null);
     zoomRef.current = null;
+    // Contexto no seguro o navegador viejo: sin esto salía «Cannot read
+    // properties of undefined» con un «Reintentar» que no sirve.
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setErrorTipo('sin-camara');
+      setError('Este navegador no permite usar la cámara. Abre la app en Chrome o en Safari.');
+      return;
+    }
     try {
       // 4:3, el formato nativo del sensor (el de la app de cámara del móvil).
       // Pedir 16:9 (1920×1080) recorta el sensor: en vertical se pierde una
