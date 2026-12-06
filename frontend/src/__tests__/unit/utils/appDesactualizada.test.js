@@ -24,9 +24,9 @@ afterEach(() => {
 });
 
 describe('appDesactualizada', () => {
-  it('esAppDesactualizada: solo el 426 con el código del contrato', () => {
+  it('esAppDesactualizada: cualquier 426, también con cuerpo Blob', () => {
     expect(esAppDesactualizada({ response: { status: 426, data: { code: 'APP_DESACTUALIZADA' } } })).toBe(true);
-    expect(esAppDesactualizada({ response: { status: 426, data: {} } })).toBe(false);
+    expect(esAppDesactualizada({ response: { status: 426, data: new Blob(['{}']) } })).toBe(true);
     expect(esAppDesactualizada({ response: { status: 400, data: { code: 'APP_DESACTUALIZADA' } } })).toBe(false);
     expect(esAppDesactualizada({})).toBe(false);
     expect(esAppDesactualizada(undefined)).toBe(false);

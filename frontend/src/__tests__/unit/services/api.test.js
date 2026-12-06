@@ -388,10 +388,10 @@ describe('api service', () => {
       window.removeEventListener('app-desactualizada', aviso);
     });
 
-    it('un 426 sin el código del contrato se trata como cualquier error', async () => {
-      const error = { response: { status: 426, data: {} }, config: { url: '/x', headers: {} } };
+    it('un 426 de una descarga (cuerpo Blob, sin code legible) también es app desactualizada', async () => {
+      const error = { response: { status: 426, data: new Blob(['{}']) }, config: { url: '/x', headers: {}, responseType: 'blob' } };
       await expect(resRejected(error)).rejects.toBe(error);
-      expect(error.esAppDesactualizada).toBeUndefined();
+      expect(error.esAppDesactualizada).toBe(true);
     });
 
     it('un 426 en el refresco no cierra la sesión: avisa de la versión nueva', async () => {

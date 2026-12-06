@@ -19,10 +19,14 @@ export const EVENTO_APP_DESACTUALIZADA = 'app-desactualizada';
 
 let desactualizada = false;
 
-/** true si el error de axios es el 426 del contrato de versión. */
+/**
+ * true si el error de axios es el 426 del contrato de versión. Basta el 426:
+ * el backend no lo usa para nada más, y en las descargas (`responseType:
+ * 'blob'`, facturas y exportaciones) el cuerpo llega como Blob y no se puede
+ * leer `code`.
+ */
 export function esAppDesactualizada(error) {
-  return error?.response?.status === 426
-    && error.response.data?.code === CODIGO_APP_DESACTUALIZADA;
+  return error?.response?.status === 426;
 }
 
 /** Si ya ha llegado algún 426 en esta carga de la página. */

@@ -168,6 +168,10 @@ async function startServer() {
   // tareas_programadas (MAPA_CODIGO.md §2.1 «Tareas programadas»).
   const { programable } = require('./src/services/tareasProgramadas.service');
   const autoActivarPasada = async () => {
+    // Cada bloque tiene su try/catch para que un fallo no impida los demás,
+    // pero al final se relanza: si no, el envoltorio no lo ve y
+    // tareas_programadas da la pasada por buena (ultimo_error siempre NULL).
+    const fallos = [];
     try {
       // El instante lo pone Node, no MySQL: fecha_inicio está en UTC y NOW()
       // devolvía la hora del servidor, así que los programados se activaban
@@ -253,6 +257,7 @@ async function startServer() {
       }
     } catch (err) {
       logger.error('Error en cron auto-activar:', err.message);
+      fallos.push(`auto-activar: ${err.message}`);
     }
 
     // Segunda pasada del mismo tick: asignaciones a las que se les pasó la
@@ -270,6 +275,7 @@ async function startServer() {
       await vigilancia.revisarJornadasSinIniciar();   // jornadas por día (v39)
     } catch (err) {
       logger.error('Error en vigilancia de asignaciones sin iniciar:', err.message);
+      fallos.push(`sin iniciar: ${err.message}`);
     }
 
     // Tercera: mantenimiento a 500 km o menos (push a administración). Mismo
@@ -278,6 +284,7 @@ async function startServer() {
       await vigilancia.revisarMantenimientoKm();
     } catch (err) {
       logger.error('Error en vigilancia del mantenimiento por km:', err.message);
+      fallos.push(`mantenimiento km: ${err.message}`);
     }
 
     // Cuarta: trabajos pendientes de cierre que nadie cierra (recordatorio a
@@ -286,7 +293,10 @@ async function startServer() {
       await vigilancia.revisarTrabajosSinCerrar();
     } catch (err) {
       logger.error('Error en vigilancia de trabajos sin cerrar:', err.message);
+      fallos.push(`sin cerrar: ${err.message}`);
     }
+
+    if (fallos.length) throw new Error(fallos.join(' | '));
   };
   const autoActivar = programable('auto_activar', autoActivarPasada);
   autoActivar();                       // ejecutar al arrancar para no esperar al 1er tick

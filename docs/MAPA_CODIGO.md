@@ -114,9 +114,11 @@ está encendida)— pasan por `programable(nombre, fn)` de
 - Cada pasada en marcha **retiene una conexión del pool** (`DB_POOL_MAX`,
   10) mientras dura. Con cuatro tareas, como mucho cuatro a la vez; la
   retención es la larga.
-- `auto_activar` se traga sus propios errores (cada paso con su
-  `try/catch`), así que su `ultimo_error` casi siempre es NULL aunque un paso
-  haya fallado: el detalle está en el log. El buzón devuelve `ok:false` en vez
+- `auto_activar` tiene un `try/catch` por paso para que un fallo no impida
+  los demás, pero junta los fallos y **los relanza al final** (uno solo, unidos
+  con « | »): si se los tragara, el envoltorio no los vería y `ultimo_error`
+  saldría siempre NULL con `ultimo_ok_at` al día (lo vio la revisión del
+  2026-12-06). El buzón devuelve `ok:false` en vez
   de lanzar; `server.js` lo convierte en error solo para que se registre.
 - Un contenedor que se salta la pasada por el candado **no la recupera**:
   espera a su siguiente tick. Con 60 s da igual; con la retención (6 h) la
@@ -1440,7 +1442,9 @@ reintenta. Todos los servicios cuelgan de ella.
 peticiones, y el refresco (`axios.post` directo, fuera de la instancia) la
 lleva a mano. Si el backend contesta **426 `APP_DESACTUALIZADA`**
 (§2.3): no se reintenta ni se reporta, el error sale con
-`esAppDesactualizada`, y `utils/appDesactualizada.js` pide al SW que busque
+`esAppDesactualizada` (basta el 426, sin mirar `code`: en las descargas con
+`responseType: 'blob'` —facturas, exportaciones— el cuerpo es un Blob y no se
+puede leer), y `utils/appDesactualizada.js` pide al SW que busque
 versión nueva (si la hay se instala sola y `SWUpdater` recarga, como siempre)
 y lanza el evento `app-desactualizada`, que pinta
 `components/common/AvisoAppDesactualizada` (montado en `App.jsx` junto a
