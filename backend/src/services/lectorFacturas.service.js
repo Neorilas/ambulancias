@@ -18,7 +18,7 @@
 
 'use strict';
 
-const { importeValido, fechaValida } = require('../controllers/facturas.controller');
+const { importeValido, fechaValida } = require('../utils/facturas.utils');
 const { ahora, fechaEnEspana } = require('../utils/fecha.utils');
 const logger = require('../utils/logger.utils');
 

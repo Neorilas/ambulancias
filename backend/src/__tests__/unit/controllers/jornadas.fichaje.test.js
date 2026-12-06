@@ -20,8 +20,8 @@ jest.mock('../../../services/avisosAsignacion.service', () => ({
 
 const {
   iniciarJornada, finalizarJornada, registrarLlegada, registrarFinServicio, finalizarAsignacion,
-  marcarFinEventoEnBase,
 } = require('../../../controllers/asignaciones.controller');
+const { marcarFinEventoEnBase } = require('../../../services/revisionFinEvento.service');
 const avisos = require('../../../services/avisosAsignacion.service');
 const { logAudit } = require('../../../services/auditoria.service');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');

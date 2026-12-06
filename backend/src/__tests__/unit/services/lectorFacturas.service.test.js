@@ -12,7 +12,7 @@
 
 const mockDoc = { numPages: 1, getPage: jest.fn(), destroy: jest.fn() };
 jest.mock('unpdf', () => ({ getDocumentProxy: jest.fn() }));
-jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn(), logError: jest.fn() }));
+
 jest.mock('../../../utils/fecha.utils', () => ({
   ...jest.requireActual('../../../utils/fecha.utils'),
   ahora: () => new Date('2026-10-04T10:00:00Z'),

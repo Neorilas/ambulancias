@@ -23,9 +23,9 @@ const { query } = require('../config/database');
 const { success, created, error, notFound } = require('../utils/response.utils');
 const { ahora, fechaEnEspana } = require('../utils/fecha.utils');
 const { logAudit } = require('../services/auditoria.service');
+const { texto, fechaValida, importeValido, esPdf } = require('../utils/facturas.utils');
 
 const MAX = { proveedor: 100, numero: 64, notas: 255, nombre: 255 };
-const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
 // Lo que ve la pantalla. DATE_FORMAT: un DATE leído con la sesión en UTC
 // llega como Date a medianoche y el navegador lo pintaría el día anterior.
@@ -46,35 +46,6 @@ const DESDE = `facturas f
   LEFT JOIN vehicles v ON v.id = f.vehicle_id
   LEFT JOIN vehicle_revisiones r ON r.id = f.revision_id`;
 
-/** Texto recortado, o null si viene vacío. */
-function texto(v) {
-  if (v === undefined || v === null) return null;
-  const t = String(v).trim().replace(/\s+/g, ' ');
-  return t || null;
-}
-
-/** 'YYYY-MM-DD' que existe en el calendario, o null. */
-function fechaValida(v) {
-  const t = texto(v);
-  if (!t || !FECHA.test(t)) return null;
-  const d = new Date(`${t}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t ? t : null;
-}
-
-/**
- * Importe en euros: acepta «65,23», «65.23», «1.234» y «1.234,56». undefined si no
- * viene (es opcional); NaN si viene y no se entiende.
- */
-function importeValido(v) {
-  const t = texto(v);
-  if (t === null) return undefined;
-  let s = t.replace(/\s|€/g, '');
-  // «1.234,56» y «1.234»: el punto es de miles (lo mismo acepta la pantalla)
-  if (s.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '').replace(',', '.');
-  if (!/^\d{1,8}(\.\d{1,2})?$/.test(s)) return NaN;
-  return Number(s);
-}
-
 /** Id positivo; null si no viene, NaN si viene y no lo es. */
 function idOpcional(v) {
   const t = texto(v);
@@ -89,11 +60,6 @@ function fila(f) {
     importe: f.importe === null || f.importe === undefined ? null : Number(f.importe),
     vehiculo_borrado: Boolean(f.vehiculo_borrado),
   };
-}
-
-/** El fichero empieza por `%PDF-`. El mimetype del navegador no prueba nada. */
-function esPdf(buffer) {
-  return Buffer.isBuffer(buffer) && buffer.length >= 5 && buffer.subarray(0, 5).toString('latin1') === '%PDF-';
 }
 
 /** Nombre de descarga sin caracteres que rompan la cabecera ni la ruta. */
@@ -305,8 +271,8 @@ async function deleteFactura(req, res, next) {
   }
 }
 
-// Los servicios del buzón y del lector usan esPdf, importeValido y fechaValida
-// de aquí: se cargan al usarlos para no hacer un require circular.
+// Se cargan al usarlos: el buzón arrastra imapflow/mailparser y el lector unpdf,
+// que no hacen falta para listar.
 const buzon = () => require('../services/buzonFacturas.service');
 const lector = () => require('../services/lectorFacturas.service');
 
@@ -326,5 +292,5 @@ async function revisarBuzon(req, res) {
 module.exports = {
   listFacturas, createFactura, leerFactura, downloadFactura, deleteFactura, getBuzon, revisarBuzon,
   // para los tests
-  importeValido, fechaValida, esPdf, nombreDescarga, idOpcional,
+  nombreDescarga, idOpcional,
 };

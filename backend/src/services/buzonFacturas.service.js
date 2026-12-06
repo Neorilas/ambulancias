@@ -27,7 +27,7 @@ const { ImapFlow }     = require('imapflow');
 const { simpleParser } = require('mailparser');
 const { query }        = require('../config/database');
 const { ahora, fechaEnEspana } = require('../utils/fecha.utils');
-const { esPdf, importeValido } = require('../controllers/facturas.controller');
+const { esPdf, importeValido } = require('../utils/facturas.utils');
 const { logAudit }     = require('./auditoria.service');
 const logger           = require('../utils/logger.utils');
 
