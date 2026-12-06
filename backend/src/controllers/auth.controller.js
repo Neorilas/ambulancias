@@ -11,7 +11,6 @@ const {
   generateAccessToken,
   generateRefreshToken,
   hashRefreshToken,
-  verifyAccessToken,
   refreshTokenExpiresAt,
 }                                     = require('../utils/jwt.utils');
 const { success, error, unauthorized } = require('../utils/response.utils');

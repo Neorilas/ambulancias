@@ -11,9 +11,9 @@
 
 'use strict';
 
-const { query, transaction }  = require('../config/database');
+const { query }  = require('../config/database');
 const { success, created, error, notFound, forbidden, paginated } = require('../utils/response.utils');
-const { PAGINATION, IMAGEN_TIPOS, PERMISSIONS, ROLES } = require('../config/constants');
+const { PAGINATION, IMAGEN_TIPOS, PERMISSIONS } = require('../config/constants');
 const { hasPermission } = require('../middleware/roles.middleware');
 const { normalizarMatricula, esMatricula, MENSAJE_FORMATO } = require('../utils/matricula.utils');
 const { deleteFile }               = require('../middleware/upload.middleware');

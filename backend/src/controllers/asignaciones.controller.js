@@ -8,12 +8,10 @@
 const { query, transaction }    = require('../config/database');
 const { success, created, error, notFound, forbidden, paginated } =
   require('../utils/response.utils');
-const { PAGINATION, IMAGEN_TIPOS, IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN, IMAGEN_TIPOS_GENERAL, PERMISSIONS,
-  INICIO_ANTICIPADO_MAX_MINUTOS, INICIO_TARDIO_MINUTOS, FOTOS_INICIO_TARDE_MINUTOS, FIN_EVENTO_EN_BASE_MINUTOS,
-  FIN_EVENTO_EXIGIDO_DESDE, ROLES } =
+const { PAGINATION, IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN, IMAGEN_TIPOS_GENERAL, PERMISSIONS,
+  INICIO_ANTICIPADO_MAX_MINUTOS, INICIO_TARDIO_MINUTOS, FOTOS_INICIO_TARDE_MINUTOS } =
   require('../config/constants');
-const { hasPermission, hasRole, isAdmin } = require('../middleware/roles.middleware');
-const logger                     = require('../utils/logger.utils');
+const { hasPermission } = require('../middleware/roles.middleware');
 const { deleteFile }             = require('../middleware/upload.middleware');
 const { logAudit }               = require('../services/auditoria.service');
 const { ahora, fechaEnEspana, diaYHoraEnEspana, instanteUtc } = require('../utils/fecha.utils');
@@ -22,7 +20,6 @@ const { SQL_FIJAR_PROXIMO_MANTENIMIENTO } = require('../utils/mantenimiento.util
 const avisos                     = require('../services/avisosAsignacion.service');
 const vigilancia                 = require('../services/vigilancia.service');
 const estadoTrabajo              = require('../services/estadoTrabajo.service');
-const coordinadores              = require('../services/coordinadores.service');
 const jornadasSrv                = require('../services/jornadas.service');
 const materialGastado            = require('../services/materialGastado.service');
 const revisionMaterial           = require('../services/revisionMaterial.service');
@@ -30,7 +27,7 @@ const { huboGastoMaterial }     = require('../utils/gastoMaterial');
 const { marcarFinEventoEnBase, esDeRevision, veRevisionFinEvento, SQL_REVISAR_FIN_EVENTO, paramsRevisarFinEvento } = require('../services/revisionFinEvento.service');
 const { getProgreso, getAsignacionCompleta, fueraDelTrabajo, insertarAsignacion, leerMiembros, usuariosNoValidos, guardarMiembros,
   buscarSolapes, buscarVehiculoOcupado, rolEnAsignacion, esCoordinador, puedeOperar, vehiculoYaEnTrabajo,
-  ambulanciaEnOtroServicio, textoAmbulanciaEnOtroServicio, haEmpezado, limiteVueltaProgramada, SQL_SIN_EMPEZAR, nombreAmbulancia, textoHoraPasada }
+  ambulanciaEnOtroServicio, textoAmbulanciaEnOtroServicio, haEmpezado, limiteVueltaProgramada, SQL_SIN_EMPEZAR, textoHoraPasada }
                                    = require('../services/asignaciones.service');
 
 /**
