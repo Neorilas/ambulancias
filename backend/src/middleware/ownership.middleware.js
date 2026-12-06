@@ -77,41 +77,6 @@ async function requireVehicleUploadAccess(req, res, next) {
 }
 
 /**
- * POST /trabajos/:id/evidencias — fotos de inicio/fin de un trabajo.
- * Mismo criterio que `finalizeVehiculo`: pasa quien gestiona trabajos, o un
- * responsable de ese vehículo dentro de ese trabajo. Nadie más, porque estas
- * fotos se sobrescriben entre sí.
- */
-async function requireTrabajoEvidenciaAccess(req, res, next) {
-  try {
-    const trabajoId = parseInt(req.params.id);
-    const vehicleId = parseInt(req.body.vehicle_id);
-
-    if (hasPermission(req.user, PERMISSIONS.MANAGE_TRABAJOS)) return next();
-
-    if (!vehicleId || Number.isNaN(vehicleId)) {
-      return forbidden(res, 'No eres el responsable de este vehículo en este trabajo');
-    }
-
-    // Cualquiera de los responsables de ESE vehículo, no solo el principal
-    const [rows] = await query(
-      `SELECT 1 AS ok
-       FROM trabajo_vehiculos tv
-       JOIN trabajos t ON tv.trabajo_id = t.id
-       JOIN trabajo_vehiculo_responsables tvr ON tvr.trabajo_vehiculo_id = tv.id
-       WHERE tv.trabajo_id = ? AND tv.vehicle_id = ?
-         AND tvr.user_id = ? AND t.deleted_at IS NULL`,
-      [trabajoId, vehicleId, req.user.id]
-    );
-    if (rows.length) return next();
-
-    return forbidden(res, 'No eres el responsable de este vehículo en este trabajo');
-  } catch (err) {
-    next(err);
-  }
-}
-
-/**
  * POST /asignaciones/:id/evidencias — fotos de inicio/fin de una asignación.
  * Pasa quien gestiona trabajos o un RESPONSABLE de esa asignación; el personal
  * que va con el vehículo no (§6.1 del mapa). El controlador lo vuelve a
@@ -143,5 +108,4 @@ module.exports = {
   tieneElVehiculoAsignado,
   requireAsignacionEvidenciaAccess,
   requireVehicleUploadAccess,
-  requireTrabajoEvidenciaAccess,
 };

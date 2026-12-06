@@ -5,7 +5,6 @@ const {
   tieneElVehiculoAsignado,
   requireAsignacionEvidenciaAccess,
   requireVehicleUploadAccess,
-  requireTrabajoEvidenciaAccess,
 } = require('../../../middleware/ownership.middleware');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 
@@ -130,50 +129,6 @@ describe('ownership.middleware', () => {
         mockReq({ params: { id: '3' }, user: { id: 30, roles: [], permissions: [] } }), res, next);
       expect(res.status).toHaveBeenCalledWith(403);
       expect(query).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('requireTrabajoEvidenciaAccess (SEC-03)', () => {
-    it('deja pasar a quien gestiona trabajos', async () => {
-      const next = mockNext();
-      await requireTrabajoEvidenciaAccess(
-        mockReq({ params: { id: '7' }, body: { vehicle_id: '3' }, user: gestor }), mockRes(), next);
-      expect(next).toHaveBeenCalledWith();
-      expect(query).not.toHaveBeenCalled();
-    });
-
-    it('deja pasar al responsable de ese vehículo en ese trabajo', async () => {
-      query.mockResolvedValueOnce([[{ ok: 1 }]]);
-      const next = mockNext();
-      await requireTrabajoEvidenciaAccess(
-        mockReq({ params: { id: '7' }, body: { vehicle_id: '3' }, user: tecnico }), mockRes(), next);
-      expect(next).toHaveBeenCalledWith();
-    });
-
-    it('403 al técnico que no es responsable de ese vehículo', async () => {
-      query.mockResolvedValueOnce([[]]);
-      const res = mockRes();
-      const next = mockNext();
-      await requireTrabajoEvidenciaAccess(
-        mockReq({ params: { id: '7' }, body: { vehicle_id: '3' }, user: tecnico }), res, next);
-      expect(res.status).toHaveBeenCalledWith(403);
-      expect(next).not.toHaveBeenCalled();
-    });
-
-    it('403 sin vehicle_id utilizable', async () => {
-      const res = mockRes();
-      await requireTrabajoEvidenciaAccess(
-        mockReq({ params: { id: '7' }, body: {}, user: tecnico }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(403);
-      expect(query).not.toHaveBeenCalled();
-    });
-
-    it('propaga errores de BD al manejador de errores', async () => {
-      query.mockRejectedValueOnce(new Error('boom'));
-      const next = mockNext();
-      await requireTrabajoEvidenciaAccess(
-        mockReq({ params: { id: '7' }, body: { vehicle_id: '3' }, user: tecnico }), mockRes(), next);
-      expect(next).toHaveBeenCalledWith(expect.any(Error));
     });
   });
 });
