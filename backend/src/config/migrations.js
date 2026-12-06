@@ -300,7 +300,7 @@ async function descruzarFlota() {
   }
 }
 
-const MIGRATIONS = [
+const TODAS_LAS_MIGRACIONES = [
   // ── v2..v8 ────────────────────────────────────────────────────────────────
   // Estas migraciones vivían solo como .sql en /database y se aplicaron a mano
   // sobre producción, así que nunca llegaron a este runner ni al ledger. Sin
@@ -1985,13 +1985,28 @@ const REPOSICION_PENDIENTE_DESDE = '2026-11-19T00:00:00Z';
 // ============================================================
 
 /**
+ * Migraciones escritas pero que AÚN NO se aplican en ningún entorno.
+ *
+ * v54 (retirar el modelo v25) va en dos tandas (decisión del 2026-12-06): con
+ * la v54 aplicada, el backend anterior da 500 en todo lo que aún leía las
+ * tablas v25 y ya no se puede volver al commit previo sin recrearlas a mano.
+ * Tanda 1: el código que ya no usa v25, sin la v54 (las tablas siguen ahí,
+ * vacías y sin uso; volver atrás es un redeploy normal). Tanda 2, días
+ * después: quitar 'v54_retirar_v25' de esta lista y desplegar, tras repetir
+ * en PRO el COUNT de lo que borra. Mientras tanto, ninguna migración nueva
+ * puede depender de la v54, y el código nuevo no debe usar nada de lo v25.
+ */
+const PENDIENTES_DE_TANDA = new Set(['v54_retirar_v25']);
+const MIGRATIONS = TODAS_LAS_MIGRACIONES.filter(m => !PENDIENTES_DE_TANDA.has(m.name));
+
+/**
  * Ejecuta las migraciones pendientes en orden.
  * No lanza: si una falla se registra a nivel error y se detiene la cadena,
  * pero el servidor sigue en pie para poder diagnosticar (health check y logs).
  *
  * @returns {Promise<{aplicadas: string[], fallida: string|null}>}
  */
-async function runMigrations() {
+async function runMigrations(lista = MIGRATIONS) {
   const aplicadas = [];
 
   try {
@@ -2001,7 +2016,7 @@ async function runMigrations() {
     return { aplicadas, fallida: 'schema_migrations' };
   }
 
-  for (const migration of MIGRATIONS) {
+  for (const migration of lista) {
     try {
       if (await isApplied(migration.name)) continue;
 
@@ -2026,4 +2041,4 @@ async function runMigrations() {
   return { aplicadas, fallida: null };
 }
 
-module.exports = { runMigrations, MIGRATIONS, ensureColumn };
+module.exports = { runMigrations, MIGRATIONS, TODAS_LAS_MIGRACIONES, PENDIENTES_DE_TANDA, ensureColumn };
