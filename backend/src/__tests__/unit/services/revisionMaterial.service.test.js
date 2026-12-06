@@ -96,5 +96,18 @@ describe('guardarRevision / revisionesDe', () => {
     const r = await svc.revisionesDe(5);
     expect(r.fin).toBeNull();
     expect(r.inicio).toMatchObject({ faltan: 1, user: { id: 3 }, items: [{ producto_id: 1, nombre: 'Pulsi', presente: false }] });
+    expect(r.inicio.repuesto_at).toBeNull();
+    expect(r.inicio.repuesto_por).toBeNull();
+  });
+  it('revisionesDe devuelve cuándo y quién repuso lo que faltaba (v51)', async () => {
+    const cuando = new Date('2026-12-06T10:00:00Z');
+    query.mockResolvedValueOnce([[
+      { id: 2, momento: 'fin', faltan: 1, nota: 'x', created_at: 'd', user_id: 3, user_nombre: 'A', user_apellidos: 'B',
+        repuesto_at: cuando, rep_id: 7, rep_nombre: 'Ana', rep_apellidos: 'Gil' },
+    ]]).mockResolvedValueOnce([[]]);
+    const r = await svc.revisionesDe(5);
+    expect(query.mock.calls[0][0]).toContain('rm.repuesto_por');
+    expect(r.fin.repuesto_at).toBe(cuando);
+    expect(r.fin.repuesto_por).toEqual({ id: 7, nombre: 'Ana', apellidos: 'Gil' });
   });
 });

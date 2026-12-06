@@ -763,7 +763,8 @@ async function listTrabajos(req, res, next) {
               -- Sin parámetros: no descoloca los del SELECT.
               ${revision ? `(SELECT COUNT(*) FROM asignaciones_libres fm
                               JOIN asignacion_revisiones_material rm ON rm.asignacion_id = fm.id
-                             WHERE fm.trabajo_id = t.id AND fm.deleted_at IS NULL AND rm.faltan > 0)` : 'NULL'} AS asignaciones_falta_material,
+                             WHERE fm.trabajo_id = t.id AND fm.deleted_at IS NULL AND rm.faltan > 0
+                               AND rm.repuesto_at IS NULL)` : 'NULL'} AS asignaciones_falta_material,
               -- «Sin cerrar»: desde cuándo debería estar terminado, o NULL
               CASE WHEN ${SQL_SIN_CERRAR} THEN ${SQL_FIN_PREVISTO_TRABAJO} END AS sin_cerrar_desde,
               -- Lo que lo tiene abierto: ambulancias sin finalizar (0 = solo

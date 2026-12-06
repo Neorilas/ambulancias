@@ -35,12 +35,12 @@ function Due({ proxima, umbralAviso = 30 }) {
  * El backend solo manda el recuento a quien puede ver las incidencias: sin el
  * campo no se pinta nada.
  */
-/** Marca «Falta material» (v50): la última revisión del vehículo traía faltas. Solo llega con `veFlota`. */
+/** Marca «Falta material» (v50/v51): alguna revisión del vehículo tiene faltas sin reponer. Solo llega con `veFlota`. */
 function FaltaMaterial({ vehicle }) {
   if (!(Number(vehicle.material_faltan) > 0)) return null;
   return (
     <span className="badge-red whitespace-nowrap" data-testid="falta-material"
-          title="En la última revisión de material de esta ambulancia faltaba algo. Se quita sola cuando una revisión posterior sale completa">
+          title="En una revisión de material de esta ambulancia faltaba algo y aún no se ha marcado como repuesto (pantalla Reposición)">
       Falta material
     </span>
   );

@@ -83,6 +83,28 @@ describe('ResumenRevisionMaterial', () => {
     expect(screen.getByText('«Se quedó en la base»')).toBeInTheDocument();
   });
 
+  it('con faltas dice si está pendiente de reponer o quién la repuso y cuándo (v51)', () => {
+    const base = {
+      faltan: 1, nota: 'Se quedó en la base', created_at: '2026-12-06T08:00:00.000Z', user: null,
+      items: [{ nombre: 'DESA', presente: false }],
+    };
+    const { rerender } = render(<ResumenRevisionMaterial revision={base} />);
+    expect(screen.getByText('Pendiente de reponer')).toBeInTheDocument();
+
+    rerender(<ResumenRevisionMaterial revision={{
+      ...base, repuesto_at: '2026-12-07T09:00:00.000Z', repuesto_por: { id: 7, nombre: 'Marta', apellidos: 'Gil' },
+    }} />);
+    expect(screen.queryByText('Pendiente de reponer')).not.toBeInTheDocument();
+    expect(screen.getByText(/Repuesto por Marta Gil el /)).toBeInTheDocument();
+  });
+
+  it('todo presente no habla de reponer', () => {
+    render(<ResumenRevisionMaterial revision={{
+      faltan: 0, nota: null, created_at: '2026-12-06T08:00:00.000Z', user: null, items: [{ nombre: 'Pulsi', presente: true }],
+    }} />);
+    expect(screen.queryByText(/reponer|Repuesto/)).not.toBeInTheDocument();
+  });
+
   it('sin revisión no pinta nada', () => {
     const { container } = render(<ResumenRevisionMaterial revision={null} />);
     expect(container).toBeEmptyDOMElement();

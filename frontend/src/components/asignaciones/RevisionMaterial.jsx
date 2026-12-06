@@ -104,12 +104,15 @@ export default function RevisionMaterial({ valor, onChange, onProductos, mostrar
 /**
  * Lo ya guardado (solo lectura), para la ficha de la asignación y para el
  * asistente cuando la revisión ya está en el servidor.
- * `revision`: `{ faltan, nota, created_at, user, items: [{ nombre, presente }] }` o null.
+ * `revision`: `{ faltan, nota, created_at, user, repuesto_at, repuesto_por, items: [{ nombre, presente }] }` o null.
+ * Con faltas dice si ya se repuso (v51) o sigue pendiente; la revisión en sí no cambia.
  */
 export function ResumenRevisionMaterial({ revision, titulo }) {
   if (!revision) return null;
   const faltan = (revision.items || []).filter(i => !i.presente);
   const quien = revision.user ? `${revision.user.nombre} ${revision.user.apellidos || ''}`.trim() : null;
+  const repuestoPor = revision.repuesto_por
+    ? `${revision.repuesto_por.nombre} ${revision.repuesto_por.apellidos || ''}`.trim() : null;
   return (
     <div className="space-y-1" data-testid="resumen-revision">
       {titulo && <p className="text-xs font-semibold uppercase text-neutral-500">{titulo}</p>}
@@ -120,6 +123,13 @@ export function ResumenRevisionMaterial({ revision, titulo }) {
           <p className="font-medium">Faltaba: {faltan.map(i => i.nombre).join(', ')}</p>
         </div>
       )}
+      {faltan.length > 0 && (revision.repuesto_at ? (
+        <p className="text-sm text-ok-700 font-medium">
+          Repuesto{repuestoPor ? ` por ${repuestoPor}` : ''} el {formatDateTime(revision.repuesto_at)}
+        </p>
+      ) : (
+        <p className="text-sm text-warn-700 font-medium">Pendiente de reponer</p>
+      ))}
       {revision.nota && <p className="text-sm text-neutral-700 italic">«{revision.nota}»</p>}
       <p className="text-xs text-neutral-500">
         {quien ? `${quien} · ` : ''}{formatDateTime(revision.created_at)}

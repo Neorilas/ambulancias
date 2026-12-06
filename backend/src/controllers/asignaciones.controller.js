@@ -814,7 +814,7 @@ async function listAsignaciones(req, res, next) {
               -- Material que faltaba en la revisión de inicio y/o fin (v50).
               -- Sin parámetros: no descoloca los parámetros de arriba.
               (SELECT SUM(rm.faltan) FROM asignacion_revisiones_material rm
-                WHERE rm.asignacion_id = al.id) AS material_faltas,
+                WHERE rm.asignacion_id = al.id AND rm.repuesto_at IS NULL) AS material_faltas,
               -- 'pegado' / 'sin_fin' si hay que revisarla (marcarFinEventoEnBase);
               -- NULL para quien no es de la oficina (veRevisionFinEvento).
               ${revision ? SQL_REVISAR_FIN_EVENTO : 'NULL'} AS revisar_fin_evento

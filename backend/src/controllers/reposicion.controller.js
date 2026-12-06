@@ -7,9 +7,16 @@
  * administración o un gestor lo marca «Repuesto». El menú enseña cuántos hay
  * pendientes.
  *
- * GET    /reposicion?estado=pendiente|repuesto   lista
- * GET    /reposicion/pendientes                  { pendientes: n } (contador del menú)
- * POST   /reposicion/:id/repuesto                marca repuesto
+ * Desde la v51 también las faltas de la revisión de material (§2.11 «Faltas
+ * de la revisión»): cada revisión con `faltan > 0` queda pendiente hasta que
+ * alguien la marca «Repuesto». El contador del menú suma las dos cosas.
+ *
+ * GET    /reposicion?estado=pendiente|repuesto   lista (cierres con gasto)
+ * GET    /reposicion/pendientes                  { pendientes: n } (contador del menú: gasto + faltas)
+ * GET    /reposicion/faltas?estado=...           lista (revisiones con faltas)
+ * POST   /reposicion/faltas/:id/repuesto         marca la revisión repuesta (:id = id de la revisión)
+ * DELETE /reposicion/faltas/:id/repuesto         deshace la marca
+ * POST   /reposicion/:id/repuesto                marca repuesto (:id = asignación)
  * DELETE /reposicion/:id/repuesto                deshace la marca (pulsado por error)
  */
 
@@ -22,6 +29,9 @@ const { logAudit } = require('./admin.controller');
 const { huboGastoMaterial } = require('../utils/gastoMaterial');
 
 const LIMITE_REPUESTOS = 100;
+
+// Revisiones de material con faltas de asignaciones que siguen vivas
+const WHERE_FALTA = `rm.faltan > 0 AND al.deleted_at IS NULL`;
 
 // Solo cierres de verdad: ni borrados ni de trabajos borrados
 const WHERE_BASE = `al.estado = 'finalizada' AND al.deleted_at IS NULL AND al.gasto_material = 1`;
@@ -51,7 +61,12 @@ async function contarPendientes() {
   const [rows] = await query(
     `SELECT COUNT(*) AS n FROM asignaciones_libres al
       WHERE ${WHERE_BASE} AND al.material_repuesto_at IS NULL`);
-  return Number(rows[0]?.n || 0);
+  const [faltas] = await query(
+    `SELECT COUNT(*) AS n
+       FROM asignacion_revisiones_material rm
+       JOIN asignaciones_libres al ON al.id = rm.asignacion_id
+      WHERE ${WHERE_FALTA} AND rm.repuesto_at IS NULL`);
+  return Number(rows[0]?.n || 0) + Number(faltas[0]?.n || 0);
 }
 
 // GET /reposicion/pendientes
@@ -169,7 +184,108 @@ async function cambiarMarca(req, res, next, repuesto) {
   } catch (err) { next(err); }
 }
 
+// GET /reposicion/faltas?estado=pendiente|repuesto
+async function listFaltas(req, res, next) {
+  try {
+    const estado = req.query.estado || 'pendiente';
+    if (!['pendiente', 'repuesto'].includes(estado)) return error(res, 'estado tiene que ser pendiente o repuesto', 400);
+    const repuesto = estado === 'repuesto';
+
+    const [rows] = await query(
+      `SELECT rm.id, rm.asignacion_id, rm.momento, rm.faltan, rm.nota, rm.created_at,
+              rm.repuesto_at, al.trabajo_id, al.vehicle_id,
+              v.matricula, v.alias AS vehiculo_alias,
+              t.identificador AS trabajo_identificador, t.nombre AS trabajo_nombre,
+              ru.nombre AS revisado_por_nombre, ru.apellidos AS revisado_por_apellidos,
+              rp.nombre AS repuesto_por_nombre, rp.apellidos AS repuesto_por_apellidos
+         FROM asignacion_revisiones_material rm
+         JOIN asignaciones_libres al ON al.id = rm.asignacion_id
+         LEFT JOIN vehicles v  ON v.id  = al.vehicle_id
+         LEFT JOIN trabajos t  ON t.id  = al.trabajo_id
+         LEFT JOIN users    ru ON ru.id = rm.user_id
+         LEFT JOIN users    rp ON rp.id = rm.repuesto_por
+        WHERE ${WHERE_FALTA}
+          AND rm.repuesto_at IS ${repuesto ? 'NOT NULL' : 'NULL'}
+        ORDER BY ${repuesto ? 'rm.repuesto_at DESC, rm.id DESC' : 'rm.created_at DESC, rm.id DESC'}
+        ${repuesto ? `LIMIT ${LIMITE_REPUESTOS}` : ''}`);
+
+    // Qué faltaba: una sola consulta para todas las revisiones
+    const faltaban = new Map();
+    if (rows.length) {
+      const ids = rows.map(r => r.id);
+      const [items] = await query(
+        `SELECT revision_id, nombre FROM asignacion_revision_material_items
+          WHERE revision_id IN (${ids.map(() => '?').join(',')}) AND presente = 0
+          ORDER BY revision_id, producto_id`, ids);
+      for (const it of items || []) {
+        if (!faltaban.has(it.revision_id)) faltaban.set(it.revision_id, []);
+        faltaban.get(it.revision_id).push(it.nombre);
+      }
+    }
+
+    const nombre = (n, a) => [n, a].filter(Boolean).join(' ') || null;
+    return success(res, rows.map(r => ({
+      id:            r.id,
+      asignacion_id: r.asignacion_id,
+      momento:       r.momento,
+      faltan:        Number(r.faltan),
+      nota:          r.nota,
+      created_at:    r.created_at,
+      revisado_por:  nombre(r.revisado_por_nombre, r.revisado_por_apellidos),
+      vehiculo:      r.vehicle_id ? { id: r.vehicle_id, matricula: r.matricula, alias: r.vehiculo_alias } : null,
+      trabajo:       r.trabajo_id ? { id: r.trabajo_id, identificador: r.trabajo_identificador, nombre: r.trabajo_nombre } : null,
+      faltaban:      faltaban.get(r.id) || [],
+      repuesto_at:   r.repuesto_at,
+      repuesto_por:  r.repuesto_at ? nombre(r.repuesto_por_nombre, r.repuesto_por_apellidos) : null,
+    })));
+  } catch (err) { next(err); }
+}
+
+// :id = id de la REVISIÓN (no de la asignación)
+async function cambiarMarcaFalta(req, res, next, repuesto) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return error(res, 'Id no válido', 400);
+
+    const [filas] = await query(
+      `SELECT rm.id, rm.asignacion_id, rm.momento, v.matricula
+         FROM asignacion_revisiones_material rm
+         JOIN asignaciones_libres al ON al.id = rm.asignacion_id
+         LEFT JOIN vehicles v ON v.id = al.vehicle_id
+        WHERE rm.id = ? AND ${WHERE_FALTA}`, [id]);
+    if (!filas.length) return notFound(res, 'No hay material que falte en esa revisión');
+
+    // La condición va en el WHERE: dos «Repuesto» a la vez no pisan quién lo marcó
+    const [r] = repuesto
+      ? await query(
+          `UPDATE asignacion_revisiones_material SET repuesto_at = ?, repuesto_por = ?
+            WHERE id = ? AND repuesto_at IS NULL`, [ahora(), req.user.id, id])
+      : await query(
+          `UPDATE asignacion_revisiones_material SET repuesto_at = NULL, repuesto_por = NULL
+            WHERE id = ? AND repuesto_at IS NOT NULL`, [id]);
+
+    if (r?.affectedRows) {
+      logAudit({
+        userId:     req.user.id,
+        userInfo:   req.user.username,
+        action:     repuesto ? 'falta_material_repuesta' : 'falta_material_repuesta_deshecha',
+        entityType: 'asignacion', entityId: filas[0].asignacion_id,
+        details:    { vehiculo: filas[0].matricula || null, momento: filas[0].momento, revision_id: id },
+        ip:         req.ip,
+      });
+    }
+    return success(res, { id, repuesto, pendientes: await contarPendientes() },
+      repuesto ? 'Material marcado como repuesto' : 'Vuelve a estar pendiente');
+  } catch (err) { next(err); }
+}
+
+const marcarFaltaRepuesta   = (req, res, next) => cambiarMarcaFalta(req, res, next, true);
+const desmarcarFaltaRepuesta = (req, res, next) => cambiarMarcaFalta(req, res, next, false);
+
 const marcarRepuesto   = (req, res, next) => cambiarMarca(req, res, next, true);
 const desmarcarRepuesto = (req, res, next) => cambiarMarca(req, res, next, false);
 
-module.exports = { listReposicion, pendientes, marcarRepuesto, desmarcarRepuesto, contarPendientes };
+module.exports = {
+  listReposicion, pendientes, marcarRepuesto, desmarcarRepuesto, contarPendientes,
+  listFaltas, marcarFaltaRepuesta, desmarcarFaltaRepuesta,
+};

@@ -594,7 +594,7 @@ describe('trabajos.controller', () => {
       const res = mockRes();
       await listTrabajos(mockReq({ query: {}, user: admin }), res, mockNext());
       const [sql] = query.mock.calls[1];
-      expect(sql).toMatch(/rm\.faltan > 0\) AS asignaciones_falta_material/);
+      expect(sql).toMatch(/rm\.faltan > 0\s+AND rm\.repuesto_at IS NULL\) AS asignaciones_falta_material/);
       expect(res._json.data[0].asignaciones_falta_material).toBe(1);
 
       query.mockReset();

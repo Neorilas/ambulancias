@@ -158,7 +158,7 @@ describe('vehicles.controller', () => {
       const res = mockRes();
       await listVehicles(req, res, mockNext());
       const sql = query.mock.calls[1][0];
-      expect(sql).toMatch(/FROM asignacion_revisiones_material rm[\s\S]*ORDER BY rm\.created_at DESC, rm\.id DESC LIMIT 1\) AS material_faltan/);
+      expect(sql).toMatch(/FROM asignacion_revisiones_material rm[\s\S]*rm\.faltan > 0 AND rm\.repuesto_at IS NULL\) AS material_faltan/);
       expect(res._json.data[0].material_faltan).toBe(2);
 
       query.mockReset();

@@ -1771,6 +1771,26 @@ const MIGRATIONS = [
       }
     },
   },
+
+  {
+    name: 'v51_revision_material_repuesto',
+    description: 'Faltas de la revisión de material: marca «repuesto» por revisión (quién y cuándo)',
+    async run() {
+      // MAPA_CODIGO.md §2.11 «Faltas de la revisión (v51)».
+      await ensureColumn('asignacion_revisiones_material', 'repuesto_at',
+        `ALTER TABLE asignacion_revisiones_material
+           ADD COLUMN repuesto_at DATETIME NULL DEFAULT NULL
+             COMMENT 'UTC. Cuándo se repuso lo que faltaba; NULL = pendiente'`);
+      await ensureColumn('asignacion_revisiones_material', 'repuesto_por',
+        `ALTER TABLE asignacion_revisiones_material
+           ADD COLUMN repuesto_por INT UNSIGNED NULL DEFAULT NULL,
+           ADD CONSTRAINT fk_rev_mat_repuesto_por FOREIGN KEY (repuesto_por)
+             REFERENCES users (id) ON DELETE SET NULL`);
+      await ensureIndex('asignacion_revisiones_material', 'idx_rev_mat_pendiente',
+        `ALTER TABLE asignacion_revisiones_material
+           ADD INDEX idx_rev_mat_pendiente (faltan, repuesto_at)`);
+    },
+  },
 ];
 
 // Corte de la v48: lo cerrado antes de esta fecha (UTC) se da por repuesto.

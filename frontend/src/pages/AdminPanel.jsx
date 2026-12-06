@@ -99,6 +99,8 @@ const ACTION_LABEL = {
   recuento_material_producto: 'Apuntó el recuento de un producto del almacén',
   material_repuesto:          'Marcó como repuesto el material gastado en un servicio',
   material_repuesto_deshecho: 'Devolvió a pendiente el material gastado en un servicio',
+  falta_material_repuesta:    'Marcó como repuesto el material que faltaba en una revisión',
+  falta_material_repuesta_deshecha: 'Devolvió a pendiente el material que faltaba en una revisión',
   // La hace el buzón de facturas@ (user_info «sistema (buzón de facturas)»).
   import_factura:      'Llegó una factura por correo',
 };

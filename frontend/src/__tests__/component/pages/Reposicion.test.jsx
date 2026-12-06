@@ -3,7 +3,10 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 
 vi.mock('../../../services/reposicion.service.js', () => ({
-  reposicionService: { list: vi.fn(), pendientes: vi.fn(), marcarRepuesto: vi.fn(), deshacer: vi.fn() },
+  reposicionService: {
+    list: vi.fn(), pendientes: vi.fn(), marcarRepuesto: vi.fn(), deshacer: vi.fn(),
+    faltas: vi.fn(), marcarFaltaRepuesta: vi.fn(), deshacerFalta: vi.fn(),
+  },
   EVENTO_REPOSICION: 'reposicion:pendientes',
 }));
 
@@ -20,6 +23,16 @@ const PENDIENTES = [
     cerrado_por: 'Luis Gil', equipo: [],
     vehiculo: { id: 7, matricula: '5678DEF', alias: null }, solo_personal: false,
     trabajo: null, repuesto_at: null, repuesto_por: null },
+];
+
+const FALTAS = [
+  { id: 77, asignacion_id: 601, momento: 'fin', faltan: 2, nota: 'Se rompió el tensiómetro', created_at: '2026-12-05T10:00:00Z',
+    revisado_por: 'Ana Pérez', vehiculo: { id: 9, matricula: '9999ZZZ', alias: 'UVI 9' },
+    trabajo: { id: 40, identificador: 'TRB-2026-0040', nombre: 'Concierto' },
+    faltaban: ['Pulsi', 'DESA'], repuesto_at: null, repuesto_por: null },
+  { id: 78, asignacion_id: 602, momento: 'inicio', faltan: 1, nota: null, created_at: '2026-12-04T10:00:00Z',
+    revisado_por: null, vehiculo: { id: 3, matricula: '1234ABC', alias: 'UVI 5' },
+    trabajo: null, faltaban: ['Fonendo'], repuesto_at: null, repuesto_por: null },
 ];
 
 function Avisos() {
@@ -40,6 +53,7 @@ describe('Reposicion', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     reposicionService.list.mockImplementation(async (estado) => (estado === 'repuesto' ? [] : PENDIENTES));
+    reposicionService.faltas.mockResolvedValue([]);
   });
 
   it('cada pendiente enseña la ambulancia, lo que escribió el equipo y el trabajo', async () => {
@@ -93,6 +107,76 @@ describe('Reposicion', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Deshacer' })[0]);
     expect(await screen.findByText('Vuelve a estar pendiente')).toBeInTheDocument();
     expect(reposicionService.deshacer).toHaveBeenCalledWith(501);
+  });
+
+  it('pinta el bloque «Falta en la revisión» con ambulancia, lo que faltaba y el enlace al trabajo', async () => {
+    reposicionService.faltas.mockResolvedValue(FALTAS);
+    montar();
+    expect(await screen.findByRole('heading', { name: 'Falta en la revisión' })).toBeInTheDocument();
+    const lista = screen.getByRole('list', { name: 'Faltas pendientes de reponer' });
+    const tarjetas = within(lista).getAllByRole('listitem');
+    expect(tarjetas).toHaveLength(2);
+    const primera = within(tarjetas[0]);
+    expect(primera.getByTestId('ambulancia-falta')).toHaveTextContent('UVI 9');
+    expect(primera.getByText('Al finalizar')).toBeInTheDocument();
+    expect(primera.getByText('Pulsi, DESA')).toBeInTheDocument();
+    expect(primera.getByText('«Se rompió el tensiómetro»')).toBeInTheDocument();
+    expect(primera.getByRole('link', { name: /TRB-2026-0040/ })).toHaveAttribute('href', '/trabajos/40?ver=601');
+    expect(primera.getByText('Ana Pérez')).toBeInTheDocument();
+    // Sin trabajo, enlace a la asignación
+    expect(within(tarjetas[1]).getByRole('link', { name: /sin trabajo/ })).toHaveAttribute('href', '/asignaciones/602');
+    // La pestaña cuenta gasto + faltas
+    expect(screen.getByRole('button', { name: 'Pendientes (4)' })).toBeInTheDocument();
+  });
+
+  it('«Repuesto» en una falta llama al servicio con el id de la revisión y quita la tarjeta', async () => {
+    reposicionService.faltas.mockResolvedValue(FALTAS);
+    reposicionService.marcarFaltaRepuesta.mockResolvedValue({ id: 77, repuesto: true, pendientes: 3 });
+    montar();
+    const lista = await screen.findByRole('list', { name: 'Faltas pendientes de reponer' });
+    fireEvent.click(within(within(lista).getAllByRole('listitem')[0]).getByRole('button', { name: 'Repuesto' }));
+
+    expect(await screen.findByText('UVI 9: material repuesto')).toBeInTheDocument();
+    expect(reposicionService.marcarFaltaRepuesta).toHaveBeenCalledWith(77);
+    expect(reposicionService.marcarRepuesto).not.toHaveBeenCalled();
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Faltas pendientes de reponer' })).getAllByRole('listitem')).toHaveLength(1));
+    // El gasto no se toca
+    expect(within(screen.getByRole('list', { name: 'Pendientes de reponer' })).getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('en «Repuestos» las faltas dicen quién y cuándo y se pueden deshacer', async () => {
+    reposicionService.faltas.mockImplementation(async (estado) => (estado === 'repuesto'
+      ? [{ ...FALTAS[0], repuesto_at: '2026-12-06T09:00:00Z', repuesto_por: 'Marta Ruiz' }] : []));
+    reposicionService.deshacerFalta.mockResolvedValue({ id: 77, repuesto: false, pendientes: 1 });
+    montar('/reposicion?apartado=repuesto');
+
+    expect(await screen.findByText(/Repuesto por Marta Ruiz/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Deshacer' }));
+    expect(await screen.findByText('Vuelve a estar pendiente')).toBeInTheDocument();
+    expect(reposicionService.deshacerFalta).toHaveBeenCalledWith(77);
+  });
+
+  it('el filtro por ambulancia vale también para las faltas', async () => {
+    reposicionService.faltas.mockResolvedValue(FALTAS);
+    montar();
+    await screen.findByRole('list', { name: 'Faltas pendientes de reponer' });
+    fireEvent.click(within(screen.getByRole('group', { name: 'Filtrar por ambulancia' })).getByRole('button', { name: /UVI 9/ }));
+    expect(within(screen.getByRole('list', { name: 'Faltas pendientes de reponer' })).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByRole('list', { name: 'Pendientes de reponer' })).not.toBeInTheDocument();
+  });
+
+  it('sin faltas pero con gasto: «No falta nada en las revisiones»', async () => {
+    montar();
+    expect(await screen.findByText('No falta nada en las revisiones')).toBeInTheDocument();
+  });
+
+  it('si fallan las faltas, el gasto se ve y hay «Reintentar»', async () => {
+    reposicionService.faltas.mockRejectedValueOnce(new Error('x')).mockResolvedValue(FALTAS);
+    montar();
+    expect(await screen.findByText('No se pudieron cargar las faltas de la revisión', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(2); // el gasto sigue ahí
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByRole('list', { name: 'Faltas pendientes de reponer' })).toBeInTheDocument();
   });
 
   it('sin pendientes lo dice', async () => {

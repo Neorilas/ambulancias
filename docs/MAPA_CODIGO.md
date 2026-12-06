@@ -94,7 +94,7 @@ tablas de abajo listan la ruta **sin** ese prefijo.
 | `/features` | `features.routes.js` | `features.controller.js` | GET `/active` (todos) · GET `/` y PUT `/:key` (superadmin) |
 | `/push` | `push.routes.js` | `push.controller.js` | GET `/vapid-public-key` · POST `/estado` (el GET con `?endpoint=` se retiró el 2026-10-12: el endpoint en la query acababa en el log de peticiones, y en PRO no se usaba desde el 22-sep) · POST/DELETE `/subscribe` · POST `/test`. Cualquier autenticado (hasta 2026-09-25 exigía `MANAGE_TRABAJOS`); cada endpoint solo toca las suscripciones del propio usuario. **Todo `/push` da 403 impersonando** (§6.3) |
 | `/almacen` | `almacen.routes.js` | `almacen.controller.js` | GET/POST `/productos` · GET/PUT `/productos/:id` · PUT `/lotes/:id` (corregir caducidad) · POST `/lotes/:id/recuento` · POST `/productos/:id/recuento` (todos los lotes de una vez) · GET/POST `/movimientos`. **Solo administrador y superadmin, y oculto para el resto (gestor incluido): 404 como una ruta inexistente** (`ocultarSalvoRoles`), como Facturas. §2.10 |
-| `/reposicion` | `reposicion.routes.js` | `reposicion.controller.js` | GET `/?estado=pendiente|repuesto` · GET `/pendientes` (`{ pendientes }`, contador del menú) · POST `/:id/repuesto` · DELETE `/:id/repuesto` (deshacer). **Administrador, gestor y superadmin; oculto para el resto** (404, `ocultarSalvoRoles`; clase `oculta_gestion` en `autorizacion-rutas.test.js`). §2.11 |
+| `/reposicion` | `reposicion.routes.js` | `reposicion.controller.js` | GET `/?estado=pendiente|repuesto` · GET `/pendientes` (`{ pendientes }`, contador del menú: gasto + faltas) · GET `/faltas?estado=pendiente|repuesto` · POST/DELETE `/faltas/:id/repuesto` (v51, `:id` = id de la **revisión**; van antes de `/:id/repuesto`) · POST `/:id/repuesto` · DELETE `/:id/repuesto` (deshacer; `:id` = asignación). **Administrador, gestor y superadmin; oculto para el resto** (404, `ocultarSalvoRoles`; clase `oculta_gestion` en `autorizacion-rutas.test.js`). §2.11 |
 | `/csp-report` | `index.js` (directo) | `csp.controller.js` | POST público: informes de la CSP del frontend (`report-uri` del `.htaccess`). Solo log (`CSP: <directiva> ha bloqueado …`; la CSP es obligatoria desde 2026-10-12, §9), sin BD, URLs sin query, cada violación una vez por hora |
 | `/errores-cliente` | `index.js` (directo) | `erroresCliente.controller.js` | POST con sesión (`authenticate` + `erroresClienteLimiter`, 4/min por usuario, cuerpo ≤ 256 KB → 413, medido sobre el cuerpo **ya parseado** (`topeErroresCliente`): mirar `content-length` se esquivaba con `Transfer-Encoding: chunked`; un `express.json` en la ruta no valdría, el global de 10 MB ya ha parseado). **Tope diario: `TOPE_DIARIO` = 200 filas por usuario en 24 h**, contadas en `error_logs`; lo que pasa se descarta con 202 (un 429/503 haría que la app reintentase sin fin). Sin él, una cuenta metía ~1,3 GB al día y la tabla entra entera en cada backup. Stack recortado a 4000: lote de hasta 20 errores de la app → `error_logs` con `origen = 'cliente'`, el usuario, el user-agent y `ocurrido_at` (reloj del móvil, solo si cae en los últimos 7 días). URL sin query también en el servidor. Lo inválido se descarta (202); si había algo válido y la BD no guardó nada, **503** para que la app conserve la cola |
 | `/flota` | `flota.routes.js` | `flota.controller.js` | GET `/ubicaciones` (mapa de flota). **Superadmin siempre; administradores solo con el flag `menu_flota`** (§2.6) |
@@ -1115,6 +1115,43 @@ pendientes. Auditoría: `material_repuesto` y `material_repuesto_deshecho`
 `asignacion_material`: es solo la marca de que alguien rellenó la
 ambulancia.
 
+#### Faltas de la revisión (v51, 2026-12-06, v9.1.0)
+
+Continuación de la revisión de material (§6.1, v50). Petición del usuario:
+«una forma de ver qué trabajo ha indicado que falta material, y una forma de
+desactivar la alerta cuando el material sea repuesto». Es el bloque **«Falta
+en la revisión»** de esta misma pantalla, encima del de gasto en cada apartado
+(`TarjetaFalta` en `Reposicion.jsx`): una tarjeta por revisión (inicio o fin)
+con `faltan > 0` sin reponer, con la ambulancia en grande, el momento, lo que
+faltaba, la nota, quién revisó y el trabajo (`/trabajos/:id?ver=<asignación>`;
+sin trabajo, `/asignaciones/:id`). Endpoints en §2.2.
+- **Por qué aquí:** es donde administración ya mira qué hay que reponer y ya
+  tenía el patrón «Repuesto» / «Deshacer». El contador del menú suma las dos
+  cosas (`contarPendientes`: cierres con gasto + revisiones con faltas, dos
+  COUNT; `pendientes` sigue siendo un solo número).
+- **Por qué a mano y por revisión:** `asignacion_revisiones_material.repuesto_at`
+  / `repuesto_por` (v51, índice `idx_rev_mat_pendiente (faltan, repuesto_at)`).
+  Una revisión de fin completa **no** quita sola lo que faltaba al empezar:
+  nadie ha repuesto nada por el mero hecho de volver a mirar. La marca va con
+  la condición en el WHERE (dos «Repuesto» a la vez no pisan quién lo marcó),
+  igual que la del gasto. «Deshacer» en «Repuestos» (los últimos 100).
+- **La marca solo toca la alerta, no la revisión:** esta sigue siendo
+  evidencia. La ficha de la asignación enseña la revisión entera y añade
+  «Repuesto por X el …» (verde) o «Pendiente de reponer» (ámbar) si hubo faltas.
+- **Sustituye el criterio de vehículos de la v50** («la última revisión tiene
+  faltas, se quita sola»), que el usuario no había confirmado: ahora
+  `listVehicles.material_faltan` es la suma de faltas **sin reponer** de ese
+  vehículo. Misma regla en `material_faltas` (asignaciones) y
+  `asignaciones_falta_material` (trabajos): `AND rm.repuesto_at IS NULL`.
+  Las asignaciones borradas (`deleted_at`) no cuentan en ningún sitio.
+- Auditoría: `falta_material_repuesta` y `falta_material_repuesta_deshecha`
+  (`entityType 'asignacion'`, `entityId` = asignación, `details` con vehículo,
+  momento y `revision_id`; en `ACTION_LABEL` de `AdminPanel`). El push de la
+  v50 no cambia.
+- **Trampa:** los ids de las dos listas son de tablas distintas (asignación en
+  el gasto, revisión en las faltas); `Reposicion.jsx` los distingue al marcar
+  `ocupado` y al quitar la tarjeta. El filtro por ambulancia vale para las dos.
+
 ### 2.9 Mantenimiento cada 15.000 km (2026-10-12)
 
 Petición del usuario: el mantenimiento toca cada 15.000 km, se avisa como la
@@ -1801,7 +1838,7 @@ vehicles 1─N vehicle_incidencias (trabajo_id?, reported_by) 1─N incidencia_c
 vehicles 1─N vehicle_revisiones
 material_productos 1─N material_lotes 1─N material_movimientos (cantidad con signo; vehicle_id = salida a esa ambulancia, v44)
 asignaciones_libres 1─N asignacion_material N─1 material_productos (gastado al cerrar; no toca el stock, v45)
-asignaciones_libres 1─N asignacion_revisiones_material (UNIQUE asignación+momento 'inicio'|'fin', ON DELETE CASCADE) 1─N asignacion_revision_material_items N─1 revision_material_productos (v50, revisión de material: §6.1; el item copia el nombre del producto)
+asignaciones_libres 1─N asignacion_revisiones_material (UNIQUE asignación+momento 'inicio'|'fin', ON DELETE CASCADE) 1─N asignacion_revision_material_items N─1 revision_material_productos (v50, revisión de material: §6.1; el item copia el nombre del producto; v51: la cabecera lleva `repuesto_at`/`repuesto_por`, §2.11 «Faltas de la revisión»)
 vehicles 1─N facturas (vehicle_id, v36: de mantenimiento; NULL = de proveedor) ─N:1 vehicle_revisiones (revision_id, opcional)
 users    1─N push_subscriptions (una por navegador; endpoint único, ON DELETE CASCADE)
 trabajos N:M vehicles (trabajo_vehiculos: estado, inicio_real_at, finalizado_at, km, motivo)
@@ -1913,7 +1950,7 @@ los usuarios que ya estaban borrados antes del fix.
 3. Test en `backend/src/__tests__/unit/config/migrations.test.js`.
 4. Probar desde cero con `/verifica` (BD local vacía).
 
-Última migración: **v50_revision_material** (tras v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
+Última migración: **v51_revision_material_repuesto** (tras v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
 y no existe en el código.)
 
@@ -2901,10 +2938,11 @@ RevisionMaterial.jsx` + `utils/revisionMaterial.js`, y los dos asistentes.
   (visible para todo el que ve la ficha); marca «Falta material» en
   `AsignacionList` (`material_faltas`, solo `canManageTrabajos()`), en
   `TrabajoList` (`asignaciones_falta_material`, NULL salvo gestión) y en
-  `VehicleList` (`material_faltan`, solo `veFlota`: **la última revisión del
-  vehículo** tiene faltas; se quita sola cuando una posterior sale completa —
-  criterio elegido por el plan, no dicho por el usuario—; en trabajos y
-  asignaciones es histórico, no «pendiente»). Push `avisarFaltaMaterial` a
+  `VehicleList` (`material_faltan`, solo `veFlota`). **Desde la v51 las tres
+  marcas cuentan solo faltas sin reponer** (`repuesto_at IS NULL`; se quitan a
+  mano en `/reposicion`, §2.11 «Faltas de la revisión»): ya no hay el criterio
+  «la última revisión del vehículo» de la v50, y una revisión posterior
+  completa no quita la marca sola. Push `avisarFaltaMaterial` a
   administradores **solo la primera vez** que la asignación trae faltas: si la
   de inicio ya avisó, la de fin no repite (la ficha y las marcas sí la
   reflejan). Sin incidencia automática. Auditoría: `revision_material_inicio`
@@ -3446,7 +3484,7 @@ solo actúa en el navegador no es un control de acceso.
 | La pantalla en la que se entra en la app | Solo `rutaPortada` (`utils/portada.js`), que usa `PortadaInicio` (`App.jsx`). A ella llegan `/`, el `*`, los rebotes de `ProtectedRoute` y el login sin destino (`DESTINO_POR_DEFECTO` de `utils/destinoLogin.js`). No mandar a una ruta que `ProtectedRoute` rechace para ese usuario: bucle (§3.2); el último destino es `/perfil`, sin flag, y si falló la carga de flags la portada enseña el error. Una ruta nueva candidata a portada se añade también a `__tests__/component/pages/Portada.test.jsx`. La impersonación («Ver como») va aparte, a `/dashboard` (`recargarComoOtraIdentidad`) |
 | Colores grises o un fondo de panel | Si debe seguir el tema oscuro: variables de `index.css` (`:root` y `html[data-tema="oscuro"]`) + escalas de `tailwind.config.js`; paneles con `bg-superficie`. Reiniciar `npm run dev` tras tocar la config (§3.4 «Tema oscuro») |
 | Las facturas (un campo, quién las ve, el popup de subida) | Backend: `facturas.controller` (`COLUMNAS` + `DESDE`, nunca `SELECT *`) y `facturas.routes` (`ocultarSalvoRoles`). Frontend: `components/facturas/SubirFactura.jsx` lo usan **dos sitios**, la pantalla `Facturas` (proveedores) y la ficha del vehículo (`TabRevisiones`, mantenimiento, cargado con `lazy()`); lo compartido en `utils/facturas.js`. Quién las ve en la ficha va por rol (`veFacturas` en `VehicleHistory`), igual que el backend. Un chunk nuevo solo de administración, a `globIgnores` de `vite.config.js` (§2.8) |
-| La revisión de material (v50: lista, qué bloquea, dónde se ve) | `revision_material_productos` (migración nueva para cambiar la lista) → `services/revisionMaterial.service.js` (`normalizarRevision`, `exigeRevision`, `revisionInicioPendiente`) → `asignaciones.controller` (`registrarRevisionInicio`, `productosRevision`, guardas en `registrarLlegada`/`iniciarJornada`/`finalizarAsignacion`, candado de `updateAsignacion`, `getAsignacionCompleta`, `listAsignaciones` → `material_faltas`) + `trabajos.controller` (`leerAsignacionesDelTrabajo`, `listTrabajos` → `asignaciones_falta_material`) + `vehicles.controller.listVehicles` (`material_faltan`) + `avisosAsignacion.avisarFaltaMaterial` → `components/asignaciones/RevisionMaterial.jsx` + `utils/revisionMaterial.js` → `InicioAsignacion` (`seccionesInicio`), `FinalizacionAsignacion` (paso `revision`), `AsignacionDetalle` → `pasosAsignacion`/`textoEstadoAmbulancia`/`siguientePaso` → `AsignacionList`/`TrabajoList`/`VehicleList` (marca «Falta material») → `ACTION_LABEL` de `AdminPanel`. Tipos excluidos: `TIPOS_TRABAJO_SIN_REVISION_MATERIAL` (§6.1) |
+| La revisión de material (v50: lista, qué bloquea, dónde se ve) | `revision_material_productos` (migración nueva para cambiar la lista) → `services/revisionMaterial.service.js` (`normalizarRevision`, `exigeRevision`, `revisionInicioPendiente`) → `asignaciones.controller` (`registrarRevisionInicio`, `productosRevision`, guardas en `registrarLlegada`/`iniciarJornada`/`finalizarAsignacion`, candado de `updateAsignacion`, `getAsignacionCompleta`, `listAsignaciones` → `material_faltas`) + `trabajos.controller` (`leerAsignacionesDelTrabajo`, `listTrabajos` → `asignaciones_falta_material`) + `vehicles.controller.listVehicles` (`material_faltan`) + las tres marcas cuentan solo `repuesto_at IS NULL` (v51) y se quitan en `reposicion.controller` (`listFaltas`, `cambiarMarcaFalta`, contador) → bloque «Falta en la revisión» de `Reposicion.jsx` + `ResumenRevisionMaterial` (repuesto/pendiente) + `avisosAsignacion.avisarFaltaMaterial` → `components/asignaciones/RevisionMaterial.jsx` + `utils/revisionMaterial.js` → `InicioAsignacion` (`seccionesInicio`), `FinalizacionAsignacion` (paso `revision`), `AsignacionDetalle` → `pasosAsignacion`/`textoEstadoAmbulancia`/`siguientePaso` → `AsignacionList`/`TrabajoList`/`VehicleList` (marca «Falta material») → `ACTION_LABEL` de `AdminPanel`. Tipos excluidos: `TIPOS_TRABAJO_SIN_REVISION_MATERIAL` (§6.1) |
 | Un tipo de foto obligatoria | `backend/config/constants.js` **y** `frontend/utils/constants.js`; `CameraCapture`; `asignaciones.controller` (`getProgreso`, `finalizarAsignacion`); posiblemente ENUM `vehicle_images.tipo_imagen` (migración); `PERFIL_POR_TIPO` (`calidadFoto.js`) si necesita otro criterio de luz y `TIPOS_CON_ENCUADRE` (`encuadreVehiculo.js`) si es una vista exterior de la ambulancia |
 | La subida de fotos de evidencia (timeout, reintentos, mensaje sin cobertura) | `utils/subidaFotos.js` → `uploadEvidencia` de `asignaciones.service` → catch de `InicioAsignacion`, `FinalizacionAsignacion`. Antes de reintentar algo nuevo, comprobar que el backend lo trata como idempotente (§3.3) |
 | Qué fotos de inicio van en cada tanda (mecánica con «Guardar», carrocería después) | `IMAGEN_TIPOS_INICIO_MECANICA`/`_EXTERIOR` de `frontend/utils/constants.js` → `SECCIONES` (`guardar`) y `pasoInicial` de `InicioAsignacion` → `faltaSoloCarroceria` (`utils/pasosAsignacion.js`, que usan `AsignacionDetalle` y `textoEstadoAmbulancia`) (§3.7) |

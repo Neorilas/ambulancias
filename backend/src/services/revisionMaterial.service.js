@@ -99,9 +99,12 @@ async function guardarRevision(conn, { asignacionId, momento, items, faltan, not
 async function revisionesDe(asignacionId) {
   const [cabeceras] = await query(
     `SELECT rm.id, rm.momento, rm.faltan, rm.nota, rm.created_at,
-            u.id AS user_id, u.nombre AS user_nombre, u.apellidos AS user_apellidos
+            rm.repuesto_at,
+            u.id AS user_id, u.nombre AS user_nombre, u.apellidos AS user_apellidos,
+            rp.id AS rep_id, rp.nombre AS rep_nombre, rp.apellidos AS rep_apellidos
        FROM asignacion_revisiones_material rm
-       LEFT JOIN users u ON u.id = rm.user_id
+       LEFT JOIN users u  ON u.id  = rm.user_id
+       LEFT JOIN users rp ON rp.id = rm.repuesto_por
       WHERE rm.asignacion_id = ?`,
     [asignacionId]
   );
@@ -122,6 +125,9 @@ async function revisionesDe(asignacionId) {
       nota: c.nota,
       created_at: c.created_at,
       user: c.user_id ? { id: c.user_id, nombre: c.user_nombre, apellidos: c.user_apellidos } : null,
+      // v51: solo tiene sentido con faltas; NULL = pendiente de reponer
+      repuesto_at: c.repuesto_at || null,
+      repuesto_por: c.rep_id ? { id: c.rep_id, nombre: c.rep_nombre, apellidos: c.rep_apellidos } : null,
       items: (items || [])
         .filter(i => i.revision_id === c.id)
         .map(i => ({ producto_id: i.producto_id, nombre: i.nombre, presente: !!i.presente })),

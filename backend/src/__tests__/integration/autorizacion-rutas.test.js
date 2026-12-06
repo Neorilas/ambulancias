@@ -152,6 +152,9 @@ const ACCESO = {
   'POST /almacen/movimientos':         ['oculta'],
   'GET /reposicion/':                  ['oculta_gestion'],
   'GET /reposicion/pendientes':        ['oculta_gestion'],
+  'GET /reposicion/faltas':            ['oculta_gestion'],
+  'POST /reposicion/faltas/:id/repuesto':   ['oculta_gestion'],
+  'DELETE /reposicion/faltas/:id/repuesto': ['oculta_gestion'],
   'POST /reposicion/:id/repuesto':     ['oculta_gestion'],
   'DELETE /reposicion/:id/repuesto':   ['oculta_gestion'],
 };
