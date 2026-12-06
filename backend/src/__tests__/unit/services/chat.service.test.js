@@ -242,6 +242,72 @@ describe('chat.service', () => {
     });
   });
 
+  describe('participantes', () => {
+    const conMiembros = (cfg, filas, admins = []) => bd({
+      ...cfg,
+      extra: (sql) => {
+        if (/FROM trabajo_coordinadores tco/.test(sql) && /UNION ALL/.test(sql)) return [filas];
+        if (/como_administracion = 1/.test(sql) && /DISTINCT u\.id/.test(sql)) return [admins];
+        return null;
+      },
+    });
+
+    it('sin acceso (no miembro, previsto) → null, sin consultar miembros', async () => {
+      conMiembros({ conv: convTrabajo, trabajo: trabajo({ es_miembro: 0 }) }, [{ id: 99 }]);
+      expect(await chat.participantes(TECNICO, 5)).toBeNull();
+      expect(sqls().some(q => /UNION ALL/.test(q))).toBe(false);
+      conMiembros({ conv: convTrabajo, trabajo: trabajo({ estado: 'previsto' }) }, []);
+      expect(await chat.participantes(ADMIN, 5)).toBeNull();
+      bd({ conv: convAdm });
+      expect(await chat.participantes(SINROL, 6)).toBeNull();
+    });
+
+    it('trabajo: una fila por persona con Coordinador y ambulancias, y «Administración» al final', async () => {
+      conMiembros({ conv: convTrabajo, trabajo: trabajo() }, [
+        { id: 10, nombre: 'Ana', apellidos: 'Ruiz', coordinador: 0, ambulancia: 'SVB-1' },
+        { id: 10, nombre: 'Ana', apellidos: 'Ruiz', coordinador: 1, ambulancia: null },
+        { id: 10, nombre: 'Ana', apellidos: 'Ruiz', coordinador: 0, ambulancia: 'SVB-1' },
+        { id: 12, nombre: 'Pepe', apellidos: 'Sol', coordinador: 0, ambulancia: null },
+      ]);
+      const p = await chat.participantes(TECNICO, 5);
+      expect(p).toEqual([
+        { id: 10, nombre: 'Ana Ruiz', detalle: 'Coordinador · SVB-1', administracion: false, tu: true },
+        { id: 12, nombre: 'Pepe Sol', detalle: null, administracion: false, tu: false },
+        { id: null, nombre: 'Administración', detalle: null, administracion: true, tu: false },
+      ]);
+      const q = query.mock.calls.find(c => /UNION ALL/.test(c[0]));
+      expect(q[1]).toEqual([100, 100, 100, 100]);
+      expect(q[0]).toMatch(/estado IN \('programada','activa'\)/);
+      expect(q[0]).toMatch(/u\.activo = 1 AND u\.deleted_at IS NULL/);
+    });
+
+    it('administracion, el empleado: solo «Administración» y él, nunca nombres de admins', async () => {
+      const emp = { id: 10, nombre: 'Ana', apellidos: 'Ruiz', activo: 1, deleted_at: null };
+      conMiembros({ conv: convAdm, empleado: emp }, [], [{ id: 1, nombre: 'Marta', apellidos: 'Sanz' }]);
+      const p = await chat.participantes(TECNICO, 6);
+      expect(p).toEqual([
+        { id: null, nombre: 'Administración', detalle: null, administracion: true, tu: false },
+        { id: 10, nombre: 'Ana Ruiz', detalle: null, administracion: false, tu: true },
+      ]);
+      expect(JSON.stringify(p)).not.toMatch(/Marta/);
+      expect(sqls().some(q => /como_administracion = 1/.test(q))).toBe(false);
+    });
+
+    it('administracion, un admin: el empleado, «Administración» y los admins que han escrito', async () => {
+      const emp = { id: 10, nombre: 'Ana', apellidos: 'Ruiz', activo: 0, deleted_at: null };
+      conMiembros({ conv: convAdm, empleado: emp }, [], [
+        { id: 1, nombre: 'Marta', apellidos: 'Sanz' }, { id: 2, nombre: 'Gema', apellidos: 'Paz' },
+      ]);
+      const p = await chat.participantes(ADMIN, 6);
+      expect(p.map(x => [x.nombre, x.detalle, x.tu])).toEqual([
+        ['Ana Ruiz', 'Empleado · dado de baja', false],
+        ['Administración', null, false],
+        ['Marta Sanz', 'Administración · ha escrito', true],
+        ['Gema Paz', 'Administración · ha escrito', false],
+      ]);
+    });
+  });
+
   describe('enviar', () => {
     it('impersonando rechaza con 403 sin tocar la BD', async () => {
       bd();

@@ -61,6 +61,14 @@ export const chatService = {
     return api.get(`/chat/conversaciones/${id}/mensajes`, { params }).then(r => r.data.data);
   },
 
+  /**
+   * Quiénes están en la conversación: `[{ id, nombre, detalle, administracion, tu }]`.
+   * El backend ya recorta lo que no se ve (el empleado nunca recibe nombres de admins).
+   */
+  participantes(id) {
+    return api.get(`/chat/conversaciones/${id}/participantes`).then(r => r.data.data.participantes);
+  },
+
   async enviar(id, texto) {
     const data = (await api.post(`/chat/conversaciones/${id}/mensajes`, { texto })).data.data;
     refrescarMenu();

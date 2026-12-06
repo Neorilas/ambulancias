@@ -3,6 +3,7 @@ import { chatService } from '../../services/chat.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import { PageLoading } from '../common/LoadingSpinner.jsx';
 import CajaMensaje from './CajaMensaje.jsx';
+import { useParticipantes, BotonParticipantes, ListaParticipantes } from './Participantes.jsx';
 import { CHAT_SONDEO_MS } from '../../utils/constants.js';
 import { agruparPorDia, unirMensajes, ultimoId } from '../../utils/chat.js';
 import { formatDate, formatHora } from '../../utils/dateUtils.js';
@@ -153,6 +154,8 @@ export default function Conversacion({ id, onVolver, onNovedades }) {
     }
   };
 
+  const participantes = useParticipantes(id, estado === 'ok');
+
   const grupos = useMemo(() => agruparPorDia(mensajes), [mensajes]);
 
   return (
@@ -162,7 +165,9 @@ export default function Conversacion({ id, onVolver, onNovedades }) {
         <h2 className="flex-1 min-w-0 truncate text-[15px] font-semibold text-neutral-900">
           {info?.titulo || 'Chat'}
         </h2>
+        <BotonParticipantes lista={participantes.lista} abierto={participantes.abierto} onClick={participantes.alternar} />
       </div>
+      <ListaParticipantes lista={participantes.lista} abierto={participantes.abierto} />
 
       {estado === 'cargando' && <PageLoading />}
 

@@ -5,7 +5,7 @@ jest.mock('../../../services/chat.service', () => {
   return {
     ChatError,
     listar: jest.fn(), noLeidos: jest.fn(), abrirDeTrabajo: jest.fn(), abrirAdministracion: jest.fn(),
-    mensajes: jest.fn(), enviar: jest.fn(), marcarLeido: jest.fn(), difundir: jest.fn(),
+    mensajes: jest.fn(), participantes: jest.fn(), enviar: jest.fn(), marcarLeido: jest.fn(), difundir: jest.fn(),
   };
 });
 jest.mock('../../../utils/logger.utils', () => ({ info: jest.fn(), error: jest.fn(), warn: jest.fn() }));
@@ -60,6 +60,17 @@ describe('chat.controller', () => {
     r = res();
     await ctrl.abrirAdministracion(req(), r);
     expect(chat.abrirAdministracion).toHaveBeenLastCalledWith(USER, undefined);
+    expect(r.status).toHaveBeenCalledWith(404);
+  });
+
+  it('participantes → { participantes } o 404 sin acceso', async () => {
+    chat.participantes.mockResolvedValueOnce([{ nombre: 'Administración' }]).mockResolvedValueOnce(null);
+    let r = res();
+    await ctrl.participantes(req({ params: { id: '5' } }), r);
+    expect(chat.participantes).toHaveBeenCalledWith(USER, 5);
+    expect(r.json.mock.calls[0][0].data).toEqual({ participantes: [{ nombre: 'Administración' }] });
+    r = res();
+    await ctrl.participantes(req({ params: { id: '5' } }), r);
     expect(r.status).toHaveBeenCalledWith(404);
   });
 

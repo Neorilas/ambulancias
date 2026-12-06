@@ -163,6 +163,7 @@ const ACCESO = {
   'POST /chat/trabajos/:trabajoId/conversacion': ['controlador', 'chat.service.abrirDeTrabajo (miembro o Administración)'],
   'POST /chat/administracion/conversacion': ['controlador', 'chat.service.abrirAdministracion: solo la suya'],
   'GET /chat/conversaciones/:id/mensajes': ['controlador', 'chat.service.accesoConversacion'],
+  'GET /chat/conversaciones/:id/participantes': ['controlador', 'chat.service.accesoConversacion'],
   'POST /chat/conversaciones/:id/mensajes': ['controlador', 'chat.service.accesoConversacion'],
   'POST /chat/conversaciones/:id/leido': ['controlador', 'chat.service.accesoConversacion'],
   'POST /chat/administracion/:userId/conversacion': ['denegada'],
