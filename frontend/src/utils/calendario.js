@@ -88,7 +88,7 @@ export function textoPapel(e) {
     if (e.mi_papel === 'equipo')      return 'Vas en el equipo · solo personal, sin ambulancia';
   }
   switch (e.mi_papel) {
-    case 'responsable':    return `Llevas ${e.vehiculo}`;
+    case 'responsable':    return `Conduces ${e.vehiculo}`;
     case 'equipo':         return `Vas en el equipo de ${e.vehiculo}`;
     case 'coordinador':    return 'Coordinas este trabajo';
     case 'equipo_trabajo': return 'Estás en el equipo del trabajo';

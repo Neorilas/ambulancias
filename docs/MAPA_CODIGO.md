@@ -1325,6 +1325,11 @@ referencia** del siguiente (cuenta desde ahí, no desde los múltiplos de 15.000
 
 ### 2.12 Chat (2026-12-06, v53, v10.0.0)
 
+> Desde el conductor (2026-12), quien conduce una ambulancia está también en
+> `trabajo_usuarios`: sigue en el chat del trabajo hasta que se cierra, no
+> solo mientras su asignación está viva. El Equipo de la ambulancia sigue
+> saliendo al finalizar la suya.
+
 Pantalla `/chat` (§3.2) ← `services/chat.service.js` del front ← `/chat`
 (`chat.routes.js` → `chat.controller.js` → `services/chat.service.js`). Tres
 cosas: el chat de **cada trabajo** entre su personal, el chat **individual**
@@ -1459,6 +1464,20 @@ Bajo la caja de texto, fijo: «No escribas datos de pacientes».
   también en el de un empleado de baja).
 - Los mensajes de una difusión llevan `difusion: true` y la burbuja dice
   «Mensaje a todos».
+- **Scroll de la conversación (v10.2.1)** en `Conversacion.jsx`: una orden
+  (`siguiente`: `inicio`/`propio`/`nuevos`/`anteriores`) que gasta un
+  `useLayoutEffect` sobre `mensajes`, antes de pintar. Al abrir y al enviar,
+  al fondo; lo que trae el sondeo, al fondo solo si estaba abajo (`pegado`,
+  < 80 px), si no, botón «Mensajes nuevos ↓»; «Cargar anteriores» conserva la
+  posición con `scrollHeight` nuevo − viejo (medido tras la respuesta, no
+  antes). Si la caja encoge estando abajo (teclado de Android, textarea que
+  crece, participantes) un `ResizeObserver` y el `resize` de
+  `visualViewport` (teclado del iPhone) la mantienen abajo. **Trampa:** el
+  efecto corre también con la lista vacía del montaje, sin caja de scroll
+  todavía; antes se gastaba ahí la orden de bajar y el chat se abría arriba.
+  La orden no se consume hasta que la caja existe y el estado es `ok`.
+  Test: `__tests__/component/chat/Conversacion.scroll.test.jsx` (simula
+  `scrollHeight`/`scrollTop`, que jsdom no calcula).
 - `chatLimiter`: 30 envíos/min por usuario en mensajes y difusión; el
   sondeo va por `apiLimiter` (600/15 min): cabe con dos pestañas.
 - El Workbox del SW no cachea `/chat` (regex anclada a `/vehicles` y
@@ -2163,7 +2182,9 @@ pendiente_cierre → finalizado`, y el último paso solo lo da el coordinador
 `pendiente → en_revision → resuelto`. Borrado lógico con `deleted_at`.
 `vehicles.alias` es el titular visible; `matricula` es única.
 
-**`asignacion_usuarios` (v23) es quién va en la asignación**; `user_id` se
+**`asignacion_usuarios` (v23) es quién va en la asignación**. En una ambulancia
+de trabajo el responsable se llama «Conductor» y es exactamente uno (formato
+nuevo, 2026-12; ver §6.1); sin tabla ni columna nuevas. `user_id` se
 conserva como responsable principal (el `orden` 0) y lo mantiene
 `guardarMiembros` en la misma transacción. Se conserva porque el frontend se
 sube a mano y durante un rato un frontend viejo habla con el backend nuevo
@@ -2326,6 +2347,22 @@ En pantalla el nombre de BD no se pinta tal cual: `ROL_LABELS`/`labelRol()`
 nombre crudo para los roles creados a mano. Lo usan `RolBadge` y `UserForm`.
 
 ### 6.1 Quién hace qué en una asignación
+
+> **Conductor (2026-12).** En una ambulancia **de un trabajo** (no solo
+> personal) el «Responsable» se llama **Conductor** y es **uno solo**: es la
+> fila `rol='responsable'` de `asignacion_usuarios` (sin tabla ni columna
+> nueva), así que hereda todo lo de esta tabla. Cierra la ambulancia pero **no
+> el trabajo** (eso es del coordinador, §6.2). Backend:
+> `createAsignacion`/`leerAmbulancias` rechazan con 400 `MSG_UN_CONDUCTOR`
+> si no hay exactamente 1; `updateAsignacion` solo con el formato nuevo
+> (`responsables` en el body) o al cambiar de trabajo. **Trampa:** el formato
+> viejo (`user_id` suelto, PWA sin actualizar) viaja en TODO PUT: validarlo
+> daría 400 al editar notas de una antigua con varios responsables. Las
+> antiguas con varios no se migran: `AsignacionForm` carga el primero como
+> conductor, pasa los demás al Equipo y lo avisa (`aviso-varios-responsables`).
+> Las asignaciones libres y «Solo personal» siguen con Responsables 1..N. El
+> front lo decide con `llevaConductor`/`etiquetaQuienLleva`
+> (`utils/miembrosAsignacion.js`) y `ListaMiembros maximo={1}`.
 
 | Acción | Responsable | Personal | Gestión (`manage_trabajos`) |
 |---|---|---|---|
@@ -3287,7 +3324,7 @@ asignación dentro de su trabajo») y cada una tiene sus responsables y su
 equipo. El modelo anterior (v25) se retiró en v54: ver «Retirado el modelo
 v25» al final de esta sección.
 
-| Acción | Responsable de una ambulancia | Equipo de una ambulancia | Coordinador (cualquiera de ellos, v35) | Gestión |
+| Acción | Conductor de una ambulancia | Equipo de una ambulancia | Coordinador (cualquiera de ellos, v35) | Gestión |
 |---|---|---|---|---|
 | Ver la ficha (título, descripción, ubicación y su botón de Google Maps, fechas, coordinadores) | sí | sí | sí | sí (`view_all_trabajos` o `manage_trabajos`) |
 | Su ambulancia entera (estado, horas, km, progreso de fotos) | sí | sí | — | — |
@@ -3308,7 +3345,18 @@ v25» al final de esta sección.
   (`trabajo_usuarios`, campo `usuarios` de la API), vaya o no en una
   ambulancia. Ve la ficha y, de las ambulancias, lo mismo que de las ajenas
   (`mi_rol` del trabajo = `equipo`). El responsable de una ambulancia puede ser
-  de ese equipo o no: no se exige ni se añade solo; en pantalla, al elegir,
+  de ese equipo o no. **El conductor entra solo** (2026-12): `insertarAsignacion`
+  y `updateAsignacion` lo meten con `conductorAlEquipo`, y `updateTrabajo` lo
+  re-añade (`conductoresDelTrabajo`) tras reescribir el equipo, de modo que
+  quitarlo a mano no funciona (en `TrabajoForm` salen aparte, de solo
+  lectura, `conductores-equipo`). **Al sustituir** el conductor, el anterior
+  se queda en el equipo (no se sabe si estaba antes por su cuenta): gestión lo
+  quita a mano. Siempre `INSERT IGNORE ... VALUES` tras un `SELECT` plano y
+  nunca `INSERT ... SELECT`: bloquearía filas de `asignaciones_libres` en la
+  transacción y abre interbloqueos con finalizar/activar. Sin backfill: los
+  trabajos abiertos lo incorporan en su primera edición. Consecuencia: el
+  conductor sigue viendo el trabajo y su chat hasta que se cierra (§2.12),
+  no solo mientras su asignación está viva. En pantalla, al elegir,
   arriba salen los asociados al trabajo (equipo, coordinador y quien va en sus
   ambulancias) y debajo, aparte, los que no (`destacados` de `ListaMiembros`). Al entrar en él, aviso «nuevo
   trabajo».
@@ -3749,7 +3797,7 @@ solo actúa en el navegador no es un control de acceso.
 | Cuándo avisa la revisión de una foto | `UMBRALES` en `utils/calidadFoto.js` / `UMBRALES_ENCUADRE` en `utils/encuadreVehiculo.js` → pasar `scripts/calibrar-calidad-foto.mjs` antes y después → tests. Texto y botones del aviso: `RevisionFoto` en `CameraCapture`. Nunca convertirlo en bloqueo (§3.5) |
 | Algo que lea asignaciones con su vehículo (una consulta, un listado, un aviso) | **`LEFT JOIN vehicles`**, nunca INNER: las de solo personal (v43) no tienen vehículo y desaparecerían sin error. Lo vigila `joinsSoloPersonal.test.js`. Para el nombre, `COALESCE(v.alias, v.matricula, 'Solo personal')` o mirar `solo_personal`. Si es algo del vehículo (fotos, km, incidencias, GPS), decidir qué pasa sin él: hoy 400 o se salta (§6.1 «Solo personal») |
 | Un campo de asignación | migración → `services/asignaciones.service` (`getAsignacionCompleta`) y `asignaciones.controller` (create/update; en el `UPDATE`, `COALESCE` impide vaciar el campo — si debe poder vaciarse, va como `notas`, §6.1) → `asignaciones.routes` (validadores) → `AsignacionForm`/`AsignacionDetalle` → tests |
-| Quién va en una asignación (responsables / personal = «Equipo» en pantalla, D8) | migración v23 → `services/asignaciones.service` (`leerMiembros`, `guardarMiembros`, `rolEnAsignacion`, `buscarSolapes`) + `asignaciones.controller` (filtro del listado) + `asignaciones.routes` (validadores `responsables`/`personal`, `user_id` opcional por compatibilidad) + `ownership.middleware` + nombres en `vehicles.controller` (ficha e historial), `flota.controller`, `vigilancia.service` y `avisosAsignacion.service` → `AsignacionForm` (`ListaMiembros`), `AsignacionDetalle`, `MisAsignaciones`, `AsignacionList`, `VehicleHistory` + `utils/miembrosAsignacion.js` → `scripts/seed-local.js` si siembra asignaciones. Reglas en §6.1 |
+| Quién va en una asignación (responsables / personal = «Equipo» en pantalla, D8) | migración v23 → `services/asignaciones.service` (`leerMiembros`, `guardarMiembros`, `rolEnAsignacion`, `buscarSolapes`, `conductorAlEquipo`, `conductoresDelTrabajo`, `MSG_UN_CONDUCTOR`) + `asignaciones.controller` (filtro del listado) + `asignaciones.routes` (validadores `responsables`/`personal`, `user_id` opcional por compatibilidad) + `ownership.middleware` + nombres en `vehicles.controller` (ficha e historial), `flota.controller`, `vigilancia.service` y `avisosAsignacion.service` → `AsignacionForm` (`ListaMiembros`, con `maximo={1}` para el conductor), `AsignacionDetalle`, `MisAsignaciones`, `AsignacionList`, `VehicleHistory` + `utils/miembrosAsignacion.js` (`etiquetaQuienLleva`, `unSoloConductor`) → `scripts/seed-local.js` si siembra asignaciones. Reglas en §6.1 |
 | El orden del listado de asignaciones | `ORDEN_LISTADO` en `asignaciones.controller` (es un `ORDER BY` de SQL, **no** un `sort` en el navegador: `AsignacionList` pagina de 20 en 20 y ordenar solo la página que ha llegado daría un orden distinto en cada página). Hoy: cerradas (finalizada/cancelada) al final; las `activa` encabezan las abiertas; el resto por `fecha_inicio` ASC, la más próxima a activarse arriba; entre las cerradas, la que se cerró más tarde primero (`COALESCE(finalizado_at, fecha_fin)` — una cancelada no tiene `finalizado_at`). **El criterio de las `activa` parece redundante y no lo es**: `activarAsignacion` no mira el reloj, así que quien pulsa «Inicio de la asignación» antes de hora deja una `activa` con `fecha_inicio` futura, y sin él el servicio EN CURSO se hunde bajo los que no han empezado. `al.id` cierra el orden para que la paginación no repita ni pierda filas. Quien consume ese orden sin tocarlo: `AsignacionList`, y `MisAsignaciones` y `Dashboard`, que piden 50 y descartan las cerradas en el cliente (por eso mandarlas al final les llena la ventana de filas útiles) |
 | El calendario de «Mis trabajos» (qué sale y en qué días) | `trabajos.controller.miCalendario` (dos consultas: las ambulancias en las que va, con las fechas de ESA ambulancia, y los trabajos en los que está sin ir en ninguna —coordina o equipo del trabajo—, con las del trabajo; `mi_papel` dice cuál) → `trabajos.service.miCalendario` → `utils/calendario.js` → `CalendarioPersonal` → `MisTrabajos`. **Trampas:** (1) el `NOT EXISTS` de la segunda consulta es la condición de la primera **sin las fechas**: si su ambulancia cae en otro mes, ese mes no trabaja en él aunque el trabajo lo pise; tocar una y no la otra duplica o pierde entradas. (2) Lo que acaba justo a medianoche no ocupa el día siguiente: el backend pide `fecha_fin > desde` (no `>=`) y `diasDeEntrada` mira el fin menos 1 ms; un servicio de 19:00 a 01:00 sí sale en los dos días. (3) Es siempre lo SUYO, también para gestión (`propios(uid)` sin mirar `veTodo`): el de todos es `/trabajos/calendario`. (4) Las asignaciones sueltas (sin trabajo) no salen: modelo antiguo, siguen en «Mis asignaciones». (5) El color lo da su ambulancia si va en una (su parte puede estar terminada con el trabajo abierto) y si no el trabajo. (6) Un fallo de carga se pinta como fallo, con «Reintentar» (`error` + `intento` en `CalendarioPersonal`): con la lista vacía decía «Este mes no tienes trabajos» a quien estaba sin cobertura. (7) La API solo acepta `year` 2020-2100 (400 fuera): las flechas se desactivan en `MES_MIN`/`MES_MAX` y `diaInicial` ignora un `?dia=` fuera de rango; si se amplía el validador de la ruta, ampliar las dos constantes. (8) El día dice «N trabajos» con `trabajosDistintos`, no con el número de entradas: quien va en dos ambulancias del mismo trabajo tiene dos entradas y un trabajo |
 | El orden del listado de trabajos | `ORDEN_LISTADO_TRABAJOS` en `trabajos.controller` (`listTrabajos`), el mismo criterio y por lo mismo que `ORDEN_LISTADO` de asignaciones (SQL, porque `TrabajoList` pagina de 15 en 15): cerrados (`finalizado`/`finalizado_anticipado`) al final; los «Sin cerrar» (`SQL_SIN_CERRAR`, §6.2, lleva un `?`) encabezan los abiertos y después los `activo` (un trabajo pasa a activo en cuanto arranca una de sus ambulancias, y eso puede ser antes de su `fecha_inicio`); el resto de abiertos (`programado`, `pendiente_cierre`) por `fecha_inicio` ASC; entre los cerrados, el último cerrado primero (`COALESCE(cerrado_at, fecha_fin)`: los cerrados antes de v33 no tienen `cerrado_at`); `t.id` desempata. Hasta 2026-10-10 era `fecha_inicio DESC` a secas y el usuario pidió «ordenados por fecha»: el más lejano arriba enterraba los de hoy. El calendario (`listTrabajosCalendario`) y `misTrab` tienen su propio orden y no cambian. **Quien más lo consume sin tocarlo:** el panel del `Dashboard` (`list({ limit: 6 })`), que se llamaba «Últimos trabajos» porque con el `DESC` lo eran y desde entonces es «Próximos trabajos» — un consumidor nuevo de este listado tiene que saber que el orden no es cronológico inverso. Test del SQL en `trabajos.controller.test.js` |
@@ -3761,7 +3809,7 @@ solo actúa en el navegador no es un control de acceso.
 | El editor del horario por días | `utils/jornadas.js` (formato de días y tramos ↔ API, validación espejo de `leerHorario`) → `components/trabajos/HorarioJornadas.jsx` → `TrabajoForm` (trabajo y ambulancias del alta, vía `formularioInicial`/`validarTrabajo`/`payloadTrabajo` de `utils/trabajos.js`), `AsignacionForm` y la ficha en `TrabajoDetail`. Si cambia una regla del horario, cambiarla también en `jornadas.service.leerHorario` (§6.1 «Jornadas por día») |
 | Fichar una jornada (ventana, motivo, olvido) | Frontend: `accionJornada`/`finJornadaAnticipado`/`resumenJornadas` (`utils/jornadas.js`) → `AsignacionDetalle` (tarjeta y `ListaJornadas`), `pasosAsignacion`, `siguientePaso`/`textoEstadoAmbulancia` (+ el resumen de `misTrab`). Backend: `asignaciones.controller` (`cargarJornada`, `iniciarJornada`, `finalizarJornada`; la guarda en `registrarLlegada`/`registrarFinServicio`/`finalizarAsignacion`) + rutas en `asignaciones.routes` (clasificadas en `ACCESO` de `autorizacion-rutas.test.js`) + `avisarInicioJornada`/`avisarFinJornada` + `ACTION_LABEL` de `AdminPanel`. Los cortes son `INICIO_ANTICIPADO_MAX_MINUTOS` (inicio) e `INICIO_TARDIO_MINUTOS` (motivo de fin) (§6.1 «Jornadas por día») |
 | Un campo de trabajo | migración → `trabajos.controller` (`createTrabajo`/`updateTrabajo`; `getTrabajoCompleto` lo trae con `t.*`) → `trabajos.routes` (`validarCamposTrabajo`) → `utils/trabajos.js` (`formularioInicial`, `payloadTrabajo`) → `TrabajoForm`/`TrabajoDetail` → ¿lo ve el equipo? (`vistaParaUsuario` recorta por ambulancia, no por campo del trabajo) → ¿lo necesita la cabecera de la asignación? (`trabajoAparte` en `asignaciones.controller`, que lo trae por `LEFT JOIN`) |
-| Quién está en un trabajo sin ir en una ambulancia | `trabajo_usuarios` (el equipo del trabajo) → `trabajos.controller` (`createTrabajo`/`updateTrabajo` con `usuarios`, `FILTRO_PROPIOS`, `vistaParaUsuario`, `misTrab.en_equipo`) + `avisarEquipoTrabajo` → `TrabajoForm` (`ListaMiembros`), `TrabajoDetail` («Equipo del trabajo», `solo-equipo`), `MisTrabajos`; los `destacados` de `ListaMiembros` en `TrabajoForm` y `AsignacionForm` (§6.2) |
+| Quién está en un trabajo sin ir en una ambulancia | `trabajo_usuarios` (el equipo del trabajo) → `trabajos.controller` (`createTrabajo`/`updateTrabajo` con `usuarios`, `FILTRO_PROPIOS`, `vistaParaUsuario`, `misTrab.en_equipo`) + `avisarEquipoTrabajo` → `TrabajoForm` (`ListaMiembros`; los conductores entran solos y salen aparte, `conductoresDelTrabajo` de `utils/trabajos.js`), `TrabajoDetail` («Equipo del trabajo», `solo-equipo`), `MisTrabajos`; los `destacados` de `ListaMiembros` en `TrabajoForm` y `AsignacionForm` (§6.2) |
 | Quién ve el chat de un trabajo (o recibe su push) | `FILTRO_CHAT` de `services/miembrosTrabajo.service.js` (NO `FILTRO_PROPIOS`: el técnico lo pierde al acabar SU asignación) → `chat.service.accesoConversacion`/`listar`/`noLeidos`, la consulta de `chat.service.participantes` (la regla desplegada) y `idsMiembrosTrabajo` → `avisosChat`. Si cambia quién está en un trabajo (`FILTRO_PROPIOS`), mirar si el chat debe seguirlo. Tests en `chat.service.test.js` y `miembrosTrabajo.service.test.js` |
 | El chat (estados, quién es Administración, borrado) | `ROLES_ADMINISTRACION_CHAT` y `CHAT_*` en `config/constants.js` **y** su espejo en `frontend/src/utils/constants.js` → `chat.service` (`ABIERTOS`/`CERRADOS`, `trabajoCerrado`) → `archivarYPurgar` (tarea `chat_archivo`) → `Chat.jsx`/`Conversacion.jsx`. Una tabla `chat_*` nueva queda fuera del backup sola (el script la busca por prefijo) (lo vigila `scripts/espejos.test.mjs`) |
 | Un campo de la ambulancia que ven los demás del trabajo | `ambulanciaAjena` en `trabajos.controller`: es una lista blanca, y lo que no esté ahí no lo ve nadie que no sea gestión, coordinador o de esa ambulancia (§6.2) |

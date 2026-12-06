@@ -8,7 +8,7 @@ import { usersService } from '../../services/users.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import {
   formularioInicial, ambulanciaVacia, validarTrabajo, payloadTrabajo, asociadosDeFormulario,
-  ambulanciasQueAcabanConElTrabajo, pideEvento,
+  ambulanciasQueAcabanConElTrabajo, pideEvento, conductoresDelTrabajo, nombresDe,
 } from '../../utils/trabajos.js';
 import { textoSolapes, textoVehiculoOcupado } from '../../utils/miembrosAsignacion.js';
 import { inicioYaPasado, AVISO_INICIO_PASADO, AVISO_INICIO_PASADO_PERSONAL, toInputDatetime } from '../../utils/dateUtils.js';
@@ -343,7 +343,7 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
           <div>
             <label className="label">Horario por días</label>
             <p className="text-xs text-neutral-500 mb-2">
-              Cada día, el responsable de cada ambulancia pulsa «Inicio de jornada» y «Fin de jornada».
+              Cada día, el conductor de cada ambulancia pulsa «Inicio de jornada» y «Fin de jornada».
               Las fotos de inicio se hacen una vez, el primer día en base, y las de fin al volver el
               último. Todas las ambulancias siguen este horario salvo que se les ponga uno propio.
             </p>
@@ -381,9 +381,14 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
           <label className="label">Equipo del trabajo</label>
           <p className="text-xs text-neutral-500 mb-2">
             La gente asignada al trabajo: ven la ficha y quién va en cada ambulancia.
-            Al poner responsables a una ambulancia salen los primeros, aunque se
-            puede elegir a cualquiera.
+            Al elegir el conductor o el equipo de una ambulancia salen los primeros,
+            aunque se puede elegir a cualquiera. Los conductores entran solos.
           </p>
+          {isEdit && conductoresDelTrabajo(trabajo).length > 0 && (
+            <p className="text-xs text-neutral-600 mb-2" data-testid="conductores-equipo">
+              Conductores (entran solos): {nombresDe(conductoresDelTrabajo(trabajo))}
+            </p>
+          )}
           <ListaMiembros
             users={users}
             lista={form.usuarios}
@@ -411,9 +416,10 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
             </div>
             <p className="text-xs text-neutral-500 mb-2">
               Las que ya se sepan; si no, se añaden después desde la ficha del trabajo.
-              Los responsables inician, documentan y finalizan su ambulancia; su equipo
-              va con ellos y la ve, pero no la opera. «Solo personal» es un grupo sin
-              ambulancia (sin fotos ni km) que también puede iniciar y finalizar el coordinador.
+              El conductor inicia, documenta y finaliza su ambulancia y entra solo en el
+              equipo del trabajo; su equipo va con él y la ve, pero no la opera. «Solo
+              personal» es un grupo sin ambulancia, con sus responsables, que también
+              puede iniciar y finalizar el coordinador.
             </p>
             {errors.asignaciones && <p className="field-error mb-2">{errors.asignaciones}</p>}
             <div className="space-y-3">
@@ -441,17 +447,26 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
                     </div>
                     )}
                     <div>
-                      <label className="label text-xs">Responsables <span className="text-bad-500">*</span></label>
+                      <label className="label text-xs">
+                        {amb.solo_personal ? 'Responsables' : 'Conductor'} <span className="text-bad-500">*</span>
+                      </label>
                       <ListaMiembros
                         users={users}
                         lista={amb.responsables}
                         ocupados={ocupados}
                         onChange={lista => setAmbulancia(i, 'responsables', lista)}
                         minimo={1}
+                        maximo={amb.solo_personal ? Infinity : 1}
                         textoAnadir="Añadir otro responsable"
                         error={!!errors.asignaciones}
                         destacados={delEquipo}
                       />
+                      {!amb.solo_personal && (
+                        <p className="text-xs text-neutral-500 mt-1">
+                          Inicia, hace las fotos, las jornadas y finaliza su ambulancia. Entra solo
+                          en el equipo del trabajo. El trabajo lo cierra el coordinador.
+                        </p>
+                      )}
                     </div>
                     <div>
                       <label className="label text-xs">Equipo (opcional)</label>

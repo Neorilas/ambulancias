@@ -249,6 +249,11 @@ describe('avisosAsignacion.service', () => {
       expect(push.notificarUsuarios.mock.calls[0][1].cuerpo).toMatch(/como responsable\.$/);
     });
 
+    it('en una ambulancia de un trabajo el aviso dice «como conductor»', async () => {
+      await avisos.avisarAsignacionNueva({ ...ASIGNACION, trabajo_id: 40, responsables: [], personal: [] }, [7]);
+      expect(push.notificarUsuarios.mock.calls[0][1].cuerpo).toMatch(/como conductor/);
+    });
+
     it('una fecha imposible no lanza: el controlador ya ha guardado', async () => {
       const rota = { ...EQUIPO, fecha_inicio: 'no-es-fecha' };
       expect(() => avisos.avisarAsignacionNueva(rota, [7])).not.toThrow();

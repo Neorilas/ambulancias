@@ -727,7 +727,10 @@ function leerAmbulancias(lista, trabajo) {
     }
     const miembros = asignaciones.leerMiembros(amb);
     if (miembros.error) return { error: miembros.error };
-    if (!miembros.responsables) return { error: 'Cada ambulancia necesita al menos un responsable' };
+    if (!miembros.responsables) {
+      return { error: soloPersonal ? 'Cada ambulancia necesita al menos un responsable' : 'Cada ambulancia necesita su conductor' };
+    }
+    if (!soloPersonal && miembros.responsables.length !== 1) return { error: asignaciones.MSG_UN_CONDUCTOR };
     const fecha_inicio = amb.fecha_inicio || trabajo.fecha_inicio;
     const fecha_fin    = amb.fecha_fin    || trabajo.fecha_fin;
     if (instanteUtc(fecha_fin) <= instanteUtc(fecha_inicio)) {
@@ -987,6 +990,7 @@ async function updateTrabajo(req, res, next) {
     let noMovidas = [];
     // Los días que el horario nuevo añade al trabajo (para las de horario propio)
     let nuevos = [];
+    let conductores = [];
 
     const equipo = idsDe(usuarios);
     if (equipo && equipo.some(id => !Number.isInteger(id) || id < 1)) {
@@ -1111,6 +1115,10 @@ async function updateTrabajo(req, res, next) {
             [id, userId]
           );
         }
+        // Los conductores de las ambulancias vivas entran solos: reescribir el
+        // equipo no los saca (SELECT plano y luego INSERT ... VALUES)
+        conductores = await asignaciones.conductoresDelTrabajo(id, (sql, p) => conn.execute(sql, p));
+        await asignaciones.conductorAlEquipo(conn, id, conductores);
       }
     });
 
@@ -1157,7 +1165,7 @@ async function updateTrabajo(req, res, next) {
     if (equipo !== undefined) {
       const yaIban = new Set(miembros.map(m => m.user_id));
       avisos.avisarEquipoTrabajo(t,
-        equipo.filter(id => !yaIban.has(id) && !entranCoord.includes(id)),
+        equipo.filter(id => !yaIban.has(id) && !entranCoord.includes(id) && !conductores.includes(id)),
         { asignadoPor: req.user.id });
     }
     logAudit({

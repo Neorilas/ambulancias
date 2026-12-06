@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
@@ -10,7 +10,6 @@ vi.mock('../../../services/trabajos.service.js', () => ({
 import { trabajosService }      from '../../../services/trabajos.service.js';
 import { NotificationProvider, useNotification } from '../../../context/NotificationContext.jsx';
 import MisTrabajos              from '../../../pages/MisTrabajos.jsx';
-import { diaEnEspana }          from '../../../utils/dateUtils.js';
 
 function Destino() {
   const { pathname, search } = useLocation();
@@ -75,7 +74,7 @@ describe('MisTrabajos', () => {
     await screen.findByText('Maratón');
     const [maraton, feria, concierto] = screen.getAllByTestId('tarjeta-trabajo');
     expect(maraton).toHaveTextContent('Tu ambulancia: UVI-1 · En el evento/servicio');
-    expect(concierto).toHaveTextContent('Vas en el equipo. Lo lleva Luis Gil.');
+    expect(concierto).toHaveTextContent('Vas en el equipo. Conduce Luis Gil.');
     expect(feria).toHaveTextContent('Coordinas este trabajo: todas han terminado, falta que lo cierres');
   });
 
@@ -172,6 +171,7 @@ describe('MisTrabajos', () => {
     beforeEach(() => {
       trabajosService.miCalendario.mockResolvedValue(ENTRADAS);
     });
+    afterEach(() => vi.useRealTimers());
 
     it('la lista sigue siendo lo de siempre: el calendario no se pide', async () => {
       montar();
@@ -191,7 +191,7 @@ describe('MisTrabajos', () => {
       expect(entradas).toHaveLength(2);
       expect(entradas[0]).toHaveTextContent('Maratón');
       expect(entradas[0]).toHaveTextContent('08:00 – 14:00');
-      expect(entradas[0]).toHaveTextContent('Llevas UVI-1 · Retiro');
+      expect(entradas[0]).toHaveTextContent('Conduces UVI-1 · Retiro');
       expect(entradas[1]).toHaveTextContent('Feria');
       expect(entradas[1]).toHaveTextContent('02/09 10:00 → 04/09 20:00');
       expect(entradas[1]).toHaveTextContent('Coordinas este trabajo');
@@ -243,19 +243,18 @@ describe('MisTrabajos', () => {
     });
 
     it('la vista elegida se recuerda: la próxima vez abre en calendario, en el día de hoy', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-09-15T10:00:00Z'));
       const user = userEvent.setup();
       const { unmount } = montar();
-      await screen.findByText('Maratón');
+      await act(() => trabajosService.misTrab.mock.results[0].value);
       await user.click(screen.getByRole('button', { name: 'Calendario' }));
       await ultimaCarga();
       unmount();
 
       await montarCalendario('/mis-trabajos');
       expect(screen.getByRole('button', { name: 'Calendario' })).toHaveAttribute('aria-pressed', 'true');
-      const hoy = diaEnEspana(new Date());
-      expect(trabajosService.miCalendario).toHaveBeenLastCalledWith({
-        year: Number(hoy.slice(0, 4)), month: Number(hoy.slice(5, 7)),
-      });
+      expect(trabajosService.miCalendario).toHaveBeenLastCalledWith({ year: 2026, month: 9 });
     });
 
     it('si falla la carga lo dice como fallo (no «no tienes trabajos») y deja reintentar', async () => {

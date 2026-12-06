@@ -88,8 +88,8 @@ describe('utils/trabajos', () => {
     });
 
     it.each([
-      ['sin vehículo', [{ ...ambulanciaVacia(), responsables: [20] }], 'el vehículo y al menos un responsable'],
-      ['sin responsable', [{ ...ambulanciaVacia(), vehicle_id: '7' }], 'el vehículo y al menos un responsable'],
+      ['sin vehículo', [{ ...ambulanciaVacia(), responsables: [20] }], 'el vehículo y su conductor'],
+      ['sin responsable', [{ ...ambulanciaVacia(), vehicle_id: '7' }], 'el vehículo y su conductor'],
       ['la misma dos veces (D5)', [
         { ...ambulanciaVacia(), vehicle_id: '7', responsables: [20] },
         { ...ambulanciaVacia(), vehicle_id: '7', responsables: [21] },

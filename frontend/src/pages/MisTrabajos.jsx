@@ -71,7 +71,14 @@ function TarjetaTrabajo({ t, onVer }) {
           </p>
           {mia.mi_rol === 'equipo' && (
             <p className="text-xs text-neutral-500">
-              Vas en el equipo. Lo lleva {mia.responsables_nombres || 'su responsable'}.
+              {mia.solo_personal
+                ? `Vas en el equipo. Lo lleva ${mia.responsables_nombres || 'su responsable'}.`
+                : `Vas en el equipo. Conduce ${mia.responsables_nombres || 'su conductor'}.`}
+            </p>
+          )}
+          {mia.mi_rol === 'responsable' && !mia.solo_personal && !t.soy_coordinador && (
+            <p className="text-xs text-neutral-500" data-testid="eres-conductor">
+              Eres el conductor. El trabajo lo cierra el coordinador.
             </p>
           )}
         </div>
