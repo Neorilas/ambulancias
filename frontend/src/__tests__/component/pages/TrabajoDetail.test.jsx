@@ -3,6 +3,14 @@ import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 
+// El botón «Chat» depende del flag `menu_chat` (apagado por defecto aquí)
+const flags = vi.hoisted(() => ({ chat: false }));
+vi.mock('../../../context/FeaturesContext.jsx', () => ({
+  useFeatures: () => ({ isFeatureEnabled: (f) => f === 'menu_chat' && flags.chat }),
+}));
+vi.mock('../../../services/chat.service.js', () => ({
+  chatService: { abrirTrabajo: vi.fn() },
+}));
 vi.mock('../../../services/trabajos.service.js', () => ({
   trabajosService: {
     get: vi.fn(), cerrar: vi.fn(), volverAProgramado: vi.fn(),
@@ -43,6 +51,7 @@ vi.mock('../../../pages/trabajos/TrabajoForm.jsx', () => ({
 }));
 
 import { trabajosService }      from '../../../services/trabajos.service.js';
+import { chatService }          from '../../../services/chat.service.js';
 import { NotificationProvider } from '../../../context/NotificationContext.jsx';
 import { AuthProvider }         from '../../../context/AuthContext.jsx';
 import { PREFIJO }              from '../../../utils/sessionStorage.js';
@@ -115,8 +124,46 @@ function montar(url = '/trabajos/1', antes = []) {
 describe('TrabajoDetail', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    flags.chat = false;
     comoUsuario(TECNICO);
     trabajosService.get.mockResolvedValue(TRABAJO);
+  });
+
+  describe('botón «Chat»', () => {
+    it('con el flag apagado no está', async () => {
+      montar();
+      await screen.findByText('Cobertura de la carrera');
+      expect(screen.queryByRole('button', { name: 'Chat' })).not.toBeInTheDocument();
+    });
+
+    it('con el flag y el trabajo abierto, abre su conversación en /chat?c=', async () => {
+      flags.chat = true;
+      chatService.abrirTrabajo.mockResolvedValue(77);
+      const user = userEvent.setup();
+      montar();
+      await user.click(await screen.findByRole('button', { name: 'Chat' }));
+      expect(chatService.abrirTrabajo).toHaveBeenCalledWith(1);
+      await waitFor(() => expect(screen.getByTestId('donde')).toHaveTextContent(/^\/chat\?(vista=trabajos&)?c=77$/));
+    });
+
+    it('previsto: sin chat; cerrado: solo para Administración', async () => {
+      flags.chat = true;
+      trabajosService.get.mockResolvedValue({ ...TRABAJO, estado: 'previsto' });
+      const { unmount } = montar();
+      await screen.findByText('Cobertura de la carrera');
+      expect(screen.queryByRole('button', { name: 'Chat' })).not.toBeInTheDocument();
+      unmount();
+
+      trabajosService.get.mockResolvedValue({ ...TRABAJO, estado: 'finalizado', cerrado_at: iso(0) });
+      const otro = montar();
+      await screen.findByText('Cobertura de la carrera');
+      expect(screen.queryByRole('button', { name: 'Chat' })).not.toBeInTheDocument();
+      otro.unmount();
+
+      comoUsuario(GESTOR);
+      montar();
+      expect(await screen.findByRole('button', { name: 'Chat' })).toBeInTheDocument();
+    });
   });
 
   it('la ficha del trabajo: descripción, ubicación y quién coordina', async () => {

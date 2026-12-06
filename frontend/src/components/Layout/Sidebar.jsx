@@ -5,6 +5,9 @@ import { useFeatures } from '../../context/FeaturesContext.jsx';
 import { VERSION_APP } from '../../utils/version.js';
 import { reposicionService, EVENTO_REPOSICION } from '../../services/reposicion.service.js';
 import { textoContador } from '../../utils/reposicion.js';
+import { chatService, EVENTO_CHAT } from '../../services/chat.service.js';
+import { contadorChat } from '../../utils/chat.js';
+import { CHAT_CONTADOR_MS } from '../../utils/constants.js';
 
 // Cada cuánto se vuelve a preguntar por el material pendiente de reponer,
 // además de en cada cambio de pantalla y al marcar «Repuesto».
@@ -31,7 +34,47 @@ function usePendientesReposicion(activo) {
   return n;
 }
 
-function NavItem({ to, label, end = false, onClick, contador }) {
+/**
+ * Mensajes de chat sin leer (§2.12). Es el ÚNICO sondeo de fondo del chat: la
+ * página /chat no sondea su lista, se pone al día con el evento que
+ * lanza `chatService` al leer o escribir, con el aviso push y al volver a la
+ * pestaña. Solo pregunta con la entrada visible y la pestaña a la vista.
+ */
+function useNoLeidosChat(activo) {
+  const { pathname } = useLocation();
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!activo) { setN(0); return undefined; }
+    let vivo = true;
+    let t = null;
+    const pedir = () => {
+      if (!vivo || document.visibilityState === 'hidden') return;
+      chatService.noLeidos().then(v => { if (vivo) setN(v); }).catch((err) => {
+        // 403 = flag apagado entre medias (se audita): deja de sondear hasta
+        // que cambie la ruta o los flags
+        if (err?.response?.status === 403) { vivo = false; clearInterval(t); }
+      });
+    };
+    pedir();
+    t = setInterval(pedir, CHAT_CONTADOR_MS);
+    const alCambiar = (e) => setN(e.detail.total);
+    window.addEventListener(EVENTO_CHAT, alCambiar);
+    document.addEventListener('visibilitychange', pedir);
+    // El service worker avisa cuando llega un push con la app abierta
+    const alMensaje = (e) => { if (e.data?.type === 'AVISO_PUSH') pedir(); };
+    navigator.serviceWorker?.addEventListener?.('message', alMensaje);
+    return () => {
+      vivo = false;
+      clearInterval(t);
+      window.removeEventListener(EVENTO_CHAT, alCambiar);
+      document.removeEventListener('visibilitychange', pedir);
+      navigator.serviceWorker?.removeEventListener?.('message', alMensaje);
+    };
+  }, [activo, pathname]);
+  return n;
+}
+
+function NavItem({ to, label, end = false, onClick, contador, unidad = ['pendiente', 'pendientes'] }) {
   return (
     <NavLink
       to={to}
@@ -49,7 +92,7 @@ function NavItem({ to, label, end = false, onClick, contador }) {
         <span className="flex-1">{label}</span>
         {contador && (
           <span className="min-w-[20px] h-5 px-1.5 rounded-full bg-bad-600 text-white text-[11px] font-semibold leading-5 text-center font-mono"
-            aria-label={`${contador} ${contador === '1' ? 'pendiente' : 'pendientes'}`}>
+            aria-label={`${contador} ${contador === '1' ? unidad[0] : unidad[1]}`}>
             {contador}
           </span>
         )}
@@ -72,6 +115,9 @@ export default function Sidebar({ isOpen, onClose }) {
   // Administradores y gestores (y superadmin): canAccessGestion es justo eso
   const veReposicion = privileged && isFeatureEnabled('menu_reposicion');
   const pendientesReposicion = usePendientesReposicion(veReposicion);
+  const veChat = isFeatureEnabled('menu_chat');
+  const noLeidosChat = useNoLeidosChat(veChat);
+  const entradaChat = { to: '/chat', label: 'Chat', show: veChat, unidad: ['sin leer', 'sin leer'], contador: contadorChat(noLeidosChat) };
 
   // Menú declarativo: cada grupo se oculta entero si se queda sin items,
   // así los permisos y los feature flags nunca dejan un título huérfano.
@@ -90,6 +136,7 @@ export default function Sidebar({ isOpen, onClose }) {
             // asignaciones» se queda mientras haya asignaciones del modelo
             // antiguo abiertas, y luego se retira.
             { to: '/mis-trabajos',     label: 'Mis trabajos',     show: isFeatureEnabled('menu_mis_trabajos') },
+            entradaChat,
             { to: '/mis-asignaciones', label: 'Mis asignaciones', show: isFeatureEnabled('menu_mis_asignaciones') },
           ],
         },
@@ -126,6 +173,7 @@ export default function Sidebar({ isOpen, onClose }) {
           label: null,
           items: [
             { to: '/mis-trabajos',     label: 'Mis trabajos',     show: isFeatureEnabled('menu_mis_trabajos') },
+            entradaChat,
             // Con su flag, como en el menú de gestión: con `show: true` el
             // técnico la veía con el flag apagado y la guardia lo devolvía a
             // la portada al pulsarla.
@@ -169,6 +217,7 @@ export default function Sidebar({ isOpen, onClose }) {
                   label={item.label}
                   end={item.end}
                   contador={item.contador}
+                  unidad={item.unidad}
                   onClick={closeOnMobile}
                 />
               ))}

@@ -38,6 +38,13 @@ services:
       dockerfile: Dockerfile
     container_name: ${STACK_NAME:-ambulancia}-backend
     restart: unless-stopped
+    # Sin rotación los logs de Docker crecen sin límite (el sondeo del chat
+    # añade líneas de morgan): 3 ficheros de 10 MB como máximo.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       mysql:
         condition: service_healthy

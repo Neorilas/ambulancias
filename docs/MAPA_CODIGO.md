@@ -50,7 +50,7 @@ equipo de 0..N personas que ve la ficha. Listo pero oculto tras los flags
 
 `server.js` → helmet/cors/compress/morgan/json → `/uploads` estático →
 `routes/index.js` (aplica `apiLimiter` y `exigirVersionMinima` (§2.3), monta `/auth /users /vehicles /trabajos
-/asignaciones /admin /features /push /flota /informes /facturas /almacen /reposicion`) → `routes/*.routes.js` (middleware por ruta) →
+/asignaciones /admin /features /push /flota /informes /facturas /almacen /reposicion /chat`) → `routes/*.routes.js` (middleware por ruta) →
 `controllers/*.controller.js` → `config/database.js` (`query`) → MySQL.
 Errores: `middleware/error.middleware.js` (5xx van a `error_logs`, origen
 `servidor`). Lo que ve la app y no llega a Express lo manda ella misma a
@@ -79,9 +79,9 @@ saber cuáles ha cambiado de verdad (§2.5).
 
 #### Tareas programadas: candado y registro (v52, 2026-12-06)
 
-Las cuatro tareas de `server.js` —`auto_activar` (60 s), `limpieza_errores`
-(6 h), `buzon_facturas` (apagada por env) y `retencion_asignaciones` (6 h, si
-está encendida)— pasan por `programable(nombre, fn)` de
+Las cinco tareas de `server.js` —`auto_activar` (60 s), `limpieza_errores`
+(6 h), `buzon_facturas` (apagada por env), `retencion_asignaciones` (6 h, si
+está encendida) y `chat_archivo` (15 min, §2.12)— pasan por `programable(nombre, fn)` de
 `services/tareasProgramadas.service.js`. Siguen dentro del proceso HTTP con
 `setInterval`, con su lógica y sus intervalos de siempre; el envoltorio añade:
 
@@ -144,6 +144,7 @@ tablas de abajo listan la ruta **sin** ese prefijo.
 | `/push` | `push.routes.js` | `push.controller.js` | GET `/vapid-public-key` · POST `/estado` (el GET con `?endpoint=` se retiró el 2026-10-12: el endpoint en la query acababa en el log de peticiones, y en PRO no se usaba desde el 22-sep) · POST/DELETE `/subscribe` · POST `/test`. Cualquier autenticado (hasta 2026-09-25 exigía `MANAGE_TRABAJOS`); cada endpoint solo toca las suscripciones del propio usuario. **Todo `/push` da 403 impersonando** (§6.3) |
 | `/almacen` | `almacen.routes.js` | `almacen.controller.js` | GET/POST `/productos` · GET/PUT `/productos/:id` · PUT `/lotes/:id` (corregir caducidad) · POST `/lotes/:id/recuento` · POST `/productos/:id/recuento` (todos los lotes de una vez) · GET/POST `/movimientos`. **Solo administrador y superadmin, y oculto para el resto (gestor incluido): 404 como una ruta inexistente** (`ocultarSalvoRoles`), como Facturas. §2.10 |
 | `/reposicion` | `reposicion.routes.js` | `reposicion.controller.js` | GET `/?estado=pendiente|repuesto` · GET `/pendientes` (`{ pendientes }`, contador del menú: gasto + faltas) · GET `/faltas?estado=pendiente|repuesto` · POST/DELETE `/faltas/:id/repuesto` (v51, `:id` = id de la **revisión**; van antes de `/:id/repuesto`) · POST `/:id/repuesto` · DELETE `/:id/repuesto` (deshacer; `:id` = asignación). **Administrador, gestor y superadmin; oculto para el resto** (404, `ocultarSalvoRoles`; clase `oculta_gestion` en `autorizacion-rutas.test.js`). §2.11 |
+| `/chat` | `chat.routes.js` | `chat.controller.js` → `chat.service` | GET `/conversaciones?vista=administracion|trabajos|archivados` · GET `/no-leidos` (`{ total }`, contador del menú) · POST `/trabajos/:trabajoId/conversacion` · POST `/administracion/conversacion` (empleado) · POST `/administracion/:userId/conversacion` (Administración, `requireRole`) · GET/POST `/conversaciones/:id/mensajes` (`?antes=`/`?despues=`; POST con `chatLimiter`, 409 cerrado, 403 impersonando) · POST `/conversaciones/:id/leido` (204) · POST `/difusiones` (Administración, `chatLimiter`). Todas con `requireFeature('menu_chat')`. Sin acceso: **404**, no 403. §2.12 |
 | `/csp-report` | `index.js` (directo) | `csp.controller.js` | POST público: informes de la CSP del frontend (`report-uri` del `.htaccess`). Solo log (`CSP: <directiva> ha bloqueado …`; la CSP es obligatoria desde 2026-10-12, §9), sin BD, URLs sin query, cada violación una vez por hora |
 | `/errores-cliente` | `index.js` (directo) | `erroresCliente.controller.js` | POST con sesión (`authenticate` + `erroresClienteLimiter`, 4/min por usuario, cuerpo ≤ 256 KB → 413, medido sobre el cuerpo **ya parseado** (`topeErroresCliente`): mirar `content-length` se esquivaba con `Transfer-Encoding: chunked`; un `express.json` en la ruta no valdría, el global de 10 MB ya ha parseado). **Tope diario: `TOPE_DIARIO` = 200 filas por usuario en 24 h**, contadas en `error_logs`; lo que pasa se descarta con 202 (un 429/503 haría que la app reintentase sin fin). Sin él, una cuenta metía ~1,3 GB al día y la tabla entra entera en cada backup. Stack recortado a 4000: lote de hasta 20 errores de la app → `error_logs` con `origen = 'cliente'`, el usuario, el user-agent y `ocurrido_at` (reloj del móvil, solo si cae en los últimos 7 días). URL sin query también en el servidor. Lo inválido se descarta (202); si había algo válido y la BD no guardó nada, **503** para que la app conserve la cola |
 | `/flota` | `flota.routes.js` | `flota.controller.js` | GET `/ubicaciones` (mapa de flota). **Superadmin siempre; administradores solo con el flag `menu_flota`** (§2.6) |
@@ -206,6 +207,9 @@ de los listados, cuatro parámetros). El estado derivado vive en
 | `services/vigilancia.service.js` | Los avisos que no dispara nadie: el cron mira el reloj y avisa de lo que NO ha pasado. `revisarAsignacionesSinIniciar` (marca y manda el push) y `listarAlarmasSinIniciar` (lo que la alarma sonora de la app tiene sonando) |
 | `services/retencion.service.js` | Purga las asignaciones cerradas (o con borrado lógico) hace más de `RETENCION_ASIGNACIONES_MESES`: fotos (fila **y** fichero), miembros y la asignación. Suma 1 a `vehicles.asignaciones_purgadas` por cada una que contaba. **Apagada por defecto (0)**; se enciende en el `.env` solo con el backup externo funcionando, porque lo purgado solo queda en Drive (cifrado). `server.js` la lanza al arrancar y cada 6 h. **Antes de purgar archiva en `informe_mensual` el informe de cada mes que va a tocar; si no puede, esa pasada no purga nada** (§2.7). Detalle y trampas: `docs/BACKUPS.md` §8 |
 | `services/tareasProgramadas.service.js` | Envoltorio de las tareas de `server.js`: `ejecutarTarea(nombre, fn)` / `programable` → sin solape en el proceso, `GET_LOCK` por conexión dedicada entre contenedores y registro en `tareas_programadas` (v52). **Nunca lanza**. Detalle y trampas: §2.1 «Tareas programadas» |
+| `services/miembrosTrabajo.service.js` | Quién está en un trabajo: `FILTRO_PROPIOS`/`propios` (sacados tal cual de `trabajos.controller`, que los importa de aquí: así el chat no importa un controlador) y `FILTRO_CHAT`/`paramsChat` + `idsMiembrosTrabajo` (la regla del chat, §2.12). Los dos fragmentos llevan **4 parámetros** y la tabla con alias `t` |
+| `services/chat.service.js` | Todo el chat (§2.12): `accesoConversacion` (la ÚNICA puerta por conversación), abrir (get-or-create), `listar`, `mensajes`, `enviar`, `marcarLeido`, `noLeidos`, `difundir`, `archivarYPurgar` |
+| `services/avisosChat.service.js` | Push de mensajes y difusiones con agrupación por usuario (`chat_lecturas.push_at`, 5 min). **Nunca lanza** |
 | `services/limpiezaErrores.service.js` | Purga de `error_logs`: los de la app (`cliente`) a 30 días, los del servidor a 180, por tandas de 5000. **Siempre encendida** (son logs, no datos del servicio; no depende del backup como la retención). `server.js` la lanza al arrancar y cada 6 h. Nunca lanza |
 | `services/informes.service.js` | Informe mensual (§2.7): `calcularInforme` (en vivo), `obtenerInforme` (archivado si lo hay, si no en vivo), `archivarMeses` (lo llama la retención antes de purgar; **lanza** si no puede guardar) y `detalleTecnico` (siempre en vivo; requiere `SQL_REVISAR_FIN_EVENTO` de `asignaciones.controller`) |
 | `services/lectorFacturas.service.js` | Lee el texto de un PDF de factura (`unpdf`, pdf.js sin dependencias nativas) y saca proveedor, número, fecha e importe para el paso 1 de la subida (§2.8). Heurístico: lo dudoso, null. **Nunca lanza** |
@@ -276,6 +280,8 @@ aunque no se haya tocado nada más: los porcentajes de todos los demás no lo
 compensan. Si al añadir un servicio nuevo la cobertura cae de golpe, mirar
 primero qué fichero entró, no qué test se rompió.
 
+
+**Chat (v53, §2.12).** Mensaje en un trabajo → a los miembros por `FILTRO_CHAT` menos el autor; empleado → Administración: a cada usuario activo con rol de Administración; Administración → el empleado; difusión → a todos los destinatarios (url `/chat`, sin `?c=`: cada uno tiene su conversación). Tag `chat-<conversacionId>` (`chat-dif-<id>` la difusión): en el teléfono cada chat ocupa una notificación que se sustituye. **Agrupación por usuario**: solo suena si no se le mandó otro en 5 min (`CHAT_PUSH_AGRUPAR_MIN`) o si ha leído desde entonces (`marcarLeido` pone `push_at = NULL`). La condición va en el `UPDATE chat_lecturas SET push_at = :t … AND (push_at IS NULL OR push_at < :t − 5 min)` que reclama, **uno por usuario**, y se avisa a quien da `affectedRows = 1`. **Trampa:** la primera versión reclamaba a todos y luego hacía `SELECT … WHERE push_at = :t`; `push_at` es DATETIME sin decimales, MySQL redondea los milisegundos de `:t` y el SELECT no encontraba a nadie: no salía ningún push y el agrupado bloqueaba los siguientes. Los tests con `query` simulado no lo veían; se probó contra el MySQL local. Nunca al autor ni impersonando.
 
 ### 2.6 Mapa de flota (Cartrack)
 
@@ -1301,6 +1307,117 @@ referencia** del siguiente (cuenta desde ahí, no desde los múltiplos de 15.000
  (`recargarVehiculo` en
   `TabRevisiones`): el Resumen enseñaba la ITV y el mantenimiento de antes.
 
+### 2.12 Chat (2026-12-06, v53, v10.0.0)
+
+Pantalla `/chat` (§3.2) ← `services/chat.service.js` del front ← `/chat`
+(`chat.routes.js` → `chat.controller.js` → `services/chat.service.js`). Tres
+cosas: el chat de **cada trabajo** entre su personal, el chat **individual**
+de cada empleado con «Administración» (interlocutor genérico) y la
+**difusión** («Mensaje a todos») de Administración, cuyas respuestas caen en
+el chat individual de cada uno. Plan y decisiones: `docs/planes/chat.md`
+(fuera de git).
+
+**Quién es Administración:** `ROLES_ADMINISTRACION_CHAT` = administrador,
+gestor y superadmin (espejo en el front). Quien lo es **no tiene** chat
+individual propio (es Administración), aunque además sea técnico. El
+empleado ve siempre «Administración» como autor; entre administradores se ve
+quién contestó («Administración · Nombre»). **El recorte se hace en el
+backend** (`autorVisible`): hecho en el front, la API lo filtraría igual.
+«Empleados» de la difusión = activos, sin borrar y **sin** rol de
+Administración; los que no tienen ningún rol (la mayoría en PRO) cuentan.
+
+**Quién ve el chat de un trabajo** (`FILTRO_CHAT`, se calcula en cada
+petición, sin tabla de participantes): coordinadores; responsable o equipo
+de una asignación del trabajo **`programada` o `activa`** (al quedar
+`finalizada` SU asignación, ese técnico deja de verlo aunque el trabajo siga
+abierto; con dos asignaciones, mientras quede una viva); el equipo
+`trabajo_usuarios` y los responsables v25 (hasta que se cierra el trabajo).
+Quien sale pierde el chat en el acto; sus mensajes se quedan con su nombre.
+Administración ve todos los chats de trabajo; solo le suman al contador
+aquellos en los que es miembro (si no, su contador no bajaría nunca).
+Un admin miembro escribe como persona; si no es miembro, «como
+Administración».
+
+**Estados:** `previsto` **no tiene chat para nadie**. Abierto =
+`programado`, `activo`, `pendiente_cierre`. Cerrado = `finalizado`,
+`finalizado_anticipado` o borrado: el bloqueo se mira **en vivo** en cada
+POST (409, no espera al cron); el personal deja de verlo (404) y
+Administración lo ve en «Archivados» en solo lectura. La tarea
+`chat_archivo` (cada 15 min, `programable`) sella `archivada_at`, la quita si
+el trabajo volviera a abrirse y borra (`DELETE … LIMIT 500` en bucle, FK en
+cascada a mensajes y lecturas) las archivadas hace más de 7 días. Los días
+cuentan desde `archivada_at`, no desde `cerrado_at` (los v25 no lo tienen).
+Los chats individuales y las difusiones **no se borran nunca**.
+
+**No leídos: por usuario, también los admins** (`chat_lecturas`). En un chat
+individual, a un admin solo le cuentan los mensajes del empleado
+(`como_administracion = 0`), no las respuestas de otros admins. Un admin
+nuevo ve como no leído todo el histórico de los chats individuales.
+
+**Por qué sondeo y no WebSocket/SSE:** durante cada deploy conviven dos
+backends (un socket en uno no ve lo del otro sin Redis), habría que tocar la
+CSP de los dos hostings y el Caddy común, y con la app en segundo plano ni
+iOS ni Android mantienen un socket: ahí solo llega el push, que ya existe. La
+conversación abierta pide `?despues=<último id>` cada 10 s, solo con la
+pestaña visible, y en el acto con `AVISO_PUSH` del SW. El contador del menú
+(`useNoLeidosChat`) es **el único sondeo de fondo** (60 s, solo con el flag
+encendido). La lista de `/chat` **no** se sondea: se recarga al montar, al
+cambiar de pestaña, al volver a ser visible, con `AVISO_PUSH` y cuando
+`EVENTO_CHAT` trae un total distinto, y cuando la conversación abierta
+envía o recibe mensajes (`onNovedades`: si no, la vista previa de la lista se
+quedaba vieja). `cargar` descarta respuestas que no sean la última petición
+(cambiar de pestaña con una lista en camino pintaba la de otra pestaña). La
+conversación y el contador dejan de sondear con 401/403 (flag apagado: cada
+403 se audita). Desde la ficha, Administración entra con `?vista=trabajos`
+o `archivados`. `ultimo_mensaje_id` nunca retrocede (`AND ultimo_mensaje_id
+< ?` en el UPDATE): dos envíos cruzados lo dejaban apuntando al viejo.
+
+**Por qué 404 y no 403 sin acceso:** todo 403 se audita; un técnico al que
+quitan del trabajo con el chat abierto llenaría `audit_logs` sondeando cada
+10 s. El front deja de sondear con 404/409.
+
+**Impersonación («Ver como»):** leer sí; escribir y difundir, 403; marcar
+leído es un 204 que **no toca nada** (si no, el superadmin le borraría los
+no leídos al técnico).
+
+**Logs:** morgan se salta (`res.locals.sinRegistroHttp`) `GET /chat/no-leidos`
+y el `GET …/mensajes?despues=` sin mensajes nuevos, salvo errores (≥ 400):
+el sondeo multiplicaría las líneas. Y el servicio `backend` del
+`docker-compose.yml` lleva `logging` con `max-size: 10m`, `max-file: 3`
+(antes no tenía rotación y no hay `daemon.json`); se aplica al recrear el
+contenedor.
+
+**Backups: las tablas `chat_*` NO van** (decisión del usuario: en una
+empresa de ambulancias alguien acabará escribiendo datos de un paciente, y
+Drive lo guardaría para siempre). `scripts/backup/backup-ambulancia.sh` hace
+`--ignore-table` de cada `chat_%` (sacadas de `information_schema`: las
+futuras entran solas) y añade al mismo `.sql.gz` un `mysqldump --no-data` de
+esas tablas: al restaurar quedan creadas y vacías, y como `schema_migrations`
+sí va en el dump, el runner no intenta recrearlas (`docs/BACKUPS.md` §1.1).
+Bajo la caja de texto, fijo: «No escribas datos de pacientes».
+
+**Trampas:**
+- `FILTRO_CHAT` y `FILTRO_PROPIOS` llevan **4 parámetros** y la tabla con
+  alias `t`.
+- Fechas de `ahora()` en todo INSERT y comparación; los 7 días se restan en
+  JS. Nunca `NOW()`.
+- Solo texto, 1..2000 caracteres, sin caracteres de control salvo `\n`; se
+  pinta como texto (`whitespace-pre-wrap`), nunca HTML. `utf8mb4` por los
+  emoji.
+- El push suena también con la app abierta (no hay push silencioso fiable en
+  iOS); la agrupación de 5 min limita el ruido.
+- Un empleado dado de baja: su chat queda en «Individuales» en solo lectura.
+- `chatLimiter`: 30 envíos/min por usuario en mensajes y difusión; el
+  sondeo va por `apiLimiter` (600/15 min): cabe con dos pestañas.
+- El Workbox del SW no cachea `/chat` (regex anclada a `/vehicles` y
+  `/trabajos/calendario`): no ampliarla al chat.
+- «Le llegará a N empleados» se calcula en el front con `users.service`
+  (hasta 300 usuarios); el número real lo devuelve la difusión.
+- Fuera de v1: adjuntos, enlaces clicables, editar/borrar, «visto», difusión
+  a un grupo, SSE.
+
+---
+
 ## 3. Frontend
 
 ### 3.1 Arranque
@@ -1390,6 +1507,7 @@ e `images-cache` al cerrar sesión (`AuthContext.logout` y `clearAuth` de
 | `/mis-trabajos` | `MisTrabajos.jsx`: la portada del técnico (v33, D7). Tarjetas por trabajo (hoy arriba, próximos debajo y **finalizados al final**, del más reciente al más antiguo, 2026-10-11: pide `misTrab` con `finalizados: 1`, de 50 en 50 con «Ver más») con «Tu ambulancia» y su estado, «Coordinas este trabajo» o «Estás en el equipo de este trabajo» (`en_equipo`); **un único botón, «Ver trabajo»**: la tarjeta no ejecuta nada. **«Lista | Calendario»** (2026-10-11): el calendario es `components/calendar/CalendarioPersonal.jsx` (`GET /trabajos/mi-calendario`), lo suyo del mes **también ya cerrado**; vista y día van en la URL (`?vista=calendario&dia=yyyy-MM-dd`, con `replace`) para que «‹» desde la ficha vuelva al mismo día, y la vista elegida se recuerda en el dispositivo (`vistaMisTrabajos` de `sessionStorage.js`, se borra al cerrar sesión). En calendario no se pide `misTrab`. Mes del ancho de un móvil y, desde `lg`, el día a la derecha, como `CalendarioTrab` | **cualquiera** (el backend filtra) | `menu_mis_trabajos` (off de serie; **on en PRO** desde 2026-10-10, §7) |
 | `/trabajos` | `trabajos/TrabajoList.jsx`: ordenado por fecha (en curso, luego del más próximo al más lejano, cerrados al final; `ORDEN_LISTADO_TRABAJOS`, §8) y con las fechas como dato destacado de cada tarjeta, con jerarquía título > fecha > resto (2026-10-10: título 16 px negrita; fecha 13 px `font-medium` `neutral-800` en mono; resto 12 px gris. Un primer intento a 15 px en negrita pesaba tanto como el título, porque la mono es más ancha). Bajo el identificador, **solo** quién coordina y qué ambulancias van (2026-10-17, lo pidió el usuario: «Carla Ruiz · UVI-04 y UVI-03»), a 13 px en `neutral-900`; los recuentos «N ambulancia(s) · N persona(s)» y la etiqueta «Coordina» se quitaron. Los nombres los manda `listTrabajos` en `vehiculos_nombres` (asignaciones vivas v33 + vehículos v25, `COALESCE(alias, matrícula)`) separados por `|` porque un alias puede llevar coma; `ambulanciasDeFila` (`utils/trabajos.js`) quita repetidas —la misma ambulancia en dos turnos— y las une con «y». Sin coordinador ni ambulancias, la línea no se pinta. Tras crear, a la ficha nueva con `recienCreado`. Vista, página, filtros y el mes y el día del calendario van en la URL (`?vista=calendario&mes=yyyy-MM&dia=yyyy-MM-dd`, `?page`, `?search`, `?estado`, `?tipo`; 2026-10-11): «‹» desde la ficha vuelve a la misma página filtrada o al mismo día del calendario —antes volvía a «Lista», página 1—, y el `/trabajos?estado=activo` del Dashboard filtra de verdad, que antes se ignoraba. La vista «Calendario» es `components/calendar/CalendarioTrab.jsx` (`GET /trabajos/calendario`), **controlado**: el mes y el día se los pasa `TrabajoList`; la cuadrícula va limitada a `max-w-md` y desde `lg` los trabajos del día pinchado salen en una columna a su derecha. Las celdas son `aspect-square` y, a todo el ancho del contenido (`max-w-7xl`), en el PC el mes salía de casi 1000 px de alto (2026-10-11): quien toque las celdas o quite el tope tiene que saber que el alto crece con el ancho | admin, gestor, super | `menu_trabajos` (off de serie; **on en PRO** desde 2026-10-10, §7) |
 | `/trabajos/:id` | `trabajos/TrabajoDetail.jsx` (v33): ficha, aviso de pendiente de cierre con «Cerrar trabajo» (`puede_cerrar`), bloque «Tu ambulancia» con el siguiente paso (`siguientePaso`) y una tarjeta por ambulancia; ambos abren `AsignacionDetalle` (con `desdeTrabajo`, en `?ver=<id>` con push: el atrás del móvil lo cierra y deja en el trabajo), que es donde se opera. `?asignacion=<id>` **resalta** esa ambulancia y la lleva a la vista, no la abre (D10: que se vea en qué trabajo está). Gestión: «Editar» y «+ Añadir ambulancia» (`AsignacionForm` con `trabajo`). Tarjeta «Equipo del trabajo»; sin ambulancias, «Aún no lleva ninguna ambulancia», y quien está en el equipo sin ambulancia lo ve explicado (`solo-equipo`). Si `puede_cerrar` fuera de pendiente de cierre (trabajo empezado sin ambulancias en marcha), tarjeta con «Cerrar trabajo». «‹» es `useVolver`: abierta desde un aviso push o un enlace no hay pantalla anterior y va a `/trabajos` (gestión) o a la portada; antes no hacía nada. **Un trabajo v25 (`v25: true` en la API) se pinta entero con `trabajos/TrabajoV25.jsx`**, que sí opera sus vehículos (§6.2 «Modelo v25») | **cualquiera** (el backend da 403 o recorta) | `menu_trabajos` **o** `menu_mis_trabajos` |
+| `/chat` | `chat/Chat.jsx`: lista + conversación; la abierta en `?c=<id>` (`usePanelEnUrl`, el atrás del móvil vuelve a la lista) y la pestaña de Administración en `?vista=` (`useEstadoEnUrl`). Piezas en `components/chat/` (`ListaConversaciones`, `Conversacion`, `CajaMensaje`, `DifusionForm`), lógica pura en `utils/chat.js`. Botón «Chat» también en la cabecera de `TrabajoDetail` (no en la ficha v25) | cualquiera | `menu_chat` (**on de serie**, v53; §2.12) |
 
 Guardia: `components/common/ProtectedRoute.jsx` (`allowedRoles`,
 `requiredFeature`, que acepta una lista: vale con uno encendido). **Espera a
@@ -1414,6 +1532,7 @@ prueba `__tests__/component/components/Sidebar.test.jsx`.
 
 | Página / componente | Servicio (`frontend/src/services/`) | Backend |
 |---|---|---|
+| `Chat` y sus piezas, `Sidebar` (contador), `TrabajoDetail` (botón) | `chat.service` (`listar`, `noLeidos`, `abrirTrabajo`, `abrirAdministracion`, `mensajes`, `enviar`, `leido`, `difundir`; tras `enviar`/`leido` emite `EVENTO_CHAT` con el total) + `users.service` (buscador de empleado y «Le llegará a N») | `/chat/*` (§2.2) |
 | `MisAsignaciones`, `AsignacionList`, `AsignacionDetalle`, `AsignacionForm` | `asignaciones.service` (+ `vehicles`, `users` para selectores) | `/asignaciones` |
 | `InicioAsignacion`, `FinalizacionAsignacion` (fotos con `CameraCapture`; material con `MaterialGastado`; revisión de material con `RevisionMaterial`, v50) | `asignaciones.service` → `activar`, `finalizar`, `uploadEvidencia`, `catalogoMaterial`, `productosRevision`, `registrarRevisionInicio`; tras finalizar, `trabajos.service` → `get`, `cerrar` (la última ambulancia ofrece «Cerrar trabajo», §6.2) | `/asignaciones/:id/{activar,finalizar,evidencias,revision-material}`, `/asignaciones/catalogo-material`, `/asignaciones/revision-material/productos`, `GET /trabajos/:id`, `POST /trabajos/:id/cerrar` |
 | `AsignacionDetalle` → «Inicio evento/servicio» | `asignaciones.service.registrarLlegada` | `POST /asignaciones/:id/llegada` |
@@ -1930,6 +2049,8 @@ trabajo_usuarios, vehicle_images` + eventos de limpieza (las vistas
 permisos y su reparto (v4), flags (v9, v20), rol `tes_conductor` (v22),
 email liberado en usuarios ya borrados (v24).
 
+**Chat (v53, §2.12):** `chat_conversaciones` (tipo `trabajo` con `trabajo_id` o `administracion` con `empleado_id`, cada uno `UNIQUE`), `chat_mensajes` (índice `(conversacion_id, id)`), `chat_lecturas` (PK `(conversacion_id, user_id)`: leído y `push_at` por usuario) y `chat_difusiones`. Todas `utf8mb4` y **fuera de los backups** (§2.12).
+
 Relaciones clave:
 
 ```
@@ -2064,7 +2185,7 @@ los usuarios que ya estaban borrados antes del fix.
    renombrar una columna/tabla que el código viejo lee: primero un deploy que
    deje de usarla, después otro que la quite. Detalle en §9.
 
-Última migración: **v52_tareas_programadas** (tras v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
+Última migración: **v53_chat** (tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
 y no existe en el código.)
 
@@ -2081,6 +2202,10 @@ En la práctica los cinco van juntos a administrador y gestor, y
 `manage_trabajos`. Backend: `requirePermission(...)` /
 `requireRole`. Frontend: `hasPermission(...)` y `allowedRoles` en
 `ProtectedRoute`. El usuario normal queda acotado a **Mis Asignaciones**.
+
+**Administración en el chat (v53):** administrador, gestor y superadmin
+(`ROLES_ADMINISTRACION_CHAT`, back y front). No tienen chat individual propio;
+ven todos los chats de trabajo y los individuales, y difunden. §2.12.
 
 **Quién gestiona usuarios (2026-09-26).** Admin y superadmin, todo (el rol
 `superadmin` solo lo da, quita o edita otro superadmin). El **gestor** crea y
@@ -3552,6 +3677,7 @@ PRE recién creado) arranca con los de serie; PRO lleva los suyos.
 | `menu_informes` (v28), `menu_facturas` (v32) | on | on |
 | `menu_almacen` (v44) | on | — (nuevo; oculto para quien no es administración, `FLAGS_OCULTOS`) |
 | `menu_reposicion` (v48) | on | — (nuevo; administradores y gestores, §2.11) |
+| `menu_chat` (v53) | **on** (decisión del usuario: activo desde el principio) | — (nuevo; interruptor real: apagado, `/chat` da 403 y el menú deja de sondear) |
 | `menu_flota` (v20) | off | **on** (2026-09-20; abre `/flota` a administradores, ver abajo) |
 
 Antes de dar por hecho el estado de un flag en PRO, leerlo de `app_features`
@@ -3623,6 +3749,8 @@ solo actúa en el navegador no es un control de acceso.
 | Fichar una jornada (ventana, motivo, olvido) | Frontend: `accionJornada`/`finJornadaAnticipado`/`resumenJornadas` (`utils/jornadas.js`) → `AsignacionDetalle` (tarjeta y `ListaJornadas`), `pasosAsignacion`, `siguientePaso`/`textoEstadoAmbulancia` (+ el resumen de `misTrab`). Backend: `asignaciones.controller` (`cargarJornada`, `iniciarJornada`, `finalizarJornada`; la guarda en `registrarLlegada`/`registrarFinServicio`/`finalizarAsignacion`) + rutas en `asignaciones.routes` (clasificadas en `ACCESO` de `autorizacion-rutas.test.js`) + `avisarInicioJornada`/`avisarFinJornada` + `ACTION_LABEL` de `AdminPanel`. Los cortes son `INICIO_ANTICIPADO_MAX_MINUTOS` (inicio) e `INICIO_TARDIO_MINUTOS` (motivo de fin) (§6.1 «Jornadas por día») |
 | Un campo de trabajo | migración → `trabajos.controller` (`createTrabajo`/`updateTrabajo`; `getTrabajoCompleto` lo trae con `t.*`) → `trabajos.routes` (`validarCamposTrabajo`) → `utils/trabajos.js` (`formularioInicial`, `payloadTrabajo`) → `TrabajoForm`/`TrabajoDetail` → ¿lo ve el equipo? (`vistaParaUsuario` recorta por ambulancia, no por campo del trabajo) → ¿lo necesita la cabecera de la asignación? (`trabajoAparte` en `asignaciones.controller`, que lo trae por `LEFT JOIN`) |
 | Quién está en un trabajo sin ir en una ambulancia | `trabajo_usuarios` (el equipo del trabajo) → `trabajos.controller` (`createTrabajo`/`updateTrabajo` con `usuarios`, `FILTRO_PROPIOS`, `vistaParaUsuario`, `misTrab.en_equipo`) + `avisarEquipoTrabajo` → `TrabajoForm` (`ListaMiembros`), `TrabajoDetail` («Equipo del trabajo», `solo-equipo`), `MisTrabajos`; los `destacados` de `ListaMiembros` en `TrabajoForm` y `AsignacionForm` (§6.2) |
+| Quién ve el chat de un trabajo (o recibe su push) | `FILTRO_CHAT` de `services/miembrosTrabajo.service.js` (NO `FILTRO_PROPIOS`: el técnico lo pierde al acabar SU asignación) → `chat.service.accesoConversacion`/`listar`/`noLeidos` y `idsMiembrosTrabajo` → `avisosChat`. Si cambia quién está en un trabajo (`FILTRO_PROPIOS`), mirar si el chat debe seguirlo. Tests en `chat.service.test.js` y `miembrosTrabajo.service.test.js` |
+| El chat (estados, quién es Administración, borrado) | `ROLES_ADMINISTRACION_CHAT` y `CHAT_*` en `config/constants.js` **y** su espejo en `frontend/src/utils/constants.js` → `chat.service` (`ABIERTOS`/`CERRADOS`, `trabajoCerrado`) → `archivarYPurgar` (tarea `chat_archivo`) → `Chat.jsx`/`Conversacion.jsx`. Una tabla `chat_*` nueva queda fuera del backup sola (el script la busca por prefijo) |
 | Un campo de la ambulancia que ven los demás del trabajo | `ambulanciaAjena` en `trabajos.controller`: es una lista blanca, y lo que no esté ahí no lo ve nadie que no sea gestión, coordinador o de esa ambulancia (§6.2) |
 | Quién coordina un trabajo (uno o varios, v35) | `trabajo_coordinadores` + `coordinadores.service` (`ES_COORDINADOR`, `leerCoordinadores`, `guardarCoordinadores`) → `trabajos.controller` (`FILTRO_PROPIOS`, `getTrabajoCompleto`, `vistaParaUsuario`, `listTrabajos`, `miCalendario`, `misTrab`, `createTrabajo`, `updateTrabajo`, `cerrarTrabajo`) + `trabajos.routes` (`validarCoordinadores`) + `asignaciones.controller` (`getAsignacionCompleta`, `esCoordinador`) + `estadoTrabajo.avisarSiPendienteCierre` + `avisosAsignacion` → `utils/trabajos.js` (`coordinadoresDe`, `esCoordinadorDe`, formulario) → `TrabajoForm`, `TrabajoDetail`, `TrabajoList`, `AsignacionDetalle`. **Nunca comparar con `coordinador_user_id`**: es solo el principal (§6.2) |
 | Deshacer una activación por error (qué cuenta como «empezado», cuándo vuelve) | `haEmpezado` + `SQL_SIN_EMPEZAR` en `asignaciones.controller` (las dos a la vez: JS para decidir, SQL para el `WHERE` de la carrera) → la usan `updateAsignacion` (vuelta al mover la hora o pedida) y `trabajos.controller` (`motivoNoVuelveAProgramado`, `ofrecerVolverAProgramado` → `volver_a_programado` de la ficha, `volverAProgramado`) → `textoHoraPasada` (el aviso de cuál y a qué hora) → `TrabajoDetail` (botón y aviso) + `AsignacionForm` (`activaSinEmpezar`, `vuelta_a_programada`) + `inicioYaPasado` en `dateUtils` (aviso antes de guardar) → `reprogramar_trabajo` en `ACTION_LABEL` de `AdminPanel` (§6.1, §6.2) |

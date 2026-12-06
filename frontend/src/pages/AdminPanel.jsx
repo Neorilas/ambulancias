@@ -58,6 +58,7 @@ const ACTION_LABEL = {
   finalize_trabajo:    'Finalizó un trabajo',
   close_trabajo:       'Cerró un trabajo',
   reprogramar_trabajo: 'Devolvió un trabajo a programado',
+  chat_difusion:       'Mensaje a todos',
   activate_trabajo:    'Activó un trabajo',
   create_asignacion:   'Creó una asignación',
   update_asignacion:   'Editó una asignación',

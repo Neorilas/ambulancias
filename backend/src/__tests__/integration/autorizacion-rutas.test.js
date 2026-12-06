@@ -157,6 +157,16 @@ const ACCESO = {
   'DELETE /reposicion/faltas/:id/repuesto': ['oculta_gestion'],
   'POST /reposicion/:id/repuesto':     ['oculta_gestion'],
   'DELETE /reposicion/:id/repuesto':   ['oculta_gestion'],
+  // Chat: con sesión y menu_chat; el acceso por conversación lo decide chat.service (404 sin acceso)
+  'GET /chat/conversaciones':          ['controlador', 'chat.service (FILTRO_CHAT / Administración)'],
+  'GET /chat/no-leidos':               ['controlador', 'chat.service.noLeidos: solo lo propio'],
+  'POST /chat/trabajos/:trabajoId/conversacion': ['controlador', 'chat.service.abrirDeTrabajo (miembro o Administración)'],
+  'POST /chat/administracion/conversacion': ['controlador', 'chat.service.abrirAdministracion: solo la suya'],
+  'GET /chat/conversaciones/:id/mensajes': ['controlador', 'chat.service.accesoConversacion'],
+  'POST /chat/conversaciones/:id/mensajes': ['controlador', 'chat.service.accesoConversacion'],
+  'POST /chat/conversaciones/:id/leido': ['controlador', 'chat.service.accesoConversacion'],
+  'POST /chat/administracion/:userId/conversacion': ['denegada'],
+  'POST /chat/difusiones':             ['denegada'],
 };
 
 // Rol mínimo de las rutas `denegada` que no son de gestión (gestor o más).

@@ -171,6 +171,17 @@ module.exports = {
     DURATION_MINUTES: parseInt(process.env.ACCOUNT_LOCKOUT_DURATION_MINUTES) || 30,
   },
 
+  // ---- Chat (MAPA_CODIGO.md, Chat) ----
+  // «Administración» en el chat: estos roles contestan en su nombre y ven todos
+  // los chats. Espejo en frontend/src/utils/constants.js.
+  ROLES_ADMINISTRACION_CHAT: ['administrador', 'superadmin', 'gestor'],
+  CHAT_TEXTO_MAX:         2000,
+  CHAT_PAGINA:            50,
+  // Minutos mínimos entre dos push del mismo chat al mismo usuario
+  CHAT_PUSH_AGRUPAR_MIN:  5,
+  // Días que sobrevive un chat de trabajo tras cerrarse el trabajo
+  CHAT_ARCHIVO_DIAS:      7,
+
   // ---- Prefijo identificador trabajos ----
   TRABAJO_ID_PREFIX: 'TRB',
 

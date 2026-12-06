@@ -20,6 +20,7 @@ import MapaFlota                from './pages/flota/MapaFlota.jsx';
 import Informes                 from './pages/informes/Informes.jsx';
 import MisAsignaciones          from './pages/asignaciones/MisAsignaciones.jsx';
 import Perfil                   from './pages/Perfil.jsx';
+import Chat                     from './pages/chat/Chat.jsx';
 import { ROLES, PERMISSIONS }   from './utils/constants.js';
 import { rutaPortada }          from './utils/portada.js';
 import SWUpdater                from './components/common/SWUpdater.jsx';
@@ -168,6 +169,17 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredFeature="menu_mis_asignaciones">
                     <MisAsignaciones />
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Chat de los trabajos y con Administración (§2.12). Cualquier
+                  rol: qué chats ve cada uno lo decide el backend. */}
+              <Route
+                path="/chat"
+                element={
+                  <ProtectedRoute requiredFeature="menu_chat">
+                    <Chat />
                   </ProtectedRoute>
                 }
               />
