@@ -2035,6 +2035,12 @@ los usuarios que ya estaban borrados antes del fix.
 2. Opcional: dejar copia en `database/migration_vN.sql`.
 3. Test en `backend/src/__tests__/unit/config/migrations.test.js`.
 4. Probar desde cero con `/verifica` (BD local vacía).
+5. **Que sea aditiva** respecto al código que ya está en producción. En el
+   deploy la migración corre (`scripts/migrar.js`) **antes** de sustituir el
+   contenedor, mientras el código viejo sigue sirviendo, y si falla se queda
+   sirviendo él con lo que se haya aplicado (MySQL no revierte DDL). Borrar o
+   renombrar una columna/tabla que el código viejo lee: primero un deploy que
+   deje de usarla, después otro que la quite. Detalle en §9.
 
 Última migración: **v52_tareas_programadas** (tras v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
@@ -3668,6 +3674,26 @@ test en CI) y `deploy-frontend.yml` (job `build`: tests + los mismos dos
 controles + build; job `publicar`:
 subida por FTPS al hosting de `vapss.net/app[-pre]/` y, en `master`, scp al
 Hetzner del build de `app.vapss.net`; ver el párrafo siguiente).
+
+**Migraciones antes de sustituir el contenedor (2026-12-06).** En el deploy
+del backend, entre `docker compose build` y `up -d`, se corre
+`docker compose run --rm --no-deps -T backend node scripts/migrar.js`: la
+imagen nueva en un contenedor de un solo uso, con la misma red (`internal`) y
+las mismas `DB_*` que el servicio. `scripts/migrar.js` espera a MySQL como el
+arranque, ejecuta `runMigrations()`, cierra el pool y sale con 1 si alguna
+falla. Si sale ≠ 0 **no se hace `up -d`**: el contenedor viejo sigue sirviendo
+y el workflow sale en rojo con la salida del script. Por qué: `up -d` tira el
+viejo y levanta el nuevo **sin solape**, así que una migración que fallaba al
+arrancar dejaba el nuevo sirviendo con el esquema a medias y el viejo ya no
+existía. Lo que **no** se hizo: que `server.js` se niegue a arrancar si falla
+una migración — con `restart: unless-stopped`, tras un reinicio del Hetzner la
+API se quedaría caída en bucle; el arranque sigue corriendo `runMigrations()`
+y solo lo registra, y el grep de «Migración FALLIDA» tras el `/health` se
+queda como red de seguridad. **Trampa:** MySQL no revierte un DDL a medias, así
+que tras un fallo el código viejo sirve con lo que sí se aplicó. Es aceptable
+porque las migraciones son **aditivas** (columnas, tablas, índices nuevos); una
+que borre o renombre algo que el código viejo usa rompe esa garantía y hay que
+partirla en dos deploys (§5).
 
 **Dos direcciones de la app (desde 2026-11-22, mientras conviven):** en
 `master` el frontend se construye dos veces y se publica en `vapss.net/app/`
