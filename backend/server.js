@@ -142,8 +142,9 @@ async function startServer() {
   await connectWithRetry();
 
   // Migraciones pendientes (idempotentes, ver src/config/migrations.js).
-  // El deploy solo reconstruye el backend y nunca toca MySQL, así que este es
-  // el único punto donde el esquema se pone al día en producción.
+  // El deploy ya las aplica antes de sustituir el contenedor
+  // (scripts/migrar.js); aquí, si falla, solo se registra: no arrancar dejaría
+  // la API caída en bucle con `restart: unless-stopped`.
   const { runMigrations } = require('./src/config/migrations');
   const { fallida } = await runMigrations();
   if (fallida) {

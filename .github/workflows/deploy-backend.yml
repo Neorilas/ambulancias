@@ -202,6 +202,22 @@ jobs:
             export GIT_COMMIT="$SHA"
 
             docker compose build --pull backend
+
+            # Migraciones ANTES de sustituir el contenedor, con la imagen nueva
+            # en un contenedor de un solo uso (misma red y mismas DB_* que el
+            # servicio). `up -d` tira el viejo y levanta el nuevo sin solape:
+            # si la migración fallase al arrancar, el nuevo ya estaría sirviendo
+            # con el esquema a medias y el viejo ya no existiría. Así, si falla,
+            # no se hace `up -d` y el viejo sigue sirviendo (con lo ya aplicado:
+            # MySQL no revierte un DDL, pero las migraciones son aditivas).
+            # La salida del script va directa al log del workflow; el `if` es
+            # para que `set -e` no corte antes de explicar qué ha pasado.
+            echo "Aplicando migraciones con la imagen nueva..."
+            if ! docker compose run --rm --no-deps -T backend node scripts/migrar.js; then
+              echo "Migración FALLIDA antes del deploy: NO se sustituye el contenedor; sigue sirviendo el anterior."
+              exit 1
+            fi
+
             docker compose up -d --no-deps backend
 
             echo "Esperando health check..."
@@ -220,8 +236,9 @@ jobs:
               sleep 3
             done
 
-            # Las migraciones corren al arrancar: si alguna falla el servidor
-            # sigue en pie pero con el esquema a medias. Hay que verlo aquí.
+            # Red de seguridad: las migraciones ya se han aplicado arriba con
+            # scripts/migrar.js, pero el arranque vuelve a correrlas y, si
+            # alguna falla, el servidor sigue en pie con el esquema a medias.
             if docker compose logs --tail 200 backend | grep -q "Migración FALLIDA"; then
               echo "Una migración ha fallado:"
               docker compose logs --tail 200 backend | grep -A3 "Migración FALLIDA"
