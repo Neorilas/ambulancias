@@ -236,6 +236,8 @@ de los listados, cuatro parámetros). El estado derivado vive en
 | `utils/flota.utils.js` | El cruce GPS ↔ nuestros vehículos y el estado de cada uno (§2.6) |
 | `scripts/` | `create-admin`, `create-user`, `reset-password`, `setup-db`, `seed-local`, `sonda-cartrack` (§2.6) |
 
+`__tests__/unit/arquitectura.test.js` falla si un servicio, util o middleware importa un controlador, o si un controlador importa otro (mira también los `require` dentro de funciones).
+
 ### 2.5 Avisos push (Web Push / VAPID)
 
 Para que el teléfono de quien gestiona la flota suene cuando pasa algo en una
