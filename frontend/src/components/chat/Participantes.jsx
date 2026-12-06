@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { chatService } from '../../services/chat.service.js';
 
 /**
@@ -12,6 +12,8 @@ import { chatService } from '../../services/chat.service.js';
 export function useParticipantes(id, activo) {
   const [lista, setLista] = useState(null);
   const [abierto, setAbierto] = useState(false);
+  const idActual = useRef(id);
+  idActual.current = id;
 
   useEffect(() => {
     setLista(null);
@@ -25,7 +27,13 @@ export function useParticipantes(id, activo) {
   }, [id, activo]);
 
   const alternar = () => {
-    if (!abierto) chatService.participantes(id).then(setLista).catch(() => {});
+    if (!abierto) {
+      // Si entretanto se cambia de conversación, la respuesta tardía no pisa la lista
+      const pedido = id;
+      chatService.participantes(pedido)
+        .then((l) => { if (idActual.current === pedido) setLista(l); })
+        .catch(() => {});
+    }
     setAbierto(!abierto);
   };
 
@@ -58,7 +66,7 @@ export function ListaParticipantes({ lista, abierto }) {
       className="max-h-48 overflow-y-auto border-b border-neutral-200 bg-neutral-50 px-3 py-1.5 divide-y divide-neutral-200"
     >
       {lista.map((p, i) => (
-        <li key={p.id ?? `adm-${i}`} className="py-1.5 text-sm flex items-baseline gap-2 min-w-0">
+        <li key={`${p.id ?? 'adm'}-${i}`} className="py-1.5 text-sm flex items-baseline gap-2 min-w-0">
           <span className={`truncate ${p.administracion ? 'font-semibold text-primary-700' : 'text-neutral-900'}`}>
             {p.nombre}{p.tu && <span className="text-neutral-500"> (tú)</span>}
           </span>
