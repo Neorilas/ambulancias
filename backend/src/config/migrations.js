@@ -1791,6 +1791,25 @@ const MIGRATIONS = [
            ADD INDEX idx_rev_mat_pendiente (faltan, repuesto_at)`);
     },
   },
+
+  {
+    name: 'v52_tareas_programadas',
+    description: 'Registro de la última pasada de cada tarea programada (cron con candado)',
+    async run() {
+      // MAPA_CODIGO.md §2.1 «Tareas programadas». Una fila por tarea; la
+      // escribe services/tareasProgramadas.service.js con fechas de Node (UTC).
+      await query(`CREATE TABLE IF NOT EXISTS tareas_programadas (
+        nombre            VARCHAR(64)   NOT NULL,
+        ultima_inicio_at  DATETIME      NULL DEFAULT NULL COMMENT 'UTC. Inicio de la última pasada',
+        ultima_fin_at     DATETIME      NULL DEFAULT NULL COMMENT 'UTC. NULL con inicio = en marcha (o el proceso murió a mitad)',
+        ultimo_ok_at      DATETIME      NULL DEFAULT NULL COMMENT 'UTC. Fin de la última pasada sin error',
+        duracion_ms       INT UNSIGNED  NULL DEFAULT NULL,
+        ultimo_error      VARCHAR(1000) NULL DEFAULT NULL,
+        instancia         VARCHAR(100)  NULL DEFAULT NULL COMMENT 'hostname del contenedor que la hizo',
+        PRIMARY KEY (nombre)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    },
+  },
 ];
 
 // Corte de la v48: lo cerrado antes de esta fecha (UTC) se da por repuesto.

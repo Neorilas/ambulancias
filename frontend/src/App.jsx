@@ -23,6 +23,7 @@ import Perfil                   from './pages/Perfil.jsx';
 import { ROLES, PERMISSIONS }   from './utils/constants.js';
 import { rutaPortada }          from './utils/portada.js';
 import SWUpdater                from './components/common/SWUpdater.jsx';
+import AvisoAppDesactualizada   from './components/common/AvisoAppDesactualizada.jsx';
 import { PageLoading }          from './components/common/LoadingSpinner.jsx';
 
 // Facturas va en su propio fichero y fuera del precache de la PWA
@@ -64,6 +65,7 @@ export default function App() {
       <AuthProvider>
         <FeaturesProvider>
         <SWUpdater />
+        <AvisoAppDesactualizada />
         <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
           <Routes>
             {/* Pública */}

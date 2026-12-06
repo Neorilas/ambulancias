@@ -49,7 +49,7 @@ equipo de 0..N personas que ve la ficha. Listo pero oculto tras los flags
 ### 2.1 Cadena de una petición
 
 `server.js` → helmet/cors/compress/morgan/json → `/uploads` estático →
-`routes/index.js` (aplica `apiLimiter`, monta `/auth /users /vehicles /trabajos
+`routes/index.js` (aplica `apiLimiter` y `exigirVersionMinima` (§2.3), monta `/auth /users /vehicles /trabajos
 /asignaciones /admin /features /push /flota /informes /facturas /almacen /reposicion`) → `routes/*.routes.js` (middleware por ruta) →
 `controllers/*.controller.js` → `config/database.js` (`query`) → MySQL.
 Errores: `middleware/error.middleware.js` (5xx van a `error_logs`, origen
@@ -67,7 +67,7 @@ valor contradictorio hace que el navegador descarte la cabecera. Si se cambia
 uno, se cambia el otro (el Caddy común es compartido: solo ese bloque).
 
 `server.js` además: espera la BD con reintentos, corre `config/migrations.js` al
-arrancar, y lanza el cron `autoActivar` (al arrancar y cada 60 s): pasa a
+arrancar, y lanza el cron `autoActivar` (al arrancar y cada 60 s, con candado: §2.1 «Tareas programadas»): pasa a
 `activo`/`activa` los trabajos/asignaciones programados cuya `fecha_inicio` ya
 llegó. Los trabajos van de dos `UPDATE` masivos: primero sus filas de
 `trabajo_vehiculos` (sin sellar `inicio_real_at`, que es la pulsación del
@@ -76,6 +76,55 @@ tienen vehículos. **Las asignaciones no**: se
 seleccionan primero y se actualizan una a una con el guard `estado =
 'programada'`, porque de cada una hay que mandar un aviso push y hace falta
 saber cuáles ha cambiado de verdad (§2.5).
+
+#### Tareas programadas: candado y registro (v52, 2026-12-06)
+
+Las cuatro tareas de `server.js` —`auto_activar` (60 s), `limpieza_errores`
+(6 h), `buzon_facturas` (apagada por env) y `retencion_asignaciones` (6 h, si
+está encendida)— pasan por `programable(nombre, fn)` de
+`services/tareasProgramadas.service.js`. Siguen dentro del proceso HTTP con
+`setInterval`, con su lógica y sus intervalos de siempre; el envoltorio añade:
+
+- **Sin solape consigo misma**: `setInterval` no espera a la pasada anterior.
+  Un `Set` del proceso guarda las que están en marcha; si la anterior sigue,
+  la nueva se salta (`warn` en el log).
+- **Sin solape entre contenedores**: `GET_LOCK('<base>:tarea:<nombre>', 0)`.
+  Con dos backends vivos (deploy que se solapa, réplica) solo uno hace la
+  pasada y el otro se la salta (`info`, no es un error). Sin esto el aviso
+  push de «asignación activada» o el de «sin iniciar» saldría doble. Los
+  candados de `GET_LOCK` son de **todo el servidor MySQL**, por eso llevan
+  delante `DATABASE()`: otra base del mismo MySQL no se los quita.
+- **Registro**: `tareas_programadas` (v52), una fila por tarea: inicio, fin,
+  `ultimo_ok_at`, `duracion_ms`, `ultimo_error` e `instancia` (hostname del
+  contenedor). `ultima_fin_at` NULL con inicio puesto = en marcha, o el
+  proceso murió a mitad. Fechas de Node (UTC), nunca `NOW()`. Si la tabla no
+  está (v52 sin aplicar), la tarea corre igual y solo avisa en el log.
+- **Nunca lanza** (un rechazo sin dueño en un `setInterval` tira la API por
+  `unhandledRejection`). Si la pasada lanza, lo registra y suelta el candado.
+
+**Trampas:**
+- **El candado es de la CONEXIÓN, no del proceso.** Se pide y se suelta con
+  una conexión dedicada (`pool.getConnection()`), nunca con `query()`: el
+  pool podría dar otra conexión para el `RELEASE_LOCK`, que entonces no
+  suelta nada, y el candado viajaría con esa conexión a la siguiente
+  petición. Si `RELEASE_LOCK` falla, la conexión se **destruye** en vez de
+  volver al pool (MySQL suelta el candado al cerrarla). Si la conexión se
+  cae a mitad de pasada, MySQL suelta el candado solo y otro contenedor puede
+  entrar: es lo que se quiere.
+- Cada pasada en marcha **retiene una conexión del pool** (`DB_POOL_MAX`,
+  10) mientras dura. Con cuatro tareas, como mucho cuatro a la vez; la
+  retención es la larga.
+- `auto_activar` tiene un `try/catch` por paso para que un fallo no impida
+  los demás, pero junta los fallos y **los relanza al final** (uno solo, unidos
+  con « | »): si se los tragara, el envoltorio no los vería y `ultimo_error`
+  saldría siempre NULL con `ultimo_ok_at` al día (lo vio la revisión del
+  2026-12-06). El buzón devuelve `ok:false` en vez
+  de lanzar; `server.js` lo convierte en error solo para que se registre.
+- Un contenedor que se salta la pasada por el candado **no la recupera**:
+  espera a su siguiente tick. Con 60 s da igual; con la retención (6 h) la
+  hace el que tenga el candado.
+- Pendiente: enseñar `tareas_programadas` en el panel del superadmin. Hoy
+  solo se mira en la BD.
 
 ### 2.2 Rutas → controlador (prefijo `/api/v1`)
 
@@ -133,6 +182,7 @@ de los listados, cuatro parámetros). El estado derivado vive en
 | `ownership.middleware.js` | `tieneElVehiculoAsignado`, `requireVehicleUploadAccess`, `requireTrabajoEvidenciaAccess`, `requireAsignacionEvidenciaAccess` | Quién puede subir fotos a qué. Solo cuentan los **responsables**: nunca el personal de una asignación ni el equipo de un trabajo. En trabajos se mira el estado de la fila `trabajo_vehiculos`, no el del trabajo. Van antes de `processAndSave`: un 403 no deja la foto huérfana en disco |
 | `upload.middleware.js` | Multer (memoria) + Sharp. `subirPdf(campo)` es el gemelo de `subirImagen` para las facturas (§2.8): sin Sharp y **sin `fileFilter`**, el PDF lo valida el controlador por su cabecera | Límites en `constants.UPLOAD`. **multer 2.x** desde 2026-10-04: la 1.4.5-lts tenía caídas del proceso con un multipart roto, y `npm audit` no las veía porque una versión prerelease no casa con el rango de los avisos (test `integration/subida-multipart.test.js`). Las rutas usan `subirImagen(campo)`, no `multerUpload.single`: convierte en **400** lo que no es `MulterError` (multipart mal formado, cuerpo cortado, petición abortada), que salía de busboy como `Error` genérico y acababa en 500 y en `error_logs` como fallo del servidor — una vía para llenar la tabla saltándose el tope de `/errores-cliente`. Detrás va siempre `reabrirContexto` (§6.3) |
 | `rateLimiter.middleware.js` | `apiLimiter`, login, `uploadLimiter`, `pushLimiter`, `cspReportLimiter`, `erroresClienteLimiter` | Límite **por usuario**, no por IP. `cspReportLimiter` es por IP, con cupo propio y **antes** de `apiLimiter`: los informes CSP llegan sin token y no pueden gastar el cupo anónimo de la IP (dejaría sin login a los técnicos de esa red) |
+| `versionApp.middleware.js` | `exigirVersionMinima`, `tokenVersionApp` (morgan) | Contrato de versión con la app (2026-12-06, v9.3.0). Montado en `routes/index.js` tras `apiLimiter`. Lee `X-App-Version` y la compara con `APP_VERSION_MINIMA` (env, **leída en cada petición**). Vacía = no exige nada (el valor por defecto). Por debajo → **426** `{ code: 'APP_DESACTUALIZADA', version_minima }`. **Sin cabecera o ilegible cuenta como «muy vieja»**, pero solo con la mínima puesta: las apps de antes de v9.3.0 no la mandan, y son justo las que hay que echar. Comparación numérica (`9.10.0` > `9.2.0`), sufijos `-beta`/`+x` ignorados. Exentas (`EXENTAS`): `/csp-report`, `/errores-cliente` (los errores de una app vieja interesan), `/auth/logout`, y los `OPTIONS`; `/health` vive fuera del router. La actualización en sí no pasa por la API (el SW sale del hosting del front). Cómo se usa, §9 |
 | `auditoria403.middleware.js` | `auditarAccesosDenegados` | Montado en `routes/index.js` tras `apiLimiter`: **todo** 403 a un usuario autenticado se audita como `access_denied` (con el `message` como `motivo`), también los que decide el controlador. `requirePermission`/`requireFeature` auditan con más detalle y marcan `req._accesoDenegadoAuditado` para no duplicar |
 | `features.middleware.js` | `requireFeature(key)`, `featureActiva(key)` | Feature flags como control de acceso REAL, no solo como menú. superadmin bypassa; un fallo de BD **deniega**; el 403 se audita como `access_denied` |
 | `validate.middleware.js` | wrapper de express-validator | |
@@ -155,6 +205,7 @@ de los listados, cuatro parámetros). El estado derivado vive en
 | `services/estadoTrabajo.service.js` | El estado DERIVADO de un trabajo (v33): `sincronizarEstadoTrabajo` (lee sus asignaciones; si no tiene, `trabajo_vehiculos` del modelo v25), `estadoTrabajoDesdeAsignaciones`, `estadoTrabajoDesde` (el antiguo) y `avisarSiPendienteCierre`. Un único sitio porque lo cambian asignaciones, trabajos y el cron (§6.1) |
 | `services/vigilancia.service.js` | Los avisos que no dispara nadie: el cron mira el reloj y avisa de lo que NO ha pasado. `revisarAsignacionesSinIniciar` (marca y manda el push) y `listarAlarmasSinIniciar` (lo que la alarma sonora de la app tiene sonando) |
 | `services/retencion.service.js` | Purga las asignaciones cerradas (o con borrado lógico) hace más de `RETENCION_ASIGNACIONES_MESES`: fotos (fila **y** fichero), miembros y la asignación. Suma 1 a `vehicles.asignaciones_purgadas` por cada una que contaba. **Apagada por defecto (0)**; se enciende en el `.env` solo con el backup externo funcionando, porque lo purgado solo queda en Drive (cifrado). `server.js` la lanza al arrancar y cada 6 h. **Antes de purgar archiva en `informe_mensual` el informe de cada mes que va a tocar; si no puede, esa pasada no purga nada** (§2.7). Detalle y trampas: `docs/BACKUPS.md` §8 |
+| `services/tareasProgramadas.service.js` | Envoltorio de las tareas de `server.js`: `ejecutarTarea(nombre, fn)` / `programable` → sin solape en el proceso, `GET_LOCK` por conexión dedicada entre contenedores y registro en `tareas_programadas` (v52). **Nunca lanza**. Detalle y trampas: §2.1 «Tareas programadas» |
 | `services/limpiezaErrores.service.js` | Purga de `error_logs`: los de la app (`cliente`) a 30 días, los del servidor a 180, por tandas de 5000. **Siempre encendida** (son logs, no datos del servicio; no depende del backup como la retención). `server.js` la lanza al arrancar y cada 6 h. Nunca lanza |
 | `services/informes.service.js` | Informe mensual (§2.7): `calcularInforme` (en vivo), `obtenerInforme` (archivado si lo hay, si no en vivo), `archivarMeses` (lo llama la retención antes de purgar; **lanza** si no puede guardar) y `detalleTecnico` (siempre en vivo; requiere `SQL_REVISAR_FIN_EVENTO` de `asignaciones.controller`) |
 | `services/lectorFacturas.service.js` | Lee el texto de un PDF de factura (`unpdf`, pdf.js sin dependencias nativas) y saca proveedor, número, fecha e importe para el paso 1 de la subida (§2.8). Heurístico: lo dudoso, null. **Nunca lanza** |
@@ -1386,6 +1437,25 @@ prueba `__tests__/component/components/Sidebar.test.jsx`.
 `services/api.js`: instancia axios, adjunta el token, refresca en 401 y
 reintenta. Todos los servicios cuelgan de ella.
 
+**Contrato de versión (2026-12-06, v9.3.0).** El interceptor de petición pone
+`X-App-Version` = `VERSION_APP` (`utils/version.js`) en **todas** las
+peticiones, y el refresco (`axios.post` directo, fuera de la instancia) la
+lleva a mano. Si el backend contesta **426 `APP_DESACTUALIZADA`**
+(§2.3): no se reintenta ni se reporta, el error sale con
+`esAppDesactualizada` (basta el 426, sin mirar `code`: en las descargas con
+`responseType: 'blob'` —facturas, exportaciones— el cuerpo es un Blob y no se
+puede leer), y `utils/appDesactualizada.js` pide al SW que busque
+versión nueva (si la hay se instala sola y `SWUpdater` recarga, como siempre)
+y lanza el evento `app-desactualizada`, que pinta
+`components/common/AvisoAppDesactualizada` (montado en `App.jsx` junto a
+`SWUpdater`, también en el login): «Hay una versión nueva» con «Recargar»
+(`recargarConVersionNueva`: `update()` + `SKIP_WAITING` + `reload`). **No
+cierra la sesión**: un 426 en el refresco tampoco pasa por `clearAuth`, la
+versión nueva sigue con el mismo token. **Trampa:** la cabecera tiene que
+estar en `allowedHeaders` del `cors` de `server.js`; si no, el preflight
+falla y el navegador bloquea **todas** las peticiones desde `app.vapss.net`
+(otro origen). Una cabecera nueva de la app, lo mismo.
+
 **Trampa: con mala cobertura, la sesión se quedaba colgada** (incidente
 2026-09-27). El refresco va con `axios.post` directo, no con la instancia,
 así que **no hereda su `timeout: 30000`**. Por eso lleva el suyo,
@@ -1526,7 +1596,7 @@ reloj del móvil adelantado, como mucho se refresca una vez de más por foto.
 | `components/camera/` | `CameraCapture` (orden forzado de fotos) + `PhotoSilhouette` + `useCameraStream` (stream, orientación, flash/linterna, gran angular en exteriores) + la revisión de cada foto: `analizarFoto` (Blob → píxeles) y `detectorVehiculo` (carga de TensorFlow y del modelo). Ver §3.5. **Solo en `npm run dev`**: botón «Saltar fotos (local)» (`fotosDePrueba.js`), ver §3.6 |
 | `utils/calidadFoto.js`, `utils/encuadreVehiculo.js` | Lo que DECIDE si una foto merece aviso (borrosa, movida, oscura, quemada / ambulancia cortada, lejos o ausente). Puro, sin navegador, con tests. §3.5 |
 | `components/flota/MapaLeaflet.jsx` | El mapa. **Leaflet a pelo, sin `react-leaflet`**: la 5.x exige React 19 y aquí vamos por el 18, así que habría que quedarse clavado en la 4.x hasta migrar React, y lo que necesita esta pantalla son tres llamadas. El mapa se crea UNA vez, los marcadores se reutilizan por clave (recrearlos cerraría el popup que el usuario tuviera abierto) y el encuadre automático se hace **solo la primera vez**: rehacerlo en cada refresco daría un salto cada 30 s. Teselas de OpenStreetMap, sin clave; la atribución no es opcional, es la condición de uso |
-| `components/common/` | `Modal`, `ConfirmDialog`, `StatusBadge`, `LoadingSpinner`, `Toast`, `InstallPWAButton`, `SWUpdater`, `ProtectedRoute`, `ComentariosIncidencia`, `VehicleExpirationAlerts`, `AvisosPush`, `AlarmaSinIniciar` (§2.5) |
+| `components/common/` | `Modal`, `ConfirmDialog`, `StatusBadge`, `LoadingSpinner`, `Toast`, `InstallPWAButton`, `SWUpdater`, `AvisoAppDesactualizada` (426, §3.3), `ProtectedRoute`, `ComentariosIncidencia`, `VehicleExpirationAlerts`, `AvisosPush`, `AlarmaSinIniciar` (§2.5) |
 | `components/common/VehicleExpirationAlerts.jsx` | Las alertas flotantes de caducidad (abajo a la derecha, solo admin/superadmin). **Arrancan plegadas** (2026-10-17, pedido del usuario: tapaban la pantalla en cada carga): solo se ven «Gestionar» y el botón rojo `bg-bad-600` «Ver N alertas»; las tarjetas salen al pulsarlo. El plegado vive en memoria, no en `localStorage`: cada recarga vuelve a plegarlas, y como `Layout` no se desmonta al navegar, lo abierto sigue abierto entre páginas |
 | `components/common/AvisosPush.jsx` | Además del alta/baja, el bloque plegable «¿Suena demasiado flojo o llega tarde?»: `AjustesDelTelefono` elige entre `AjustesIPhone` y `AjustesAndroid` según `esIOS()`. Son instrucciones del SISTEMA OPERATIVO, no ajustes de la app — están aquí porque el volumen y el tono no se pueden tocar desde el código (§2.5) |
 | `components/common/PermisoCamara.jsx`, `PasosDesbloqueoCamara.jsx` | La tarjeta «Cámara de este dispositivo» del perfil y los pasos para desbloquearla por navegador; los pasos los usa también la pantalla de error de `CameraCapture` (§3.5 «Permiso de cámara») |
@@ -1856,7 +1926,7 @@ trabajo_usuarios, vehicle_images` + eventos de limpieza (las vistas
 `asignaciones_libres.aviso_sin_iniciar_at` (v18 + v19),
 `asignaciones_libres.material_usado` (v21), `asignacion_usuarios` (v23),
 `trabajos.descripcion/ubicacion` + ciclo de vida en `trabajo_vehiculos` +
-`trabajo_vehiculo_responsables` (v25), `asignaciones_libres.llegada_servicio_at` (v26), `asignaciones_libres.fin_servicio_at` (v29), `error_logs.origen/user_agent/ocurrido_at` (v30), `vehicles.asignaciones_purgadas` (v27, contador de la retención), `informe_mensual` (v28, informe de un mes archivado antes de purgarlo, §2.7), `impersonaciones` (v31, sesiones de «Ver como» para poder revocarlas, §6.3), `facturas` (v32, con el PDF dentro, §2.8), `facturas.vehicle_id/revision_id` (v36, facturas de mantenimiento, §2.8), `asignaciones_libres.trabajo_id` + `trabajos.coordinador_user_id/cerrado_at/cerrado_por` + estado `pendiente_cierre` (v33, el trabajo padre), `trabajos.ubicacion_url` (v34, enlace de Google Maps, §6.2), `trabajo_coordinadores` (v35, varios coordinadores, §6.2), `vehicles.km_proximo_mantenimiento` + `vehicle_revisiones.km/km_proximo` (v37, mantenimiento por km, §2.9), `vehicles.aviso_mantenimiento_km` (v38, candado del push de mantenimiento, §2.9), `trabajo_jornadas` + `asignacion_jornadas` + `asignaciones_libres.horario_propio` (v39, jornadas por día, §6.1), estado `previsto` de `trabajos` (v41, trabajo a semanas vista sin ambulancia ni coordinador, §6.2), `trabajos.evento_inicio/evento_fin` (v42, horas del evento dentro del trabajo, §6.2), `asignaciones_libres.solo_personal` + `vehicle_id` NULL (v43, asignación de solo personal sin ambulancia, §6.1), `material_productos` + `material_lotes` + `material_movimientos` (v44, almacén de material, §2.10), `asignacion_material` (v45, productos gastados al cerrar una asignación, §2.10), `trabajos.aviso_cierre_olvidado_at` (v47, candado del recordatorio de trabajo sin cerrar, §6.2), `asignaciones_libres.gasto_material/material_repuesto_at/material_repuesto_por` (v48, reposición del material gastado, §2.11), tipos `botiquin` y `logistica_nave` de `trabajos.tipo` (v49: es un ENUM, así que un tipo nuevo de trabajo pide migración además de `TRABAJO_TIPOS` en `backend/src/config/constants.js` —lo valida `trabajos.routes.js`—, `TRABAJO_TIPOS`/`TIPO_LABELS` en `frontend/src/utils/constants.js` y las `<option>` de `TrabajoForm.jsx` y del filtro de `TrabajoList.jsx`, que están escritas a mano), `schema_migrations` (control). Filas, no tablas: rol `superadmin` (v3),
+`trabajo_vehiculo_responsables` (v25), `asignaciones_libres.llegada_servicio_at` (v26), `asignaciones_libres.fin_servicio_at` (v29), `error_logs.origen/user_agent/ocurrido_at` (v30), `vehicles.asignaciones_purgadas` (v27, contador de la retención), `informe_mensual` (v28, informe de un mes archivado antes de purgarlo, §2.7), `impersonaciones` (v31, sesiones de «Ver como» para poder revocarlas, §6.3), `facturas` (v32, con el PDF dentro, §2.8), `facturas.vehicle_id/revision_id` (v36, facturas de mantenimiento, §2.8), `asignaciones_libres.trabajo_id` + `trabajos.coordinador_user_id/cerrado_at/cerrado_por` + estado `pendiente_cierre` (v33, el trabajo padre), `trabajos.ubicacion_url` (v34, enlace de Google Maps, §6.2), `trabajo_coordinadores` (v35, varios coordinadores, §6.2), `vehicles.km_proximo_mantenimiento` + `vehicle_revisiones.km/km_proximo` (v37, mantenimiento por km, §2.9), `vehicles.aviso_mantenimiento_km` (v38, candado del push de mantenimiento, §2.9), `trabajo_jornadas` + `asignacion_jornadas` + `asignaciones_libres.horario_propio` (v39, jornadas por día, §6.1), estado `previsto` de `trabajos` (v41, trabajo a semanas vista sin ambulancia ni coordinador, §6.2), `trabajos.evento_inicio/evento_fin` (v42, horas del evento dentro del trabajo, §6.2), `asignaciones_libres.solo_personal` + `vehicle_id` NULL (v43, asignación de solo personal sin ambulancia, §6.1), `material_productos` + `material_lotes` + `material_movimientos` (v44, almacén de material, §2.10), `asignacion_material` (v45, productos gastados al cerrar una asignación, §2.10), `trabajos.aviso_cierre_olvidado_at` (v47, candado del recordatorio de trabajo sin cerrar, §6.2), `asignaciones_libres.gasto_material/material_repuesto_at/material_repuesto_por` (v48, reposición del material gastado, §2.11), tipos `botiquin` y `logistica_nave` de `trabajos.tipo` (v49: es un ENUM, así que un tipo nuevo de trabajo pide migración además de `TRABAJO_TIPOS` en `backend/src/config/constants.js` —lo valida `trabajos.routes.js`—, `TRABAJO_TIPOS`/`TIPO_LABELS` en `frontend/src/utils/constants.js` y las `<option>` de `TrabajoForm.jsx` y del filtro de `TrabajoList.jsx`, que están escritas a mano), `tareas_programadas` (v52, última pasada de cada tarea programada, §2.1 «Tareas programadas»), `schema_migrations` (control). Filas, no tablas: rol `superadmin` (v3),
 permisos y su reparto (v4), flags (v9, v20), rol `tes_conductor` (v22),
 email liberado en usuarios ya borrados (v24).
 
@@ -1987,8 +2057,14 @@ los usuarios que ya estaban borrados antes del fix.
 2. Opcional: dejar copia en `database/migration_vN.sql`.
 3. Test en `backend/src/__tests__/unit/config/migrations.test.js`.
 4. Probar desde cero con `/verifica` (BD local vacía).
+5. **Que sea aditiva** respecto al código que ya está en producción. En el
+   deploy la migración corre (`scripts/migrar.js`) **antes** de sustituir el
+   contenedor, mientras el código viejo sigue sirviendo, y si falla se queda
+   sirviendo él con lo que se haya aplicado (MySQL no revierte DDL). Borrar o
+   renombrar una columna/tabla que el código viejo lee: primero un deploy que
+   deje de usarla, después otro que la quite. Detalle en §9.
 
-Última migración: **v51_revision_material_repuesto** (tras v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
+Última migración: **v52_tareas_programadas** (tras v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
 y no existe en el código.)
 
@@ -3520,7 +3596,8 @@ solo actúa en el navegador no es un control de acceso.
 
 | Si cambias… | Toca |
 |---|---|
-| La versión que enseña la app | `frontend/package.json` → `version` (se sube a mano con cada cambio: mayor/menor/parche, regla en `CLAUDE.md` → «Versión») → `vite.config.js` la inyecta como `__APP_VERSION__` → `utils/version.js` (`VERSION_APP`, «desarrollo» fuera de Vite) → pie de `components/Layout/Sidebar.jsx`. El backend no la tiene: su `/health` da `commit`, y su `version` es siempre 1.0.0 (`npm_package_version` no existe con `node server.js`). |
+| La versión que enseña la app | `frontend/package.json` → `version` (se sube a mano con cada cambio: mayor/menor/parche, regla en `CLAUDE.md` → «Versión») → `vite.config.js` la inyecta como `__APP_VERSION__` → `utils/version.js` (`VERSION_APP`, «desarrollo» fuera de Vite) → pie de `components/Layout/Sidebar.jsx`. El backend no la tiene: su `/health` da `commit`, y su `version` es siempre 1.0.0 (`npm_package_version` no existe con `node server.js`). La misma versión viaja en cada petición (`X-App-Version`, §3.3) y el backend puede exigir una mínima (`APP_VERSION_MINIMA`, §2.3 y §9). |
+| Una tarea programada (nueva o su intervalo) | `server.js`, siempre envuelta con `programable('<nombre>', fn)` de `services/tareasProgramadas.service.js` (sin solape + `GET_LOCK` + registro en `tareas_programadas`). Nunca un `setInterval` desnudo: con dos contenedores la pasada saldría doble (§2.1 «Tareas programadas») |
 | La pantalla en la que se entra en la app | Solo `rutaPortada` (`utils/portada.js`), que usa `PortadaInicio` (`App.jsx`). A ella llegan `/`, el `*`, los rebotes de `ProtectedRoute` y el login sin destino (`DESTINO_POR_DEFECTO` de `utils/destinoLogin.js`). No mandar a una ruta que `ProtectedRoute` rechace para ese usuario: bucle (§3.2); el último destino es `/perfil`, sin flag, y si falló la carga de flags la portada enseña el error. Una ruta nueva candidata a portada se añade también a `__tests__/component/pages/Portada.test.jsx`. La impersonación («Ver como») va aparte, a `/dashboard` (`recargarComoOtraIdentidad`) |
 | Colores grises o un fondo de panel | Si debe seguir el tema oscuro: variables de `index.css` (`:root` y `html[data-tema="oscuro"]`) + escalas de `tailwind.config.js`; paneles con `bg-superficie`. Reiniciar `npm run dev` tras tocar la config (§3.4 «Tema oscuro») |
 | Las facturas (un campo, quién las ve, el popup de subida) | Backend: `facturas.controller` (`COLUMNAS` + `DESDE`, nunca `SELECT *`) y `facturas.routes` (`ocultarSalvoRoles`). Frontend: `components/facturas/SubirFactura.jsx` lo usan **dos sitios**, la pantalla `Facturas` (proveedores) y la ficha del vehículo (`TabRevisiones`, mantenimiento, cargado con `lazy()`); lo compartido en `utils/facturas.js`. Quién las ve en la ficha va por rol (`veFacturas` en `VehicleHistory`), igual que el backend. Un chunk nuevo solo de administración, a `globIgnores` de `vite.config.js` (§2.8) |
@@ -3609,6 +3686,23 @@ solo actúa en el navegador no es un control de acceso.
 
 ## 9. Entornos y despliegue
 
+**Versión mínima de la app (`APP_VERSION_MINIMA`, desde 2026-12-06,
+v9.3.0).** Front y back se despliegan por separado y una PWA abierta puede
+seguir días con una versión vieja; por eso el backend arrastra formatos
+antiguos (`user_id` suelto en `leerMiembros`, `coordinador_user_id` en
+`leerCoordinadores`…). Para retirar uno:
+1. Publicar el frontend que ya no lo manda y apuntar su versión (p. ej. 9.5.0).
+2. Medir cuántas apps viejas quedan: cada línea del log de morgan en PRO
+   acaba en `app=<versión>` (`app=-` = app de antes de v9.3.0 u otro cliente),
+   `docker logs ambulancia-backend --since 24h | grep -o 'app=[^ ]*' | sort | uniq -c`.
+3. Poner `APP_VERSION_MINIMA=9.5.0` en el `.env` del servidor (lo pasa
+   `docker-compose.yml`) y recrear el contenedor del backend. Desde ahí, una
+   app por debajo recibe 426 y se le pide recargar (§3.3).
+4. Solo entonces quitar el formato viejo del backend.
+Vacía (lo normal) = no se exige nada. **Ojo, sin cabecera = muy vieja**: con
+la mínima puesta, cualquier cliente que no mande `X-App-Version` (un `curl`,
+un script) recibe 426 salvo en las rutas exentas (§2.3).
+
 `develop → PRE`, `master → PRODUCCIÓN`. Workflows:
 `.github/workflows/deploy-backend.yml` (empaqueta `backend database
 docker-compose.yml`, sube por SSH a Hetzner, `docker compose`, comprueba
@@ -3619,6 +3713,26 @@ test en CI) y `deploy-frontend.yml` (job `build`: tests + los mismos dos
 controles + build; job `publicar`:
 subida por FTPS al hosting de `vapss.net/app[-pre]/` y, en `master`, scp al
 Hetzner del build de `app.vapss.net`; ver el párrafo siguiente).
+
+**Migraciones antes de sustituir el contenedor (2026-12-06).** En el deploy
+del backend, entre `docker compose build` y `up -d`, se corre
+`docker compose run --rm --no-deps -T backend node scripts/migrar.js`: la
+imagen nueva en un contenedor de un solo uso, con la misma red (`internal`) y
+las mismas `DB_*` que el servicio. `scripts/migrar.js` espera a MySQL como el
+arranque, ejecuta `runMigrations()`, cierra el pool y sale con 1 si alguna
+falla. Si sale ≠ 0 **no se hace `up -d`**: el contenedor viejo sigue sirviendo
+y el workflow sale en rojo con la salida del script. Por qué: `up -d` tira el
+viejo y levanta el nuevo **sin solape**, así que una migración que fallaba al
+arrancar dejaba el nuevo sirviendo con el esquema a medias y el viejo ya no
+existía. Lo que **no** se hizo: que `server.js` se niegue a arrancar si falla
+una migración — con `restart: unless-stopped`, tras un reinicio del Hetzner la
+API se quedaría caída en bucle; el arranque sigue corriendo `runMigrations()`
+y solo lo registra, y el grep de «Migración FALLIDA» tras el `/health` se
+queda como red de seguridad. **Trampa:** MySQL no revierte un DDL a medias, así
+que tras un fallo el código viejo sirve con lo que sí se aplicó. Es aceptable
+porque las migraciones son **aditivas** (columnas, tablas, índices nuevos); una
+que borre o renombre algo que el código viejo usa rompe esa garantía y hay que
+partirla en dos deploys (§5).
 
 **Dos direcciones de la app (desde 2026-11-22, mientras conviven):** en
 `master` el frontend se construye dos veces y se publica en `vapss.net/app/`

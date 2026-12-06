@@ -17,6 +17,7 @@ const path     = require('path');
 const { testConnection } = require('./src/config/database');
 const routes            = require('./src/routes/index');
 const { errorHandler, notFound } = require('./src/middleware/error.middleware');
+const { tokenVersionApp } = require('./src/middleware/versionApp.middleware');
 const logger            = require('./src/utils/logger.utils');
 
 const app  = express();
@@ -49,7 +50,7 @@ app.use(helmet({
 app.use(cors({
   origin:      process.env.CORS_ORIGIN?.split(',') || 'http://localhost:5173',
   methods:     ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-App-Version'],
   credentials: true,
   // El frontend vive en vapss.net y la API en api.vapss.net, así que toda
   // llamada con Authorization lleva antes su preflight. Sin maxAge el
@@ -63,7 +64,11 @@ app.use(cors({
 app.use(compress());
 
 // Logging HTTP
-app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev', {
+// Al final de cada línea, la versión de la app que llama (X-App-Version, «-»
+// si no la manda): para medir cuántas apps viejas quedan antes de subir
+// APP_VERSION_MINIMA (versionApp.middleware.js).
+morgan.token('version-app', tokenVersionApp);
+app.use(morgan(process.env.NODE_ENV === 'production' ? ':remote-addr - :remote-user [:date[clf]] ":method :url HTTP/:http-version" :status :res[content-length] ":referrer" ":user-agent" app=:version-app' : 'dev', {
   stream: { write: (msg) => logger.http(msg.trim()) },
 }));
 
@@ -142,8 +147,9 @@ async function startServer() {
   await connectWithRetry();
 
   // Migraciones pendientes (idempotentes, ver src/config/migrations.js).
-  // El deploy solo reconstruye el backend y nunca toca MySQL, así que este es
-  // el único punto donde el esquema se pone al día en producción.
+  // El deploy ya las aplica antes de sustituir el contenedor
+  // (scripts/migrar.js); aquí, si falla, solo se registra: no arrancar dejaría
+  // la API caída en bucle con `restart: unless-stopped`.
   const { runMigrations } = require('./src/config/migrations');
   const { fallida } = await runMigrations();
   if (fallida) {
@@ -157,7 +163,15 @@ async function startServer() {
   const avisosAsignacion = require('./src/services/avisosAsignacion.service');
   const estadoTrabajo = require('./src/services/estadoTrabajo.service');
   const vigilancia       = require('./src/services/vigilancia.service');
-  const autoActivar = async () => {
+  // Todas las tareas de abajo pasan por este envoltorio: sin solape consigo
+  // mismas, candado de MySQL entre contenedores y registro en
+  // tareas_programadas (MAPA_CODIGO.md §2.1 «Tareas programadas»).
+  const { programable } = require('./src/services/tareasProgramadas.service');
+  const autoActivarPasada = async () => {
+    // Cada bloque tiene su try/catch para que un fallo no impida los demás,
+    // pero al final se relanza: si no, el envoltorio no lo ve y
+    // tareas_programadas da la pasada por buena (ultimo_error siempre NULL).
+    const fallos = [];
     try {
       // El instante lo pone Node, no MySQL: fecha_inicio está en UTC y NOW()
       // devolvía la hora del servidor, así que los programados se activaban
@@ -243,6 +257,7 @@ async function startServer() {
       }
     } catch (err) {
       logger.error('Error en cron auto-activar:', err.message);
+      fallos.push(`auto-activar: ${err.message}`);
     }
 
     // Segunda pasada del mismo tick: asignaciones a las que se les pasó la
@@ -260,6 +275,7 @@ async function startServer() {
       await vigilancia.revisarJornadasSinIniciar();   // jornadas por día (v39)
     } catch (err) {
       logger.error('Error en vigilancia de asignaciones sin iniciar:', err.message);
+      fallos.push(`sin iniciar: ${err.message}`);
     }
 
     // Tercera: mantenimiento a 500 km o menos (push a administración). Mismo
@@ -268,6 +284,7 @@ async function startServer() {
       await vigilancia.revisarMantenimientoKm();
     } catch (err) {
       logger.error('Error en vigilancia del mantenimiento por km:', err.message);
+      fallos.push(`mantenimiento km: ${err.message}`);
     }
 
     // Cuarta: trabajos pendientes de cierre que nadie cierra (recordatorio a
@@ -276,8 +293,12 @@ async function startServer() {
       await vigilancia.revisarTrabajosSinCerrar();
     } catch (err) {
       logger.error('Error en vigilancia de trabajos sin cerrar:', err.message);
+      fallos.push(`sin cerrar: ${err.message}`);
     }
+
+    if (fallos.length) throw new Error(fallos.join(' | '));
   };
+  const autoActivar = programable('auto_activar', autoActivarPasada);
   autoActivar();                       // ejecutar al arrancar para no esperar al 1er tick
   setInterval(autoActivar, 60 * 1000); // y luego cada minuto
   logger.info('Cron auto-activación de trabajos y asignaciones iniciado (cada 1 min)');
@@ -289,7 +310,9 @@ async function startServer() {
   // Limpieza de error_logs: siempre encendida (no depende del backup como la
   // retención de asignaciones: son logs, no datos del servicio). Al arrancar y
   // cada 6 h. La función no lanza nunca.
-  const { purgarErroresAntiguos } = require('./src/services/limpiezaErrores.service');
+  const limpiezaErrores = require('./src/services/limpiezaErrores.service');
+  // Sin argumentos: purgarErroresAntiguos(ahora) toma la hora por defecto.
+  const purgarErroresAntiguos = programable('limpieza_errores', () => limpiezaErrores.purgarErroresAntiguos());
   purgarErroresAntiguos();
   setInterval(purgarErroresAntiguos, 6 * 60 * 60 * 1000);
 
@@ -301,9 +324,12 @@ async function startServer() {
   const buzonFacturas = require('./src/services/buzonFacturas.service');
   if (buzonFacturas.configurado()) {
     const cadaMin = parseInt(process.env.FACTURAS_BUZON_MINUTOS, 10) || 60;
-    const pasadaBuzon = () => buzonFacturas.revisarBuzon().then((r) => {
+    const pasadaBuzon = programable('buzon_facturas', () => buzonFacturas.revisarBuzon().then((r) => {
       if (r.ok && r.importadas) logger.info(`Buzón de facturas: ${r.importadas} nuevas`);
-    });
+      // El servicio no lanza: devuelve ok:false. Se convierte en error solo
+      // para que quede en tareas_programadas.ultimo_error.
+      if (!r.ok) throw new Error(r.error || 'pasada del buzón fallida');
+    }));
     setTimeout(pasadaBuzon, 2 * 60 * 1000);
     setInterval(pasadaBuzon, cadaMin * 60 * 1000);
     logger.info(`Buzón de facturas: ${buzonFacturas.config().usuario}, revisión cada ${cadaMin} min`);
@@ -321,8 +347,9 @@ async function startServer() {
   const { RETENCION_ASIGNACIONES_MESES } = require('./src/config/constants');
   if (RETENCION_ASIGNACIONES_MESES > 0) {
     const retencion = require('./src/services/retencion.service');
-    const pasadaRetencion = () => retencion.purgarAsignacionesAntiguas()
-      .catch(err => logger.error('Error en retención de asignaciones:', err.message));
+    // Sin .catch propio: si lanza, el envoltorio lo registra en el log y en
+    // tareas_programadas.ultimo_error.
+    const pasadaRetencion = programable('retencion_asignaciones', () => retencion.purgarAsignacionesAntiguas());
     pasadaRetencion();
     setInterval(pasadaRetencion, 6 * 60 * 60 * 1000);
     logger.info(`Retención de asignaciones: se purgan las cerradas hace más de ${RETENCION_ASIGNACIONES_MESES} meses`);
