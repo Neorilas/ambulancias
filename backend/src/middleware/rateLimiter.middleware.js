@@ -198,6 +198,20 @@ const pushLimiter = rateLimit({
 });
 
 /**
+ * Rate limiter de los mensajes del chat y la difusión: 30 por minuto por
+ * usuario. El sondeo (GET) va por apiLimiter, no por aquí.
+ */
+const chatLimiter = rateLimit({
+  windowMs: 60 * 1000,  // 1 minuto
+  max:      parseInt(process.env.CHAT_RATE_LIMIT_MAX) || 30,
+  keyGenerator: claveCliente,
+  standardHeaders: true,
+  legacyHeaders:   false,
+  message: { success: false, message: 'Estás enviando muchos mensajes seguidos. Espera un momento.' },
+  handler: avisar429('chat'),
+});
+
+/**
  * POST /errores-cliente — errores que manda la app (cola local, en lotes).
  *
  * Por usuario. Cada petición lleva hasta 20 errores y la cola del móvil
@@ -232,4 +246,4 @@ const cspReportLimiter = rateLimit({
   handler: (_req, res) => res.status(204).end(),
 });
 
-module.exports = { apiLimiter, loginLimiter, refreshLimiter, uploadLimiter, pushLimiter, cspReportLimiter, erroresClienteLimiter, backupLimiter, claveCliente };
+module.exports = { apiLimiter, loginLimiter, refreshLimiter, uploadLimiter, pushLimiter, chatLimiter, cspReportLimiter, erroresClienteLimiter, backupLimiter, claveCliente };

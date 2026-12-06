@@ -2,6 +2,9 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { trabajosService } from '../../services/trabajos.service.js';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useFeatures } from '../../context/FeaturesContext.jsx';
+import { chatService } from '../../services/chat.service.js';
+import { esAdministracion } from '../../utils/chat.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import { EstadoBadge, TipoBadge } from '../../components/common/StatusBadge.jsx';
 import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
@@ -136,8 +139,10 @@ export default function TrabajoDetail() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const location = useLocation();
-  const { canManageTrabajos } = useAuth();
+  const { user, canManageTrabajos } = useAuth();
+  const { isFeatureEnabled } = useFeatures();
   const { notify } = useNotification();
+  const [abriendoChat, setAbriendoChat] = useState(false);
   // Abierta desde un aviso push o un enlace no hay pantalla anterior: «‹»
   // lleva al listado de trabajos (gestión) o a la portada
   const volver = useVolver(canManageTrabajos() ? '/trabajos' : '/');
@@ -215,6 +220,24 @@ export default function TrabajoDetail() {
   // Previsto (v41): lo que le falta para pasar a programado ([] si no lo es)
   const falta        = faltaParaProgramado(trabajo);
 
+  // Chat del trabajo (§2.12): un previsto no tiene; uno cerrado solo lo ve
+  // Administración (en «Archivados», solo lectura)
+  const verChat = isFeatureEnabled('menu_chat') && trabajo.estado !== 'previsto'
+    && (!cerrado || esAdministracion(user?.roles));
+  const abrirChat = async () => {
+    setAbriendoChat(true);
+    try {
+      const idChat = await chatService.abrirTrabajo(trabajo.id);
+      navigate(`/chat?c=${idChat}`);
+    } catch (err) {
+      notify.error(err.response?.status === 404
+        ? 'No tienes acceso al chat de este trabajo'
+        : (err.response?.data?.message || 'No se pudo abrir el chat'));
+    } finally {
+      setAbriendoChat(false);
+    }
+  };
+
   const cerrarTrabajo = async () => {
     setCerrando(true);
     try {
@@ -266,6 +289,12 @@ export default function TrabajoDetail() {
             <button onClick={() => setConfirmVolver(true)} className="btn-secondary text-sm"
               data-testid="volver-a-programado">
               Volver a programado
+            </button>
+          )}
+          {verChat && (
+            <button onClick={abrirChat} disabled={abriendoChat} className="btn-secondary text-sm"
+              data-testid="abrir-chat">
+              Chat
             </button>
           )}
           {gestion && !cerrado && (

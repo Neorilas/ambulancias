@@ -69,6 +69,10 @@ app.use(compress());
 // APP_VERSION_MINIMA (versionApp.middleware.js).
 morgan.token('version-app', tokenVersionApp);
 app.use(morgan(process.env.NODE_ENV === 'production' ? ':remote-addr - :remote-user [:date[clf]] ":method :url HTTP/:http-version" :status :res[content-length] ":referrer" ":user-agent" app=:version-app' : 'dev', {
+  // El sondeo del chat sin novedades (res.locals.sinRegistroHttp, lo pone
+  // chat.controller) no se registra: multiplicaría las líneas del log. Los
+  // errores (>= 400) siempre salen.
+  skip: (req, res) => res.locals.sinRegistroHttp === true && res.statusCode < 400,
   stream: { write: (msg) => logger.http(msg.trim()) },
 }));
 
@@ -315,6 +319,13 @@ async function startServer() {
   const purgarErroresAntiguos = programable('limpieza_errores', () => limpiezaErrores.purgarErroresAntiguos());
   purgarErroresAntiguos();
   setInterval(purgarErroresAntiguos, 6 * 60 * 60 * 1000);
+
+  // Chat: sella los chats de trabajos cerrados y borra los archivados hace
+  // más de 7 días. Al arrancar y cada 15 min; con candado (programable).
+  const chatService = require('./src/services/chat.service');
+  const pasadaChat = programable('chat_archivo', () => chatService.archivarYPurgar(ahora()));
+  pasadaChat();
+  setInterval(pasadaChat, 15 * 60 * 1000);
 
   // Buzón de facturas (facturas@vapss.net): guarda solos los PDF que mandan
   // los proveedores. Apagado salvo FACTURAS_BUZON_ACTIVO=1 y con

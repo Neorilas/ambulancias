@@ -17,10 +17,32 @@
 | Qué | Cómo | En el servidor | Fuera (Drive, cifrado) |
 |---|---|---|---|
 | BD MySQL (`mysql_data`) | `mysqldump` comprimido, diario 02:00 UTC (04:00 en España en verano, 03:00 en invierno) | `/root/ambulancia-backups/db/`, 14 días | `<destino>/db/`, no se borra nunca |
+| Chat (tablas `chat_*`) | **no se copian los datos**: el dump lleva solo su estructura (`--no-data`), ver §1.1 | — | — |
 | Fotos (`uploads_data`) | `rclone copy`, solo las nuevas | — | `<destino>/uploads/`, **sin** borrado |
 | Logs (`logs_data`) | no se copian | — | — |
 | `.env` del servidor | **a mano**, una vez y cada vez que cambie (§2.5) | — | en un gestor de contraseñas, no en Drive |
 | Código, frontend | no hace falta: se reconstruyen desde git | — | — |
+
+### 1.1 El chat no va en los backups
+
+Decisión del usuario (2026-12-06): los mensajes del chat (v53, `chat_*`) no se
+guardan ni en el servidor ni en Drive. Son charla de trabajo que se borra a los
+7 días de cerrar el trabajo, y con los dumps en Drive «para siempre» ese borrado
+no serviría de nada (y alguien puede escribir datos de un paciente).
+
+- `backup-ambulancia.sh` saca de `information_schema` la lista de tablas cuyo
+  nombre empieza por `chat_` y las excluye del dump principal con
+  `--ignore-table`. Así **las tablas `chat_*` futuras entran solas**.
+- En el mismo `.sql.gz` va un segundo `mysqldump --no-data` de esas tablas: al
+  restaurar quedan **creadas y vacías**. Los dos volcados acaban en «Dump
+  completed» y la comprobación «tantas tablas como la BD» sigue valiendo (la
+  estructura cuenta como `CREATE TABLE`).
+- Restaurar un dump deja el chat vacío: es lo esperado. Un dump anterior a la
+  v53 no trae tablas de chat y el runner de migraciones las crea al arrancar el
+  backend (`CREATE TABLE IF NOT EXISTS`, sin depender de datos de chat).
+- Trampa: el script instalado en el Hetzner es una copia
+  (`/usr/local/sbin/backup-ambulancia.sh`); hasta que se reinstale con este
+  cambio, los dumps siguen llevando el chat entero.
 
 Ficheros en `scripts/backup/`:
 

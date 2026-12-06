@@ -25,6 +25,17 @@ export const ROL_LABELS = {
 
 export const labelRol = (nombre) => ROL_LABELS[nombre] || nombre;
 
+// Chat (§2.12). Espejo de backend/src/config/constants.js: quién es
+// «Administración» en el chat y los límites que el backend también impone.
+export const ROLES_ADMINISTRACION_CHAT = [ROLES.ADMINISTRADOR, ROLES.GESTOR, ROLES.SUPERADMIN];
+export const CHAT_TEXTO_MAX = 2000;
+export const CHAT_PAGINA = 50;
+export const CHAT_ARCHIVO_DIAS = 7;
+/** Cada cuánto pide mensajes nuevos la conversación abierta (solo con la pestaña visible) */
+export const CHAT_SONDEO_MS = 10 * 1000;
+/** Cada cuánto pregunta el menú por el total de no leídos */
+export const CHAT_CONTADOR_MS = 60 * 1000;
+
 export const PERMISSIONS = {
   MANAGE_VEHICLES:    'manage_vehicles',
   MANAGE_USERS:       'manage_users',

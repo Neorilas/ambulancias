@@ -36,6 +36,7 @@ const { SQL_FIJAR_PROXIMO_MANTENIMIENTO } = require('../utils/mantenimiento.util
 const estadoTrabajo                   = require('../services/estadoTrabajo.service');
 const avisos                          = require('../services/avisosAsignacion.service');
 const coordinadores                   = require('../services/coordinadores.service');
+const { FILTRO_PROPIOS, propios }     = require('../services/miembrosTrabajo.service');
 const revisionMaterial                 = require('../services/revisionMaterial.service');
 const jornadas                        = require('../services/jornadas.service');
 const asignaciones                    = require('./asignaciones.controller');
@@ -76,23 +77,7 @@ function esV25({ num_vehiculos_v25, coordinador_user_id, num_asignaciones, estad
   return Number(num_vehiculos_v25) > 0 || (!coordinador_user_id && !Number(num_asignaciones));
 }
 
-/**
- * «Es mío»: soy uno de sus coordinadores (v35), o voy en alguna de sus ambulancias (responsable o
- * equipo de una asignación viva: la cancelada ya no lleva a nadie). Y los del
- * modelo v25: en su equipo o responsable de alguno de sus vehículos. Lleva
- * CUATRO parámetros, todos el id del usuario (`propios(uid)`).
- */
-const FILTRO_PROPIOS = `(
-  ${ES_COORDINADOR}
-  OR EXISTS (SELECT 1 FROM asignaciones_libres alp
-               JOIN asignacion_usuarios aup ON aup.asignacion_id = alp.id
-              WHERE alp.trabajo_id = t.id AND alp.deleted_at IS NULL
-                AND alp.estado <> 'cancelada' AND aup.user_id = ?)
-  OR EXISTS (SELECT 1 FROM trabajo_usuarios tu WHERE tu.trabajo_id = t.id AND tu.user_id = ?)
-  OR EXISTS (SELECT 1 FROM trabajo_vehiculos tvp
-               JOIN trabajo_vehiculo_responsables tvr ON tvr.trabajo_vehiculo_id = tvp.id
-              WHERE tvp.trabajo_id = t.id AND tvr.user_id = ?))`;
-const propios = (uid) => [uid, uid, uid, uid];
+// FILTRO_PROPIOS y propios(uid): ver services/miembrosTrabajo.service.js
 
 // ============================================================
 // Helpers

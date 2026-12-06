@@ -62,9 +62,28 @@ log "=== backup de ${STACK_NAME} ==="
 # se queja sin él. La contraseña va por MYSQL_PWD dentro del contenedor, así no
 # sale en `ps` ni en el log. --single-transaction: copia coherente sin
 # bloquear la app (todas las tablas son InnoDB).
-docker exec "$MYSQL_C" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -uroot \
-    --single-transaction --quick --routines --triggers --events \
-    --no-tablespaces --set-gtid-purged=OFF "$MYSQL_DATABASE"' \
+#
+# El chat (tablas chat_*) NO va en el backup (decisión del usuario,
+# 2026-12-06: son mensajes de trabajo, algunos con datos que no deben
+# conservarse años en Drive). El dump principal las ignora con
+# --ignore-table y un segundo mysqldump --no-data deja su ESTRUCTURA en el
+# mismo fichero: al restaurar quedan creadas y vacías. La lista sale de
+# information_schema, así que las tablas chat_* futuras entran solas. Los dos
+# terminan en «Dump completed» y cuentan en el CREATE TABLE de abajo.
+docker exec "$MYSQL_C" sh -c 'set -e
+    export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
+    CHAT=$(mysql -uroot -N -e "SELECT table_name FROM information_schema.tables \
+        WHERE table_schema = \"$MYSQL_DATABASE\" AND table_type = \"BASE TABLE\" \
+          AND LEFT(table_name, 5) = \"chat_\" ORDER BY table_name")
+    IGNORAR=""
+    for t in $CHAT; do IGNORAR="$IGNORAR --ignore-table=$MYSQL_DATABASE.$t"; done
+    # $IGNORAR sin comillas a propósito: son varios argumentos
+    mysqldump -uroot \
+      --single-transaction --quick --routines --triggers --events \
+      --no-tablespaces --set-gtid-purged=OFF $IGNORAR "$MYSQL_DATABASE"
+    if [ -n "$CHAT" ]; then
+      mysqldump -uroot --no-data --no-tablespaces --set-gtid-purged=OFF "$MYSQL_DATABASE" $CHAT
+    fi' \
   | gzip > "${DUMP}.parcial"
 
 # Comprobaciones antes de darlo por bueno. Ojo: nada de `| grep -q` sobre el

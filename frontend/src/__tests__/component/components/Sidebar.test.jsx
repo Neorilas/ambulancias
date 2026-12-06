@@ -27,8 +27,14 @@ vi.mock('../../../services/reposicion.service.js', () => ({
   EVENTO_REPOSICION: 'reposicion:pendientes',
 }));
 
+vi.mock('../../../services/chat.service.js', () => ({
+  chatService: { noLeidos: vi.fn() },
+  EVENTO_CHAT: 'chat:no-leidos',
+}));
+
 import Sidebar from '../../../components/Layout/Sidebar.jsx';
 import { reposicionService } from '../../../services/reposicion.service.js';
+import { chatService } from '../../../services/chat.service.js';
 
 const pintar = () => render(<MemoryRouter><Sidebar isOpen onClose={() => {}} /></MemoryRouter>);
 
@@ -116,5 +122,49 @@ describe('Sidebar: «Reposición» con el material pendiente', () => {
     pintar();
     expect(screen.queryByRole('link', { name: /Reposición/ })).not.toBeInTheDocument();
     expect(reposicionService.pendientes).not.toHaveBeenCalled();
+  });
+});
+
+// Chat (§2.12): la entrada está en las DOS ramas del menú y solo con el flag
+describe('Sidebar: «Chat» con los mensajes sin leer', () => {
+  beforeEach(() => {
+    estado.gestion = false;
+    estado.features = ['menu_chat'];
+    chatService.noLeidos.mockReset();
+    chatService.noLeidos.mockResolvedValue(0);
+  });
+
+  it('técnico (menú de personal): la ve, con contador', async () => {
+    chatService.noLeidos.mockResolvedValue(4);
+    pintar();
+    expect(await screen.findByRole('link', { name: /Chat.*4 sin leer/ })).toHaveAttribute('href', '/chat');
+  });
+
+  it('gestión (menú de gestión): también la ve', async () => {
+    estado.gestion = true;
+    pintar();
+    await act(async () => {});
+    expect(screen.getByRole('link', { name: 'Chat' })).toHaveAttribute('href', '/chat');
+  });
+
+  it('el contador cambia en cuanto se lee o se escribe', async () => {
+    chatService.noLeidos.mockResolvedValue(2);
+    pintar();
+    await screen.findByRole('link', { name: /2 sin leer/ });
+    act(() => { window.dispatchEvent(new CustomEvent('chat:no-leidos', { detail: { total: 0 } })); });
+    expect(screen.getByRole('link', { name: 'Chat' })).toBeInTheDocument();
+  });
+
+  it('por encima de 99, «99+»', async () => {
+    chatService.noLeidos.mockResolvedValue(150);
+    pintar();
+    expect(await screen.findByText('99+')).toBeInTheDocument();
+  });
+
+  it('con el flag apagado ni la ve ni pregunta', () => {
+    estado.features = ['menu_mis_trabajos'];
+    pintar();
+    expect(screen.queryByRole('link', { name: /Chat/ })).not.toBeInTheDocument();
+    expect(chatService.noLeidos).not.toHaveBeenCalled();
   });
 });
