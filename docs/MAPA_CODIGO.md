@@ -3524,7 +3524,7 @@ solo actúa en el navegador no es un control de acceso.
 | La versión de Vite o Vitest | `frontend/package.json` (`vite`, `vite-plugin-pwa`, `@vitejs/plugin-react`, `vitest`, `@vitest/coverage-v8` y el `overrides` de `vite`) → lock con `npx npm@10.9.8` → `npm ls vite` tiene que dar UNA versión → tests con cobertura + build + cargar el detector desde el build (§3.1) |
 | El service worker | `frontend/src/sw.js` + `vite.config.js` (`injectManifest`) + `utils/swAvisos.js` + el bloque `FilesMatch` de `public/.htaccess` (gana el ÚLTIMO que encaja). Las reglas de caché en ejecución solo existen en el build (`CACHE_EN_EJECUCION`, §3.1): pruébalas con `vite preview` en un Chrome real, el navegador integrado no deja hacer fetch al SW |
 | Un origen externo nuevo en el frontend (API, CDN, fuentes, teselas) | La CSP de `frontend/public/.htaccess` **y** la de `deploy/app-web/Caddyfile` (`app.vapss.net`; la CI para si no coinciden) (§9). **Es obligatoria desde 2026-10-12**: sin añadirlo ahí no carga, y el bloqueo sale en el log del backend como «CSP: … ha bloqueado» |
-| Cabeceras o caché de la PWA (`.htaccess`) | Lo mismo en `deploy/app-web/Caddyfile`, que sirve `app.vapss.net` desde el Hetzner (§9, «Dos direcciones»). Probarlo en local con `docker run caddy:2-alpine` montando `deploy/app-web` y `dist-app` |
+| Cabeceras o caché de la PWA (`.htaccess`) | Lo mismo en `deploy/app-web/Caddyfile`, que sirve `app.vapss.net` desde el Hetzner (§9, «Dos direcciones»). Probarlo en local con `docker run caddy:2-alpine` montando `deploy/app-web` y `dist` |
 
 ## 9. Entornos y despliegue
 
@@ -3552,9 +3552,9 @@ docker-compose.yml`, sube por SSH a Hetzner, `docker compose`, comprueba
 --audit-level=high` + `scripts/dependencias-obsoletas.mjs` + `scripts/espejos.test.mjs` (§8), y si falla no se
 despliega** — hasta 2026-09-26 el backend llegaba a producción sin pasar un
 test en CI) y `deploy-frontend.yml` (job `build`: tests + `scripts/espejos.test.mjs` + los mismos dos
-controles + build; job `publicar`:
-subida por FTPS al hosting de `vapss.net/app[-pre]/` y, en `master`, scp al
-Hetzner del build de `app.vapss.net`; ver el párrafo siguiente).
+controles + build; job `publicar-pre`: subida por FTPS a `vapss.net/app-pre/`;
+job `publicar-produccion`, en `master`: scp al Hetzner del build de
+`app.vapss.net`; ver «Dos direcciones» más abajo).
 
 **Migraciones antes de sustituir el contenedor (2026-12-06).** En el deploy
 del backend, entre `docker compose build` y `up -d`, se corre
@@ -3576,11 +3576,20 @@ porque las migraciones son **aditivas** (columnas, tablas, índices nuevos); una
 que borre o renombre algo que el código viejo usa rompe esa garantía y hay que
 partirla en dos deploys (§5).
 
-**Dos direcciones de la app (desde 2026-11-22, mientras conviven):** en
-`master` el frontend se construye dos veces y se publica en `vapss.net/app/`
-(`dist/`, `.env.production`) y en `https://app.vapss.net/` (`dist-app/`,
-`frontend/.env.production-app`: misma API, `VITE_BASE_PATH=/`). Es el mismo
-código; lo único que cambia es la base, y la app ya era agnóstica a ella
+**Dos direcciones de la app (2026-11-22 → 2026-12-06):** `master` se
+construyó dos veces, para `vapss.net/app/` (Hostalia, FTPS) y para
+`https://app.vapss.net/`. **Desde 2026-12-06 (v10.1.3) se construye una sola
+vez, para `app.vapss.net`:** `.env.production` es el antiguo
+`.env.production-app` (`VITE_BASE_PATH=/`), sin modo `production-app` ni
+`dist-app/`, y el job `publicar-produccion` de `deploy-frontend.yml` solo sube
+al Hetzner. FTPS queda solo para PRE (`publicar-pre`, `/app-pre/`).
+**`vapss.net/app/` ya no se publica:** allí se queda, fija, la página puente
+(ver «Versión puente» abajo) que subió el último deploy con build doble; el
+workflow no la vuelve a tocar y nadie debe borrarla mientras quede algún móvil
+con la PWA vieja. Si hubiera que rehacerla, sale de `0c73565` o anterior
+(`main.jsx` + `AvisoNuevaDireccion` + `utils/direccionAntigua.js`, ya
+borrados). Era el mismo
+código; lo único que cambiaba era la base, y la app ya era agnóstica a ella
 (`BASE_URL` en router, logos y modelo; el `sw.js` deduce su carpeta de su
 propia URL; las rutas de los avisos push son de la SPA y cada SW les antepone
 la suya, así que el backend manda el mismo aviso a las dos). El plugin
@@ -3599,8 +3608,8 @@ Caddy común: las reglas de la app (cabeceras, caché, SPA) quedan versionadas
 en este repo, el deploy no toca el Caddyfile común ni recarga el proxy de
 todos, y montar una carpeta en el Caddy común obligaría a recrearlo (tumba
 todos los sitios). Es el patrón de taller-estrella y dulces-navidad.
-El deploy (`deploy-frontend.yml`, job `publicar`, **después** de la subida
-FTPS de `/app/`) empaqueta `dist-app/` + `deploy/app-web/`, lo sube por scp
+El deploy (`deploy-frontend.yml`, job `publicar-produccion`) empaqueta
+`dist/` (en el servidor se sigue llamando `dist-app/`) + `deploy/app-web/`, lo sube por scp
 como el backend, valida el Caddyfile con `caddy validate`, deja el build en
 `sitio/releases/<sha>` y cambia el enlace `sitio/actual` de golpe (`mv -T`):
 nunca se sirve un build a medias. Guarda el actual y los 2 anteriores; volver
@@ -3609,7 +3618,8 @@ contenedor (corta solo `app.vapss.net` un segundo); si no, el build nuevo se
 ve por el enlace sin tocar nada. Al final compara el `index.html` servido con
 el del release. **Trampa de cabeceras:** `deploy/app-web/Caddyfile` es una
 traducción a mano de `frontend/public/.htaccess`; el paso «Mismas cabeceras en
-app.vapss.net que en /app/» del job `build` compara las 7 cabeceras de
+app.vapss.net que en /app/» («Mismas cabeceras en el Caddyfile que en el .htaccess» desde 12-06) del
+job `build` compara las 7 cabeceras de
 seguridad (CSP incluida) y para en rojo si difieren: un origen nuevo se
 añade **en los dos**. Diferencias que no se ven en el `.htaccess`: en Caddy
 `header` corre **antes** del fallback de la SPA, así que la caché larga exige
@@ -3636,11 +3646,11 @@ que la redirección no llegaría nunca a una PWA instalada; en cambio el SW nuev
 sí se instala (`skipWaiting` + recarga de `SWUpdater` en la versión vieja) y
 trae la pantalla. Se muestra un aviso y no una redirección automática para
 que el técnico sepa que tiene que reinstalar (sesión, PWA y avisos no pasan).
-Ver la pantalla en local: `vite --mode production` (config `frontend-antigua`
-de `.claude/launch.json`, puerto 5191, `/app/login`). Queda quitar el build
-doble cuando nadie entre ya por `/app/` (medirlo con el referrer
-`"https://vapss.net/"` del log de morgan del backend). Probar el build del subdominio en local:
-`npx vite preview --mode production-app --outDir dist-app` tras construirlo.
+El build doble se quitó el 2026-12-06 (la puente ya está servida y no cambia);
+se fueron con él las configs `frontend-antigua` y `frontend-app-preview` de
+`.claude/launch.json`. Quién sigue entrando por `/app/` se mide con el
+referrer `"https://vapss.net/"` del log de morgan del backend; mientras haya
+alguien, `CORS_ORIGIN` conserva `https://vapss.net`.
 **El backend corre en `node:22-alpine` (`backend/Dockerfile`), el mismo Node
 mayor que la CI.** Era `node:20-alpine` hasta 2026-10-22: Node 20 dejó de
 recibir parches el 30-abr-2026 y el aviso de seguridad de octubre (Brotli con
