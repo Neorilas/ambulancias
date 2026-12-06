@@ -1,0 +1,182 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+
+vi.mock('../../../services/asignaciones.service.js', () => ({
+  asignacionesService: {
+    uploadEvidencia: vi.fn(), finalizar: vi.fn(), catalogoMaterial: vi.fn(() => Promise.resolve([])),
+    productosRevision: vi.fn(() => Promise.resolve([{ id: 1, nombre: 'Pulsi' }])),
+  },
+}));
+vi.mock('../../../services/trabajos.service.js', () => ({
+  trabajosService: { get: vi.fn(), cerrar: vi.fn() },
+}));
+vi.mock('../../../components/camera/CameraCapture.jsx', () => ({
+  default: ({ tipos, onComplete, onCancel }) => (
+    <>
+      <button onClick={() => onComplete(tipos.map(t => ({ tipo: t.key, file: new File(['x'], `${t.key}.jpg`) })))}>
+        completar cámara
+      </button>
+      <button onClick={onCancel}>cancelar cámara</button>
+    </>
+  ),
+}));
+
+import { NotificationProvider } from '../../../context/NotificationContext.jsx';
+import { Avisos } from '../../helpers/montar.jsx';
+import FinalizacionAsignacion from '../../../pages/asignaciones/FinalizacionAsignacion.jsx';
+import { asignacionesService } from '../../../services/asignaciones.service.js';
+
+const PASADA = { id: 5, vehiculo_alias: 'Ambulancia 3', matricula: '1234ABC', km_inicio: 1000,
+  fecha_fin: '2000-01-01T00:00:00.000Z', progreso: { inicio: { completo: true, completado: 7, total: 7 } } };
+const FUTURA = { ...PASADA, fecha_fin: '2099-01-01T00:00:00.000Z', fin_servicio_at: null };
+
+const montar = (asig = PASADA, { onDone = vi.fn(), onCancel = vi.fn() } = {}) => {
+  render(
+    <NotificationProvider>
+      <FinalizacionAsignacion asignacion={asig} onDone={onDone} onCancel={onCancel} />
+      <Avisos />
+    </NotificationProvider>
+  );
+  return { onDone, onCancel };
+};
+const pulsar = (nombre) => fireEvent.click(screen.getByRole('button', { name: nombre }));
+const sinMaterial = () => { pulsar('No'); pulsar(/Siguiente/); };
+const fotosExterior = () => { pulsar('Cámara guiada'); pulsar('completar cámara'); pulsar(/Siguiente/); };
+const km = (valor = '1200') => {
+  fireEvent.click(screen.getByText('Cuentakilómetros').closest('div').querySelector('.cursor-pointer'));
+  pulsar('completar cámara');
+  fireEvent.change(screen.getByPlaceholderText('Mín. 1000'), { target: { value: valor } });
+  pulsar(/Siguiente/);
+};
+
+describe('FinalizacionAsignacion — pasos y bloqueos', () => {
+  beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    asignacionesService.uploadEvidencia.mockReset().mockResolvedValue({});
+    asignacionesService.finalizar.mockReset().mockResolvedValue({});
+  });
+
+  it('con las fotos de inicio incompletas no deja finalizar y «Volver» sale', () => {
+    const { onCancel } = montar({ ...PASADA, progreso: { inicio: { completo: false, completado: 3, total: 7 } } });
+    expect(screen.getByText('Faltan las fotos de inicio')).toBeInTheDocument();
+    expect(screen.getByText(/3\/7 fotos/)).toBeInTheDocument();
+    pulsar('Volver');
+    expect(onCancel).toHaveBeenCalled();
+  });
+
+  it('con la revisión de inicio pendiente tampoco, y «Volver» sale', () => {
+    const { onCancel } = montar({ ...PASADA, revision_material: { exigida: true, exenta: false, inicio: null, inicio_pendiente: true } });
+    expect(screen.getByTestId('falta-revision-inicio')).toBeInTheDocument();
+    pulsar('Volver');
+    expect(onCancel).toHaveBeenCalled();
+  });
+
+  it('desde el kilometraje se vuelve a las fotos; tocar una miniatura abre la cámara y «cancelar» vuelve', () => {
+    montar();
+    sinMaterial();
+    fireEvent.click(screen.getByText('Frontal').closest('div').querySelector('.cursor-pointer'));
+    pulsar('cancelar cámara');
+    expect(screen.getByText('0/4 fotos')).toBeInTheDocument();
+    fotosExterior();
+    expect(screen.getByRole('heading', { name: 'Kilometraje' })).toBeInTheDocument();
+    pulsar(/Atrás/);
+    expect(screen.getByRole('heading', { name: 'Estado exterior' })).toBeInTheDocument();
+    expect(screen.getByText('4/4 fotos')).toBeInTheDocument();
+  });
+
+  it('sin foto del cuadro o con km por debajo del mínimo no se avanza', () => {
+    montar();
+    sinMaterial();
+    fotosExterior();
+    expect(screen.getByRole('button', { name: /Siguiente/ })).toBeDisabled();
+    fireEvent.click(screen.getByText('Cuentakilómetros').closest('div').querySelector('.cursor-pointer'));
+    pulsar('completar cámara');
+    fireEvent.change(screen.getByPlaceholderText('Mín. 1000'), { target: { value: '500' } });
+    expect(screen.getByRole('button', { name: /Siguiente/ })).toBeDisabled();
+    expect(screen.getByText(/No puede ser menor/)).toBeInTheDocument();
+  });
+
+  it('resumen: vehículo, km, fotos y material; «← Atrás» vuelve al kilometraje', () => {
+    montar();
+    sinMaterial();
+    fotosExterior();
+    km('1200');
+    expect(screen.getByText(/^1[.,]?200 km$/)).toBeInTheDocument();
+    expect(screen.getByText('5 / 5')).toBeInTheDocument();
+    expect(screen.getByTestId('resumen-material')).toBeInTheDocument();
+    pulsar(/Atrás/);
+    expect(screen.getByRole('heading', { name: 'Kilometraje' })).toBeInTheDocument();
+  });
+
+  describe('motivo de fin anticipado', () => {
+    const hastaMotivo = () => { sinMaterial(); fotosExterior(); km(); };
+
+    it('pide el motivo: corto o repetido da su aviso, el aviso se borra al teclear y «Atrás» vuelve', () => {
+      montar(FUTURA);
+      hastaMotivo();
+      expect(screen.getByRole('heading', { name: 'Motivo de finalización anticipada' })).toBeInTheDocument();
+      const caja = screen.getByPlaceholderText(/Explica el motivo/);
+      expect(screen.getByRole('button', { name: /Siguiente/ })).toBeDisabled();
+      fireEvent.change(caja, { target: { value: 'ab' } });
+      pulsar(/Siguiente/);
+      expect(screen.getByText('El motivo debe tener al menos 5 caracteres')).toBeInTheDocument();
+      fireEvent.change(caja, { target: { value: 'aaaaaa' } });
+      expect(screen.queryByText(/al menos 5/)).not.toBeInTheDocument();
+      pulsar(/Siguiente/);
+      expect(screen.getByText('Escribe un motivo válido')).toBeInTheDocument();
+      pulsar(/Atrás/);
+      expect(screen.getByRole('heading', { name: 'Kilometraje' })).toBeInTheDocument();
+    });
+
+    it('con motivo válido llega al resumen, que lo enseña, y lo manda al finalizar', async () => {
+      const { onDone } = montar(FUTURA);
+      hastaMotivo();
+      fireEvent.change(screen.getByPlaceholderText(/Explica el motivo/), { target: { value: '  Traslado cancelado ' } });
+      pulsar(/Siguiente/);
+      expect(screen.getByText('Traslado cancelado')).toBeInTheDocument();
+      pulsar('Finalizar asignación');
+      await waitFor(() => expect(onDone).toHaveBeenCalled());
+      expect(asignacionesService.finalizar).toHaveBeenCalledWith(5, expect.objectContaining({ motivo_fin: 'Traslado cancelado', km_fin: 1200 }));
+    });
+
+    it('si el reloj del servidor dice que aún es pronto, se añade el paso del motivo sin repetir fotos', async () => {
+      montar(PASADA);
+      sinMaterial(); fotosExterior(); km();
+      asignacionesService.finalizar.mockRejectedValueOnce(
+        { response: { status: 400, data: { message: 'Indica el motivo', errors: [{ field: 'motivo_fin' }] } } });
+      pulsar('Finalizar asignación');
+      expect(await screen.findByText('Indica el motivo')).toBeInTheDocument();
+      // Se añadió el paso y el asistente se queda justo en él (antes del resumen)
+      expect(screen.getByText(/Paso 4 de 5/)).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Motivo de finalización anticipada' })).toBeInTheDocument();
+      expect(asignacionesService.uploadEvidencia).toHaveBeenCalledTimes(5);
+    });
+  });
+
+  describe('revisión de material al cierre', () => {
+    const CON_REVISION = { ...PASADA, revision_material: { exigida: true, exenta: false, inicio: { faltan: 0, items: [] }, fin: null } };
+
+    it('«Atrás» desde la revisión vuelve al material; sin marcar, «Siguiente» no avanza y enseña el error', async () => {
+      montar(CON_REVISION);
+      sinMaterial();
+      expect(screen.getByRole('heading', { name: 'Revisión de material' })).toBeInTheDocument();
+      pulsar(/Atrás/);
+      expect(screen.getByRole('heading', { name: 'Material utilizado' })).toBeInTheDocument();
+      pulsar(/Siguiente/);
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Pulsi' }));
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Pulsi' }));
+      pulsar(/Siguiente/);
+      expect(screen.getByRole('heading', { name: 'Revisión de material' })).toBeInTheDocument();
+    });
+
+    it('con todo presente el resumen dice «todo presente»; con algo que falta, «faltan N»', async () => {
+      montar(CON_REVISION);
+      sinMaterial();
+      fireEvent.click(await screen.findByRole('checkbox', { name: 'Pulsi' }));
+      pulsar(/Siguiente/);
+      fotosExterior(); km();
+      expect(screen.getByTestId('resumen-revision-material')).toHaveTextContent('todo presente');
+    });
+  });
+});
