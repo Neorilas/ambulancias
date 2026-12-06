@@ -2,14 +2,16 @@
  * pages/Perfil.jsx
  * Ficha del usuario que ha iniciado sesión.
  *
- * Nació para alojar «Avisos en este dispositivo», que es lo único que aquí se
- * puede cambiar: los datos personales los gestiona administración desde
+ * Nació para alojar «Avisos en este dispositivo»; desde v9.2.0 también
+ * «Cámara de este dispositivo». Es lo único que aquí se toca: los datos
+ * personales los gestiona administración desde
  * Usuarios. Por eso el resto de la página es de solo lectura.
  */
 
 import React from 'react';
 import { useAuth }      from '../context/AuthContext.jsx';
 import AvisosPush       from '../components/common/AvisosPush.jsx';
+import PermisoCamara    from '../components/common/PermisoCamara.jsx';
 
 export default function Perfil() {
   const { user, impersonando } = useAuth();
@@ -19,7 +21,7 @@ export default function Perfil() {
       <div>
         <h1 className="text-[19px] font-semibold text-neutral-900">Mi perfil</h1>
         <p className="text-neutral-500 text-sm">
-          Datos de tu cuenta y avisos de este dispositivo
+          Datos de tu cuenta, cámara y avisos de este dispositivo
         </p>
       </div>
 
@@ -64,6 +66,10 @@ export default function Perfil() {
           Para cambiar tus datos o tu contraseña, habla con administración.
         </p>
       </section>
+
+      {/* La cámara es del dispositivo, no del usuario: también impersonando.
+          La app no puede cambiar el permiso; enseña el estado y los pasos. */}
+      <PermisoCamara />
 
       {/* Para todos: los técnicos reciben el aviso de «nuevo servicio».
           Impersonando no: el navegador es el del superadmin y el backend

@@ -3,6 +3,8 @@ import { compressImage, blobToFile } from '../../utils/imageCompress.js';
 import { IMAGEN_TIPOS_FIN } from '../../utils/constants.js';
 import { useCameraStream } from './useCameraStream.js';
 import PhotoSilhouette from './PhotoSilhouette.jsx';
+import PasosDesbloqueoCamara from '../common/PasosDesbloqueoCamara.jsx';
+import { navegadorActual } from '../../utils/permisos.js';
 import { analizarFoto } from './analizarFoto.js';
 import { precargarDetector } from './detectorVehiculo.js';
 import { TIPOS_CON_ENCUADRE } from '../../utils/encuadreVehiculo.js';
@@ -103,7 +105,7 @@ export default function CameraCapture({ tipos = IMAGEN_TIPOS_FIN, onComplete, on
   const previewRef = useRef(preview);
   previewRef.current = preview;
 
-  const { videoRef, canvasRef, cameraReady, error, isLandscape, areaVideo, toggleCamera, captureBlob,
+  const { videoRef, canvasRef, cameraReady, error, errorTipo, reintentar, isLandscape, areaVideo, toggleCamera, captureBlob,
           flash, flashDisponible, toggleFlash, ancho, anchoDisponible, toggleAncho } =
     useCameraStream({
       wantLandscape: currentTipo.landscape,
@@ -308,11 +310,34 @@ export default function CameraCapture({ tipos = IMAGEN_TIPOS_FIN, onComplete, on
       {/* ── Visor de cámara ──────────────────────────────────── */}
       <div className="flex-1 relative overflow-hidden">
         {error ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center">
-            <p className="micro mb-4">Cámara</p>
-            <p className="text-white text-sm leading-relaxed">{error}</p>
-            <button onClick={onCancel} className="btn-secondary mt-6">Cancelar</button>
-            {botonSaltar && <div className="mt-4">{botonSaltar}</div>}
+          // Bloqueada: los pasos aquí mismo, sin mandar al perfil. Se está en
+          // mitad del inicio o del fin de un servicio y salir perdería el
+          // flujo (mapa §3.5, «Permiso de cámara»).
+          <div className="absolute inset-0 overflow-y-auto">
+            <div className="min-h-full flex flex-col items-center justify-center p-6 text-center max-w-md mx-auto">
+              <p className="micro mb-4">Cámara</p>
+              <p className="text-white text-sm leading-relaxed">{error}</p>
+              {errorTipo === 'permiso' && (
+                <div className="mt-5 w-full">
+                  <PasosDesbloqueoCamara navegador={navegadorActual()} oscuro />
+                </div>
+              )}
+              <div className="flex flex-wrap justify-center gap-2 mt-6">
+                {errorTipo !== 'sin-camara' && (
+                  <button onClick={reintentar} className="btn-primary">Reintentar</button>
+                )}
+                <button onClick={onCancel} className="btn-secondary">Cancelar</button>
+              </div>
+              {errorTipo === 'permiso' && (
+                <p className="text-white/60 text-[12px] mt-3">
+                  Si ya lo has cambiado y sigue saliendo esto,{' '}
+                  <button type="button" onClick={() => window.location.reload()} className="underline text-white/80">
+                    recarga la página
+                  </button>.
+                </p>
+              )}
+              {botonSaltar && <div className="mt-4">{botonSaltar}</div>}
+            </div>
           </div>
         ) : (
           <>
