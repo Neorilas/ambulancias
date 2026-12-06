@@ -144,7 +144,7 @@ tablas de abajo listan la ruta **sin** ese prefijo.
 | `/chat` | `chat.routes.js` | `chat.controller.js` → `chat.service` | GET `/conversaciones?vista=administracion|trabajos|archivados` · GET `/no-leidos` (`{ total }`, contador del menú) · POST `/trabajos/:trabajoId/conversacion` · POST `/administracion/conversacion` (empleado) · POST `/administracion/:userId/conversacion` (Administración, `requireRole`) · GET/POST `/conversaciones/:id/mensajes` (`?antes=`/`?despues=`; POST con `chatLimiter`, 409 cerrado, 403 impersonando) · GET `/conversaciones/:id/participantes` (`{ participantes }`, v10.1.0) · POST `/conversaciones/:id/leido` (204) · POST `/difusiones` (Administración, `chatLimiter`). Todas con `requireFeature('menu_chat')`. Sin acceso: **404**, no 403. §2.12 |
 | `/csp-report` | `index.js` (directo) | `csp.controller.js` | POST público: informes de la CSP del frontend (`report-uri` del `.htaccess`). Solo log (`CSP: <directiva> ha bloqueado …`; la CSP es obligatoria desde 2026-10-12, §9), sin BD, URLs sin query, cada violación una vez por hora |
 | `/errores-cliente` | `index.js` (directo) | `erroresCliente.controller.js` | POST con sesión (`authenticate` + `erroresClienteLimiter`, 4/min por usuario, cuerpo ≤ 256 KB → 413, medido sobre el cuerpo **ya parseado** (`topeErroresCliente`): mirar `content-length` se esquivaba con `Transfer-Encoding: chunked`; un `express.json` en la ruta no valdría, el global de 10 MB ya ha parseado). **Tope diario: `TOPE_DIARIO` = 200 filas por usuario en 24 h**, contadas en `error_logs`; lo que pasa se descarta con 202 (un 429/503 haría que la app reintentase sin fin). Sin él, una cuenta metía ~1,3 GB al día y la tabla entra entera en cada backup. Stack recortado a 4000: lote de hasta 20 errores de la app → `error_logs` con `origen = 'cliente'`, el usuario, el user-agent y `ocurrido_at` (reloj del móvil, solo si cae en los últimos 7 días). URL sin query también en el servidor. Lo inválido se descarta (202); si había algo válido y la BD no guardó nada, **503** para que la app conserve la cola |
-| `/flota` | `flota.routes.js` | `flota.controller.js` | GET `/ubicaciones` (mapa de flota). **Superadmin siempre; administradores solo con el flag `menu_flota`** (§2.6) |
+| `/flota` | `flota.routes.js` | `flota.controller.js` | GET `/ubicaciones` (mapa de flota). **Superadmin y administrador, por rol** (`requireRole`; el flag `menu_flota` se retiró el 2026-12-06, §7) |
 | `/informes` | `informes.routes.js` | `informes.controller.js` | GET `/mensual?mes=YYYY-MM` (el mes + resumen del anterior y del mismo mes del año pasado) y GET `/tecnico/:userId?mes=YYYY-MM` (los servicios de un técnico con sus horas y lo que no cuadra). **Solo administrador y superadmin, por rol**: lleva el desglose nominal por técnico. El flag `menu_informes` es solo de menú (§2.7) |
 | `/facturas` | `facturas.routes.js` | `facturas.controller.js` | GET `/` (todas, sin el PDF, con su vehículo y revisión si son de mantenimiento; `?vehicle_id=N` solo las de ese vehículo) · POST `/leer` (multipart `fichero`: paso 1 de la subida, lee el PDF y devuelve los datos **sin guardar**; `uploadLimiter` + `subirPdf`) · POST `/` (multipart `fichero` + `proveedor`, `numero`, `fecha_emision`, `importe?`, `notas?`, `vehicle_id?`, `revision_id?` —factura de mantenimiento, §2.8—; `uploadLimiter` + `subirPdf`) · GET `/:id/descarga` · DELETE `/:id` · GET `/buzon` (estado del buzón) · POST `/buzon/revisar` (revisa ya; 409 si no está configurado). **Solo administrador y superadmin, y oculta para el resto: 404 como una ruta inexistente** (`ocultarSalvoRoles`, antes de multer). El flag `menu_facturas` solo se le da a administración (§2.8) |
 
@@ -193,7 +193,7 @@ de los listados, tres parámetros). El estado derivado vive en
 | `rateLimiter.middleware.js` | `apiLimiter`, login, `uploadLimiter`, `pushLimiter`, `cspReportLimiter`, `erroresClienteLimiter` | Límite **por usuario**, no por IP. `cspReportLimiter` es por IP, con cupo propio y **antes** de `apiLimiter`: los informes CSP llegan sin token y no pueden gastar el cupo anónimo de la IP (dejaría sin login a los técnicos de esa red) |
 | `versionApp.middleware.js` | `exigirVersionMinima`, `tokenVersionApp` (morgan) | Contrato de versión con la app (2026-12-06, v9.3.0). Montado en `routes/index.js` tras `apiLimiter`. Lee `X-App-Version` y la compara con `APP_VERSION_MINIMA` (env, **leída en cada petición**). Vacía = no exige nada (el valor por defecto). Por debajo → **426** `{ code: 'APP_DESACTUALIZADA', version_minima }`. **Sin cabecera o ilegible cuenta como «muy vieja»**, pero solo con la mínima puesta: las apps de antes de v9.3.0 no la mandan, y son justo las que hay que echar. Comparación numérica (`9.10.0` > `9.2.0`), sufijos `-beta`/`+x` ignorados. Exentas (`EXENTAS`): `/csp-report`, `/errores-cliente` (los errores de una app vieja interesan), `/auth/logout`, y los `OPTIONS`; `/health` vive fuera del router. La actualización en sí no pasa por la API (el SW sale del hosting del front). Cómo se usa, §9 |
 | `auditoria403.middleware.js` | `auditarAccesosDenegados` | Montado en `routes/index.js` tras `apiLimiter`: **todo** 403 a un usuario autenticado se audita como `access_denied` (con el `message` como `motivo`), también los que decide el controlador. `requirePermission`/`requireFeature` auditan con más detalle y marcan `req._accesoDenegadoAuditado` para no duplicar |
-| `features.middleware.js` | `requireFeature(key)`, `featureActiva(key)` | Feature flags como control de acceso REAL, no solo como menú. superadmin bypassa; un fallo de BD **deniega**; el 403 se audita como `access_denied` |
+| `features.middleware.js` | `requireFeature(key)`, `featureActiva(key)` | Feature flags como control de acceso REAL, no solo como menú. Hoy solo lo usa el chat (`menu_chat`, §7). superadmin bypassa; un fallo de BD **deniega**; el 403 se audita como `access_denied` |
 | `validate.middleware.js` | wrapper de express-validator | |
 | `error.middleware.js` | `notFound`, `errorHandler`, `registrarErrorServidor` | 5xx → `error_logs` (`registrarErrorServidor` llama a `logError` de `services/auditoria.service`). **Un controlador que contesta él mismo un 500** (`return error(res, …)` en vez de `next(err)`) tiene que llamar a `registrarErrorServidor(req, err)` o el fallo no llega al panel (informes y backups lo hacen) |
 
@@ -244,7 +244,7 @@ asignación. Sin app nativa ni Firebase.
 | Suscripciones | Tabla `push_subscriptions` (v17): **una fila por navegador**, no por usuario. `endpoint` es único. `guardarSuscripcion` **solo acepta endpoints de servicios de push conocidos** (`HOSTS_PUSH`: FCM, Mozilla, WNS, Apple; https y 443): el endpoint llega en el body y sin la lista `web-push` enviaría a cualquier host. Si un navegador nuevo da 400 al activar avisos, falta su host ahí. Tope de `MAX_DISPOSITIVOS` (10) por usuario: se descartan los más viejos, no se rechaza el alta. Un endpoint ya registrado **solo cambia de dueño si llegan las mismas claves** (el caso del ordenador compartido las repite); el propio dueño sí puede renovarlas. Cada envío lleva `timeout` de 10 s |
 | Destinatarios | Se calculan en CADA envío. Avisos de gestión (`notificarAdmins`): permiso `manage_trabajos` o rol `administrador`/`superadmin`, usuario activo; el responsable de la asignación se excluye. Aviso de «nuevo servicio» (`notificarUsuarios`): los miembros concretos, sea cual sea su rol, usuario activo |
 | Eventos | Asignación activada (cron o botón) · fotos de inicio completas · **llegada** y **fin** del evento/servicio (desde 2026-10-03; solo la pulsación que sella la hora, un reintento no vuelve a sonar) · **inicio y fin de jornada** (v39, `avisarInicioJornada`/`avisarFinJornada`, tag `asig-<id>-jornada-<jid>-inicio|fin`: uno por jornada, el de cada día no sustituye al del anterior) · **asignación sin iniciar 30 min después de su hora** (además hace sonar la alarma de la app, abajo) · asignación finalizada (vale también por «fotos de fin», que no se manda aparte) · **nuevo servicio**, a los miembros (abajo) · **cambio de vehículo**, a los miembros que ya iban (`avisarCambioVehiculo`, desde 2026-10-03; mismo tag `asig-<id>-asignada` que el «nuevo servicio», §6.1 «El vehículo solo se puede reasignar…») · **nuevo trabajo**, a quien entra en el equipo del trabajo (`avisarEquipoTrabajo`, 2026-10-10; tag `trab-<id>-equipo`; quien además va en una ambulancia del alta ya recibe el «nuevo servicio» y no se le repite) · **coordinador del trabajo**, a quien se nombra al crearlo o al cambiarlo (`avisarCoordinadorTrabajo`, 2026-10-11; tag `trab-<id>-coordinador`; no a quien lo nombra; si a la vez entra en el equipo del trabajo, solo recibe este; si además va en una ambulancia, también el «nuevo servicio», que dice cuál lleva. Existe porque el coordinador puede ser un técnico que no va en ninguna ambulancia, y hasta entonces no se enteraba hasta el «listo para cerrar») · **trabajo pendiente de cierre**, al coordinador (v33, `avisarTrabajoPendienteCierre`; tag `trab-<id>-pendiente-cierre`; sin coordinador, a gestión) · **trabajo que sigue sin cerrar**, recordatorio a los mismos (2026-11-22, `avisarTrabajoSinCerrar`, mismo tag para que sustituya al anterior en el teléfono; lo saca el cron, `vigilancia.revisarTrabajosSinCerrar`, §6.2) · **mantenimiento a 500 km o menos**, a administración (administrador y superadmin, **no** el gestor: `notificarAdministracion`; lo saca el cron, `vigilancia.revisarMantenimientoKm`; tag `veh-<id>-mantenimiento`, abre la ficha en Revisiones; 2026-10-14, §2.9) |
-| Asignación de un trabajo (v33) | Todos sus avisos **abren el trabajo** con esa ambulancia señalada, `/trabajos/<trabajo_id>?asignacion=<id>`, tanto los de gestión como los del técnico (D10), y el texto lo nombra. Las asignaciones sin trabajo conservan `/asignaciones?id=` y `/mis-asignaciones`. Trampa: en un entorno con `menu_trabajos`/`menu_mis_trabajos` apagados (los de la migración; en PRO están encendidos desde 2026-10-10, §7) ese enlace rebota a quien no es superadmin |
+| Asignación de un trabajo (v33) | Todos sus avisos **abren el trabajo** con esa ambulancia señalada, `/trabajos/<trabajo_id>?asignacion=<id>`, tanto los de gestión como los del técnico (D10), y el texto lo nombra. Las asignaciones sin trabajo conservan `/asignaciones?id=` y `/mis-asignaciones`. |
 | Aviso de «nuevo servicio» | Va al TÉCNICO, no a gestión (desde 2026-09-25; el de cambio de vehículo también). `avisarAsignacionNueva` en `avisosAsignacion.service.js`, disparado sin await desde `createAsignacion` (a todo el equipo) y `updateAsignacion` (solo a quien **entra**: quien ya iba, aunque pase de personal a responsable, no se entera de nada nuevo; si solo sale gente o la edición la cancela, no suena). Dos envíos, uno por papel, porque el texto cambia («como responsable» / «con <responsables>») + la hora de inicio en hora española. Se excluye a quien asigna (el admin que se pone a sí mismo). Abre `/mis-asignaciones`: el `/asignaciones` de los demás avisos es de gestión y al técnico le rebotaría. Tag `asig-<id>-asignada`. Para que llegue, el técnico tiene que haber pulsado «Activar avisos» en su perfil: por eso `/push` ya no exige `MANAGE_TRABAJOS` |
 | Aviso de «sin iniciar» | El único que no lo dispara una petición sino el reloj: `vigilancia.service.js`, en el tick del cron. **Iniciada = `inicio_real_at`**, o sea el botón «Inicio de la asignación»; el `estado` no sirve para esto, porque el cron pone en `activa` todo lo que llega a su hora y una activa con `inicio_real_at` a NULL es precisamente la que hay que vigilar: arrancó sola y nadie ha entrado. El umbral es `AVISO_SIN_INICIAR_MINUTOS` (30 por defecto; el 2026-09-25 pasó unas horas a 15 y se volvió a 30 a petición del usuario; bajarlo por entorno es la forma de probarlo sin esperar). **En PRO sale del default de `docker-compose.yml`**, no del `.env` del servidor (comprobado 2026-09-25): cambiar el default basta. Se manda **una vez por asignación**: el candado es la columna `aviso_sin_iniciar_at` (v19, renombrada desde la `aviso_fotos_pendientes_at` de la v18) |
 | Alarma sonora en la app | `components/common/AlarmaSinIniciar.jsx`, montado en `Layout`, solo con `MANAGE_TRABAJOS`. Existe porque el push suena UNA vez y con el tono del sistema, que no se puede elegir: con la app abierta (móvil en primer plano u ordenador de la oficina) esto hace sonar un **«ding-dong» suave con Web Audio: 3 campanadas en 6 s y silencio** (más una vibración corta en Android); el diálogo se queda en pantalla, callado, hasta «Enterado», y solo vuelve a sonar si aparece una alarma nueva. Antes era una sirena en bucle hasta «Enterado»; se cambió porque una ventana olvidada en segundo plano sonaba sin fin sin que nadie viera el botón. «Enterado» se propaga a las otras ventanas del mismo dispositivo (evento `storage`) y cierra la notificación del sistema de esas asignaciones. Pregunta a `GET /asignaciones/alarmas` cada 30 s, al volver a la pestaña y cuando el SW le reenvía un push (`postMessage` `AVISO_PUSH`). Usa **la misma marca** `aviso_sin_iniciar_at` que el push: suena lo que ya se avisó, y se apaga sola al pulsar el técnico «Inicio de la asignación». «Enterado» es **por dispositivo** (localStorage, `utils/alarmaSinIniciar.js`), con clave `id@aviso_sin_iniciar_at` para que una asignación aplazada que vuelve a vencer suene de nuevo. Trampa: **autoplay** — el navegador no deja sonar nada sin un toque previo en la página; el contexto de audio se desbloquea con el primer `pointerdown`/`keydown` y, si la alarma salta antes, se pinta «Activar sonido». Con la app en segundo plano en el móvil no suena: ahí solo queda el push |
@@ -310,34 +310,21 @@ el GPS no sabe: el alias, la ficha y quién la lleva hoy.
 | Servicio | `services/cartrack.service.js`. Igual que `push.service`, **nunca lanza**: devuelve un resumen con `origen` (`api`/`cache`/`cache-vieja`/`ninguno`) y `error` |
 | Cruce | `utils/flota.utils.js` → `cruzarFlota`. Por **matrícula normalizada** |
 | Endpoint | `GET /api/v1/flota/ubicaciones`. Devuelve `{flota, resumen, fuente, minutosSinSenal}` |
-| Quién lo ve | Superadmin siempre. Administradores **solo si `menu_flota` está encendido** en `/admin`. Gestores y personal de campo, nunca |
+| Quién lo ve | Superadmin y administradores, **por rol** (desde el 2026-12-06; antes lo abría a los administradores el flag `menu_flota`, retirado, §7). Gestores y personal de campo, nunca |
 | Pantalla | `/flota` → `pages/flota/MapaFlota.jsx` + `components/flota/MapaLeaflet.jsx`. `?vehiculo=<id>` abre con ese vehículo seleccionado (desde la ficha: tarjeta «Asignada/Libre» y botón «Ver en el mapa»). Se aplica **una sola vez**, con la primera carga: reaplicarlo en cada refresco de 30 s haría saltar el mapa aunque el usuario ya mirase otro. Si no tiene posición, baja hasta su ficha (en el móvil queda bajo el mapa y parecería que el enlace no hizo nada). La asignación activa sale en los tres sitios: fila de la lista («Asignación #N · responsable», sin enlace porque la fila ya es un botón), globo del marcador y ficha lateral (estos dos, enlazados al detalle; ver «Enlazar a una asignación» en §8) |
 | Sin tabla propia | **No se guarda ninguna posición.** Un rastro de dónde ha estado cada trabajador no es un dato cualquiera; si algún día hace falta histórico, es una decisión aparte con su migración y su política de retención |
 
 **Por qué el acceso va más cerrado que el resto de la flota.** `/vehicles` lo
 ven admin y gestor sin más; esto no, y es deliberado: enseña dónde está un
-vehículo en tiempo casi real y, con él, la persona que lo conduce. Por defecto
-es solo del superadmin, y **ampliarlo a los administradores es un acto
-deliberado** — el toggle `menu_flota` en `/admin`, que queda registrado en
-`audit_logs` como `toggle_feature`. La migración lo crea **apagado** por eso
-mismo: que se abra al desplegar sería justo lo contrario de lo que se busca.
-
-**Qué hace el flag, que no es lo que parece.** `menu_flota` NO sirve para
-esconderle el mapa al superadmin: no puede, porque tanto `isFeatureEnabled`
-(frontend) como `requireFeature` (backend) le dan paso siempre, igual que
-`hasPermission`. Sirve para **abrírselo a los administradores**. Leído así, la
-condición `isFeatureEnabled('menu_flota') && (isSuperAdmin() || isAdmin())` que
-hay en el menú y en `ProtectedRoute` se entiende sola: «yo siempre, los admins
-si está abierto».
-
-**Y el flag se comprueba en el BACKEND, no solo en el menú.** Es la primera vez
-que un feature flag hace de control de acceso: hasta ahora solo vivían en el
-frontend, y para esconder pantallas de trabajos que nadie usa bastaba. Aquí no
-—ocultar una entrada del menú no impide llamar a `GET /flota/ubicaciones` a
-mano—, así que `requireFeature('menu_flota')` (`features.middleware.js`) lo
-mira en `app_features` en cada petición. En cada petición y no en el token,
-para que apagarlo surta efecto ya y no en el siguiente login de cada uno. Si la
-consulta falla, **deniega**: ante la duda no se enseña dónde está la flota.
+vehículo en tiempo casi real y, con él, la persona que lo conduce. Es de
+superadmin y administradores **por rol**: `requireRole(SUPERADMIN,
+ADMINISTRADOR)` en `flota.routes.js` (el backend manda; ocultar una entrada del
+menú no impide llamar a `GET /flota/ubicaciones` a mano) y `allowedRoles` en
+`/flota`. Historia: hasta el 2026-12-06 el acceso de los administradores lo
+abría el flag `menu_flota` (apagado de serie, encendido en PRO desde el
+2026-09-20), comprobado en el backend con `requireFeature`; se retiró por
+llevar meses fijo (§7). Para cerrarlo a los administradores ahora hay que
+desplegar.
 
 Para apagar el mapa del todo, incluido el superadmin, se vacía `CARTRACK_USER`
 en el `.env` del servidor.
@@ -408,7 +395,7 @@ saber antes de construirlo:
 **Sección «Recorrido» del servicio (2026-10-19).** En `AsignacionDetalle`,
 `components/flota/RecorridoServicio.jsx` + `MapaRecorrido.jsx` →
 `flota.service.getRecorrido` → `GET /flota/recorrido/:asignacionId`
-(`flota.controller.getRecorrido`, mismo `requireRole` + `menu_flota` que el
+(`flota.controller.getRecorrido`, mismo `requireRole` que el
 mapa; en el frontend, la misma condición `puedeVerMapa` que `VehicleHistory`).
 Solo en activas y finalizadas. Ventana = `inicio_real_at` (o `fecha_inicio`)
 → `finalizado_at` (o ahora si sigue en curso), **como mucho los últimos 7
@@ -582,7 +569,7 @@ el tramo y las horas de evento y de asignación, y **marca los que no cuadran**;
   lleva `transform` y encerraría el `fixed`), en `?ver=<id>` con
   `usePanelEnUrl`: «atrás» o su cierre lo quitan e Informes nunca se desmonta
   (scroll, pestaña y panel del técnico siguen; medido). Vale igual para el
-  modelo antiguo y para trabajos, y no depende de `menu_asignaciones`. Trampas:
+  modelo antiguo y para trabajos. Trampas:
   con `?ver` abierto nada cierra el panel del técnico (`cerrarTecnico`: ni
   Escape ni su «Cerrar», que sigue alcanzable con Tab y deshabilitado), o
   cerrarían los dos y «atrás» retrocedería dos veces o dejaría `?ver`
@@ -917,9 +904,8 @@ y aparecen además en `/facturas`, apartado **«Mantenimiento vehículos»**.
   pero **no ve nada de facturas** en la ficha (ni el botón, ni las filas, ni
   pide la lista): la sección sigue oculta para él, como decidió el usuario el
   2026-10-04. La ficha lo decide por rol (`isAdmin() || isSuperAdmin()`), no por
-  el flag `menu_facturas`, igual que el backend; el flag solo pone el enlace
-  «Ver las facturas de este vehículo en Facturas →», porque sin él la ruta
-  `/facturas` redirige a la portada.
+  el flag `menu_facturas` (retirado, §7), igual que el backend; el enlace
+  «Ver las facturas de este vehículo en Facturas →» también va por rol.
 - **Reglas del backend** (`errorMantenimiento`): `revision_id` exige
   `vehicle_id`; el vehículo tiene que existir y no estar borrado; la revisión
   tiene que ser **de ese vehículo** (si no, 422). Los ids se validan como texto
@@ -1526,42 +1512,40 @@ e `images-cache` al cerrar sesión (`AuthContext.logout` y `clearAuth` de
 | Ruta | Página | Roles | Feature flag |
 |---|---|---|---|
 | `/login` | `pages/Login.jsx` | público | — |
-| `/` (y el `*`, que desde 2026-10-17 es un `Navigate` a `/`: decidía fuera de la guardia y, sin sesión, mandaba al login recordando una pantalla que no se había pedido) | `PortadaInicio` en `App.jsx`, regla en `utils/portada.js` (`rutaPortada`). **Administración (administrador o superadmin, aunque lleve además `tecnico`) → `/trabajos`** (2026-10-17, lo pidió el usuario: entraban en «Mis trabajos», que es lo del técnico); el gestor no, sigue como el técnico. El resto: `/mis-trabajos` si `menu_mis_trabajos` está encendido **de verdad** (lista `features`, no `isFeatureEnabled`, que al superadmin le dice que sí a todo y le cambiaría la portada antes que a nadie), si no `/mis-asignaciones` si `menu_mis_asignaciones` está encendido, y si tampoco, **`/perfil`**, que no lleva flag (2026-10-17). D7 del trabajo padre. **Trampa:** `rutaPortada` solo puede devolver pantallas que `ProtectedRoute` deje pasar a ese usuario (para `/trabajos` y `/mis-asignaciones`, `isFeatureEnabled`, el mismo criterio que la guardia): mandar a otra lo rebota a `/` y de vuelta, en bucle. Pasaba hasta v4.1.1 con `/mis-asignaciones`, que era el destino fijo del final y lleva flag (apagado en PRO): con `menu_mis_trabajos` también apagado, o con la lista vacía porque falló `GET /features/active`. **Si falló esa carga** (`errorCarga` de `FeaturesContext`), la portada no redirige: enseña «No se pudo cargar la configuración» con «Reintentar» (`reload`); con la lista vacía todo parece apagado y no se distingue de «apagado de verdad». Lo prueba `__tests__/component/pages/Portada.test.jsx`, que monta la App real (rutas y `ProtectedRoute` de verdad, contextos simulados) por rol × flags × ruta de entrada y corta a los 30 `replaceState` para que un bucle falle en vez de colgarse: **quien añada una ruta candidata a portada, que la añada ahí**. `ProtectedRoute` también rebota aquí, y el login sin destino también (`DESTINO_POR_DEFECTO = '/'`) | | |
-| `/mis-asignaciones` | `asignaciones/MisAsignaciones.jsx` (el detalle se abre en `?ver=<id>` con push: el atrás del móvil lo cierra; §8 «La navegación hacia atrás») | cualquiera | `menu_mis_asignaciones` |
-| `/asignaciones` | `asignaciones/AsignacionList.jsx` (`?id=<n>` abre ese detalle, que es un panel del listado y no una página —pinchar una fila lo pone con push, y el atrás del móvil lo cierra—; la columna «Nº» enseña `#id`, el mismo número que el detalle, los avisos y la ficha del vehículo — sustituyó a «Km inicio» el 2026-10-03, que casi siempre salía «—» por lo mismo que en §2.7). Página y estado también van en la URL (`?page`, `?estado`; §8 «La navegación hacia atrás») | admin, gestor, super | `menu_asignaciones` |
-| `/vehiculos` | `vehicles/VehicleList.jsx`: página, búsqueda y «Solo con incidencias» en la URL (`?page`, `?q`, `?incidencias=abiertas`; §8 «La navegación hacia atrás») | admin, gestor, super | `menu_vehiculos` |
-| `/vehiculos/:id` y `/vehiculos/:id/historial` | `vehicles/VehicleHistory.jsx` (**el mismo componente**, con pestañas; desde el listado se llega pinchando la fila entera; `?tab=<clave>` abre esa pestaña, `tabInicial`, y cambiar de pestaña la escribe con `replace`, para que al volver de un trabajo se siga en ella; «← Volver» es la pantalla de donde se vino —Informes, Alertas, el mapa…—, no siempre el listado: `useVolver('/vehiculos')`) | ídem | `menu_vehiculos` |
-| `/usuarios` | `users/UserList.jsx` | admin, gestor, super | `menu_usuarios` |
-| `/alertas` | `AlertsPage.jsx`: filtros en la URL (`?tipo`, `?umbral`, `?estado`); «Ver vehículo» abre la ficha de ESE vehículo (hasta 2026-10-11 llevaba al listado) | admin, super | `menu_alertas` |
+| `/` (y el `*`, que desde 2026-10-17 es un `Navigate` a `/`: decidía fuera de la guardia y, sin sesión, mandaba al login recordando una pantalla que no se había pedido) | `PortadaInicio` en `App.jsx`, regla en `utils/portada.js` (`rutaPortada({ hasRole })`). **Solo por rol (desde 2026-12-06, sin flags): administración (administrador o superadmin, aunque lleve además `tecnico`) → `/trabajos`; el resto (gestor incluido) → `/mis-trabajos`.** Antes miraba `menu_trabajos`/`menu_mis_trabajos`/`menu_mis_asignaciones` y caía a `/perfil`; los flags se retiraron (§7). **Trampa:** `rutaPortada` solo puede devolver pantallas que `ProtectedRoute` deje pasar a ese usuario, si no rebota a `/` y de vuelta, en bucle: ambas rutas solo piden sesión (o rol de administración, que ya cumple quien va a `/trabajos`). **Si falló la carga de flags** (`errorCarga` de `FeaturesContext`), la portada no redirige: enseña «No se pudo cargar la configuración» con «Reintentar» (`reload`). Lo prueba `__tests__/component/pages/Portada.test.jsx`, que monta la App real (rutas y `ProtectedRoute` de verdad, contextos simulados) por rol × ruta de entrada y corta a los 30 `replaceState` para que un bucle falle en vez de colgarse: **quien añada una ruta candidata a portada, que la añada ahí**. `ProtectedRoute` también rebota aquí, y el login sin destino también (`DESTINO_POR_DEFECTO = '/'`) | | — |
+| `/mis-asignaciones` | `asignaciones/MisAsignaciones.jsx` (el detalle se abre en `?ver=<id>` con push: el atrás del móvil lo cierra; §8 «La navegación hacia atrás») | **solo super** (sueltas antiguas; flag retirado el 2026-12-06, §7) | — |
+| `/asignaciones` | `asignaciones/AsignacionList.jsx` (`?id=<n>` abre ese detalle, que es un panel del listado y no una página —pinchar una fila lo pone con push, y el atrás del móvil lo cierra—; la columna «Nº» enseña `#id`, el mismo número que el detalle, los avisos y la ficha del vehículo — sustituyó a «Km inicio» el 2026-10-03, que casi siempre salía «—» por lo mismo que en §2.7). Página y estado también van en la URL (`?page`, `?estado`; §8 «La navegación hacia atrás») | **solo super** (flag retirado, §7); sin botón de alta | — |
+| `/vehiculos` | `vehicles/VehicleList.jsx`: página, búsqueda y «Solo con incidencias» en la URL (`?page`, `?q`, `?incidencias=abiertas`; §8 «La navegación hacia atrás») | admin, gestor, super | — |
+| `/vehiculos/:id` y `/vehiculos/:id/historial` | `vehicles/VehicleHistory.jsx` (**el mismo componente**, con pestañas; desde el listado se llega pinchando la fila entera; `?tab=<clave>` abre esa pestaña, `tabInicial`, y cambiar de pestaña la escribe con `replace`, para que al volver de un trabajo se siga en ella; «← Volver» es la pantalla de donde se vino —Informes, Alertas, el mapa…—, no siempre el listado: `useVolver('/vehiculos')`) | ídem | — |
+| `/usuarios` | `users/UserList.jsx` | admin, gestor, super | — |
+| `/alertas` | `AlertsPage.jsx`: filtros en la URL (`?tipo`, `?umbral`, `?estado`); «Ver vehículo» abre la ficha de ESE vehículo (hasta 2026-10-11 llevaba al listado) | admin, super | — |
 | `/perfil` | `Perfil.jsx` | cualquiera | — |
-| `/flota` | `flota/MapaFlota.jsx`: filtro, búsqueda y la elegida en la URL (`?filtro`, `?q`, `?vehiculo`) | **super siempre; admin con el flag** | `menu_flota` (apagada; §2.6) |
-| `/informes` | `informes/Informes.jsx`: mes y pestaña de técnicos en la URL (`?mes`, `?tecnico`); el detalle de un técnico es un panel (`DetalleTecnico.jsx`, `?detalle=<id>` con `usePanelEnUrl`) | admin, super | `menu_informes` (encendida, v28; §2.7) |
-| `/facturas` | `facturas/Facturas.jsx` | admin, super | `menu_facturas` (encendida, v32; §2.8) |
+| `/flota` | `flota/MapaFlota.jsx`: filtro, búsqueda y la elegida en la URL (`?filtro`, `?q`, `?vehiculo`) | **admin, super (por rol)** | — |
+| `/informes` | `informes/Informes.jsx`: mes y pestaña de técnicos en la URL (`?mes`, `?tecnico`); el detalle de un técnico es un panel (`DetalleTecnico.jsx`, `?detalle=<id>` con `usePanelEnUrl`) | admin, super | — |
+| `/facturas` | `facturas/Facturas.jsx` | admin, super | — |
 | `/admin` | `AdminPanel.jsx` (pestañas Funcionalidades, Resumen, Auditoría, Errores, Backups; en Resumen, las cards «Errores totales» y «Errores hoy» abren la pestaña Errores sin filtros, `StatCard` con `onClick`) | solo super | — |
-| `/dashboard` | `Dashboard.jsx` | admin, gestor, super | `menu_dashboard` (off de serie; **on en PRO**, §7) |
-| `/mis-trabajos` | `MisTrabajos.jsx`: la portada del técnico (v33, D7). Tarjetas por trabajo (hoy arriba, próximos debajo y **finalizados al final**, del más reciente al más antiguo, 2026-10-11: pide `misTrab` con `finalizados: 1`, de 50 en 50 con «Ver más») con «Tu ambulancia» y su estado, «Coordinas este trabajo» o «Estás en el equipo de este trabajo» (`en_equipo`); **un único botón, «Ver trabajo»**: la tarjeta no ejecuta nada. **«Lista | Calendario»** (2026-10-11): el calendario es `components/calendar/CalendarioPersonal.jsx` (`GET /trabajos/mi-calendario`), lo suyo del mes **también ya cerrado**; vista y día van en la URL (`?vista=calendario&dia=yyyy-MM-dd`, con `replace`) para que «‹» desde la ficha vuelva al mismo día, y la vista elegida se recuerda en el dispositivo (`vistaMisTrabajos` de `sessionStorage.js`, se borra al cerrar sesión). En calendario no se pide `misTrab`. Mes del ancho de un móvil y, desde `lg`, el día a la derecha, como `CalendarioTrab` | **cualquiera** (el backend filtra) | `menu_mis_trabajos` (off de serie; **on en PRO** desde 2026-10-10, §7) |
-| `/trabajos` | `trabajos/TrabajoList.jsx`: ordenado por fecha (en curso, luego del más próximo al más lejano, cerrados al final; `ORDEN_LISTADO_TRABAJOS`, §8) y con las fechas como dato destacado de cada tarjeta, con jerarquía título > fecha > resto (2026-10-10: título 16 px negrita; fecha 13 px `font-medium` `neutral-800` en mono; resto 12 px gris. Un primer intento a 15 px en negrita pesaba tanto como el título, porque la mono es más ancha). Bajo el identificador, **solo** quién coordina y qué ambulancias van (2026-10-17, lo pidió el usuario: «Carla Ruiz · UVI-04 y UVI-03»), a 13 px en `neutral-900`; los recuentos «N ambulancia(s) · N persona(s)» y la etiqueta «Coordina» se quitaron. Los nombres los manda `listTrabajos` en `vehiculos_nombres` (asignaciones vivas, `COALESCE(alias, matrícula)`) separados por `|` porque un alias puede llevar coma; `ambulanciasDeFila` (`utils/trabajos.js`) quita repetidas —la misma ambulancia en dos turnos— y las une con «y». Sin coordinador ni ambulancias, la línea no se pinta. Tras crear, a la ficha nueva con `recienCreado`. Vista, página, filtros y el mes y el día del calendario van en la URL (`?vista=calendario&mes=yyyy-MM&dia=yyyy-MM-dd`, `?page`, `?search`, `?estado`, `?tipo`; 2026-10-11): «‹» desde la ficha vuelve a la misma página filtrada o al mismo día del calendario —antes volvía a «Lista», página 1—, y el `/trabajos?estado=activo` del Dashboard filtra de verdad, que antes se ignoraba. La vista «Calendario» es `components/calendar/CalendarioTrab.jsx` (`GET /trabajos/calendario`), **controlado**: el mes y el día se los pasa `TrabajoList`; la cuadrícula va limitada a `max-w-md` y desde `lg` los trabajos del día pinchado salen en una columna a su derecha. Las celdas son `aspect-square` y, a todo el ancho del contenido (`max-w-7xl`), en el PC el mes salía de casi 1000 px de alto (2026-10-11): quien toque las celdas o quite el tope tiene que saber que el alto crece con el ancho | admin, gestor, super | `menu_trabajos` (off de serie; **on en PRO** desde 2026-10-10, §7) |
-| `/trabajos/:id` | `trabajos/TrabajoDetail.jsx` (v33): ficha, aviso de pendiente de cierre con «Cerrar trabajo» (`puede_cerrar`), bloque «Tu ambulancia» con el siguiente paso (`siguientePaso`) y una tarjeta por ambulancia; ambos abren `AsignacionDetalle` (con `desdeTrabajo`, en `?ver=<id>` con push: el atrás del móvil lo cierra y deja en el trabajo), que es donde se opera. `?asignacion=<id>` **resalta** esa ambulancia y la lleva a la vista, no la abre (D10: que se vea en qué trabajo está). Gestión: «Editar» y «+ Añadir ambulancia» (`AsignacionForm` con `trabajo`). Tarjeta «Equipo del trabajo»; sin ambulancias, «Aún no lleva ninguna ambulancia», y quien está en el equipo sin ambulancia lo ve explicado (`solo-equipo`). Si `puede_cerrar` fuera de pendiente de cierre (trabajo empezado sin ambulancias en marcha), tarjeta con «Cerrar trabajo». «‹» es `useVolver`: abierta desde un aviso push o un enlace no hay pantalla anterior y va a `/trabajos` (gestión) o a la portada; antes no hacía nada. | **cualquiera** (el backend da 403 o recorta) | `menu_trabajos` **o** `menu_mis_trabajos` |
+| `/dashboard` | `Dashboard.jsx` | admin, gestor, super | — |
+| `/mis-trabajos` | `MisTrabajos.jsx`: la portada del técnico (v33, D7). Tarjetas por trabajo (hoy arriba, próximos debajo y **finalizados al final**, del más reciente al más antiguo, 2026-10-11: pide `misTrab` con `finalizados: 1`, de 50 en 50 con «Ver más») con «Tu ambulancia» y su estado, «Coordinas este trabajo» o «Estás en el equipo de este trabajo» (`en_equipo`); **un único botón, «Ver trabajo»**: la tarjeta no ejecuta nada. **«Lista | Calendario»** (2026-10-11): el calendario es `components/calendar/CalendarioPersonal.jsx` (`GET /trabajos/mi-calendario`), lo suyo del mes **también ya cerrado**; vista y día van en la URL (`?vista=calendario&dia=yyyy-MM-dd`, con `replace`) para que «‹» desde la ficha vuelva al mismo día, y la vista elegida se recuerda en el dispositivo (`vistaMisTrabajos` de `sessionStorage.js`, se borra al cerrar sesión). En calendario no se pide `misTrab`. Mes del ancho de un móvil y, desde `lg`, el día a la derecha, como `CalendarioTrab` | **cualquiera** (el backend filtra) | — |
+| `/trabajos` | `trabajos/TrabajoList.jsx`: ordenado por fecha (en curso, luego del más próximo al más lejano, cerrados al final; `ORDEN_LISTADO_TRABAJOS`, §8) y con las fechas como dato destacado de cada tarjeta, con jerarquía título > fecha > resto (2026-10-10: título 16 px negrita; fecha 13 px `font-medium` `neutral-800` en mono; resto 12 px gris. Un primer intento a 15 px en negrita pesaba tanto como el título, porque la mono es más ancha). Bajo el identificador, **solo** quién coordina y qué ambulancias van (2026-10-17, lo pidió el usuario: «Carla Ruiz · UVI-04 y UVI-03»), a 13 px en `neutral-900`; los recuentos «N ambulancia(s) · N persona(s)» y la etiqueta «Coordina» se quitaron. Los nombres los manda `listTrabajos` en `vehiculos_nombres` (asignaciones vivas, `COALESCE(alias, matrícula)`) separados por `|` porque un alias puede llevar coma; `ambulanciasDeFila` (`utils/trabajos.js`) quita repetidas —la misma ambulancia en dos turnos— y las une con «y». Sin coordinador ni ambulancias, la línea no se pinta. Tras crear, a la ficha nueva con `recienCreado`. Vista, página, filtros y el mes y el día del calendario van en la URL (`?vista=calendario&mes=yyyy-MM&dia=yyyy-MM-dd`, `?page`, `?search`, `?estado`, `?tipo`; 2026-10-11): «‹» desde la ficha vuelve a la misma página filtrada o al mismo día del calendario —antes volvía a «Lista», página 1—, y el `/trabajos?estado=activo` del Dashboard filtra de verdad, que antes se ignoraba. La vista «Calendario» es `components/calendar/CalendarioTrab.jsx` (`GET /trabajos/calendario`), **controlado**: el mes y el día se los pasa `TrabajoList`; la cuadrícula va limitada a `max-w-md` y desde `lg` los trabajos del día pinchado salen en una columna a su derecha. Las celdas son `aspect-square` y, a todo el ancho del contenido (`max-w-7xl`), en el PC el mes salía de casi 1000 px de alto (2026-10-11): quien toque las celdas o quite el tope tiene que saber que el alto crece con el ancho | admin, gestor, super | — |
+| `/trabajos/:id` | `trabajos/TrabajoDetail.jsx` (v33): ficha, aviso de pendiente de cierre con «Cerrar trabajo» (`puede_cerrar`), bloque «Tu ambulancia» con el siguiente paso (`siguientePaso`) y una tarjeta por ambulancia; ambos abren `AsignacionDetalle` (con `desdeTrabajo`, en `?ver=<id>` con push: el atrás del móvil lo cierra y deja en el trabajo), que es donde se opera. `?asignacion=<id>` **resalta** esa ambulancia y la lleva a la vista, no la abre (D10: que se vea en qué trabajo está). Gestión: «Editar» y «+ Añadir ambulancia» (`AsignacionForm` con `trabajo`). Tarjeta «Equipo del trabajo»; sin ambulancias, «Aún no lleva ninguna ambulancia», y quien está en el equipo sin ambulancia lo ve explicado (`solo-equipo`). Si `puede_cerrar` fuera de pendiente de cierre (trabajo empezado sin ambulancias en marcha), tarjeta con «Cerrar trabajo». «‹» es `useVolver`: abierta desde un aviso push o un enlace no hay pantalla anterior y va a `/trabajos` (gestión) o a la portada; antes no hacía nada. | **cualquiera** (el backend da 403 o recorta) | — |
 | `/chat` | `chat/Chat.jsx`: lista + conversación; la abierta en `?c=<id>` (`usePanelEnUrl`, el atrás del móvil vuelve a la lista) y la pestaña de Administración en `?vista=` (`useEstadoEnUrl`). Piezas en `components/chat/` (`ListaConversaciones`, `Conversacion`, `Participantes`, `CajaMensaje`, `DifusionForm`), lógica pura en `utils/chat.js`. Botón «Chat» también en la cabecera de `TrabajoDetail` (no en la ficha de un trabajo sin ambulancias) | cualquiera | `menu_chat` (**on de serie**, v53; §2.12) |
 
 Guardia: `components/common/ProtectedRoute.jsx` (`allowedRoles`,
-`requiredFeature`, que acepta una lista: vale con uno encendido). **Espera a
-que carguen los flags** antes de decidir: antes decidía con la lista vacía y
-echaba a la portada a cualquiera que no fuera superadmin al recargar o
-abrir un enlace a una pantalla con flag. El «cargando» de `FeaturesContext` se
+`requiredFeature`, que acepta una lista: vale con uno encendido; hoy solo lo
+usa `/chat`). **Espera a que carguen los flags** antes de decidir: antes
+decidía con la lista vacía y echaba a la portada a cualquiera que no fuera
+superadmin al recargar o abrir un enlace a una pantalla con flag. El «cargando» de `FeaturesContext` se
 deriva de si ya se cargó CON sesión (`cargadoConSesion`), no se guarda aparte:
 entre el render en que llega la sesión y el efecto que lanza la carga hay un
 render intermedio en que un `loading` guardado seguía en false. Quien no puede
-entrar va a `/` (`PortadaInicio`), no a `/mis-asignaciones` fijo: así la
-portada la decide un solo sitio. Menú: `components/Layout/Sidebar.jsx` (usa
-`AuthContext` + `FeaturesContext`); «Mis trabajos» va **antes** que «Mis
-asignaciones», que se queda mientras haya asignaciones del modelo antiguo.
-El menú tiene **dos ramas** (gestión y el resto) y cada entrada repite su flag
-en las dos: hasta v5.0.0 la del técnico llevaba «Mis asignaciones» con
-`show: true` fijo, y con `menu_mis_asignaciones` apagado en PRO se le seguía
-viendo y la guardia lo devolvía a la portada al pulsarla. Quien añada una
-entrada con flag, que la ponga en las dos ramas con su `isFeatureEnabled`; lo
-prueba `__tests__/component/components/Sidebar.test.jsx`.
+entrar va a `/` (`PortadaInicio`): así la portada la decide un solo sitio. Menú: `components/Layout/Sidebar.jsx` (usa
+`AuthContext`, y `FeaturesContext` solo para `menu_chat`); «Mis trabajos» va
+**antes** que «Mis asignaciones», que es solo del superadmin (sueltas
+antiguas). El menú tiene **dos ramas por rol** (gestión: `canAccessGestion`; y
+el resto, que solo ve «Mis trabajos» y «Chat»); cada entrada se decide por
+rol/permiso (§7). Quien añada una entrada, que la ponga en la rama que toque y
+añada su fila a la tabla «menú por rol» de
+`__tests__/component/components/Sidebar.test.jsx`.
 
 ### 3.3 Página → servicios que usa → endpoint
 
@@ -2213,7 +2197,7 @@ los usuarios que ya estaban borrados antes del fix.
    renombrar una columna/tabla que el código viejo lee: primero un deploy que
    deje de usarla, después otro que la quite. Detalle en §9.
 
-**Migraciones escritas pero sin aplicar (`PENDIENTES_DE_TANDA` en `migrations.js`).** Desde 2026-12-06, **`v54_retirar_v25` está en el fichero pero fuera de `MIGRATIONS`**: la retirada del v25 va en dos tandas. Tanda 1, el código que ya no usa v25 (las tablas siguen en la BD, vacías y sin uso, y volver al commit anterior es un redeploy normal). Tanda 2, días después: quitarla de `PENDIENTES_DE_TANDA`, repetir antes en PRO el `COUNT` de lo que borra y desplegar. Motivo: con la v54 aplicada, el backend anterior da 500 en todo lo que aún leía esas tablas (y durante el deploy convive unos segundos con ella), y no hay vuelta atrás sin recrearlas a mano. Mientras tanto: ninguna migración nueva depende de la v54 (puede llevar un número mayor: el runner mira el nombre en `schema_migrations`, no el orden), y nada de código nuevo usa lo v25. `runMigrations(lista)` acepta otra lista solo para los tests (`TODAS_LAS_MIGRACIONES`).
+**Migraciones escritas pero sin aplicar (`PENDIENTES_DE_TANDA` en `migrations.js`).** Desde 2026-12-06 hay **dos**: `v56_retirar_flags_decididos` (borra de `app_features` los 13 flags retirados, §7; tanda 2 cuando no queden PWA anteriores a 10.1.3; el número 55 lo cogió otra sesión, `v55_permisos_bd`) y, la primera, **`v54_retirar_v25`, que está en el fichero pero fuera de `MIGRATIONS`**: la retirada del v25 va en dos tandas. Tanda 1, el código que ya no usa v25 (las tablas siguen en la BD, vacías y sin uso, y volver al commit anterior es un redeploy normal). Tanda 2, días después: quitarla de `PENDIENTES_DE_TANDA`, repetir antes en PRO el `COUNT` de lo que borra y desplegar. Motivo: con la v54 aplicada, el backend anterior da 500 en todo lo que aún leía esas tablas (y durante el deploy convive unos segundos con ella), y no hay vuelta atrás sin recrearlas a mano. Mientras tanto: ninguna migración nueva depende de la v54 (puede llevar un número mayor: el runner mira el nombre en `schema_migrations`, no el orden), y nada de código nuevo usa lo v25. `runMigrations(lista)` acepta otra lista solo para los tests (`TODAS_LAS_MIGRACIONES`).
 
 Última migración: **v53_chat** (tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
@@ -2231,7 +2215,7 @@ En la práctica los cinco van juntos a administrador y gestor, y
 `view_all_trabajos` nunca cambia el resultado: quien lo tiene ya tiene
 `manage_trabajos`. Backend: `requirePermission(...)` /
 `requireRole`. Frontend: `hasPermission(...)` y `allowedRoles` en
-`ProtectedRoute`. El usuario normal queda acotado a **Mis Asignaciones**.
+`ProtectedRoute`. El usuario normal queda acotado a **Mis trabajos**.
 
 **Administración en el chat (v53):** administrador, gestor y superadmin
 (`ROLES_ADMINISTRACION_CHAT`, back y front). No tienen chat individual propio;
@@ -2273,7 +2257,7 @@ propia asignación (`ownership.middleware`). Un rol **de campo** de verdad se
 da de alta por migración —así se llama igual en local, PRE y producción— y se
 añade a `ROLES` (back y front), a `tieneRolDeCampo` y al `isOperacional` del
 frontend. Así nació `tes_conductor` (v22), sin ningún permiso: como
-tecnico/enfermero/medico, queda acotado a **Mis Asignaciones**.
+tecnico/enfermero/medico, queda acotado a **Mis trabajos**.
 
 En pantalla el nombre de BD no se pinta tal cual: `ROL_LABELS`/`labelRol()`
 (`frontend/utils/constants.js`) lo traducen («TES Conductor»), con respaldo al
@@ -2983,10 +2967,10 @@ dentro de un trabajo, con sus responsables y su equipo (el «personal» de
 siempre: en BD sigue `personal`, en pantalla «Equipo»). Plan completo y
 decisiones D1–D11 en `docs/PLAN_TRABAJO_PADRE.md` (solo en local). Lo que ya
 hace el backend:
-- `trabajo_id` es **opcional hasta la fase 8** del plan, que va DESPUÉS de
-  encender `menu_trabajos` (fase 7, hecha en PRO el 2026-10-10): con el flag apagado, `AsignacionList`
-  enseña el alta suelta, que no lo manda, y exigirlo antes daría 400 a
-  administración al crear cualquier asignación (§7). Además las PWA ya
+- `trabajo_id` sigue siendo **opcional** (fase 8 del plan, pendiente): desde
+  2026-12-06 ninguna pantalla ofrece el alta suelta (`AsignacionList` sin
+  botón de alta), así que exigirlo es una decisión aparte, que ya no depende de
+  ningún flag. Además las PWA ya
   instaladas siguen un rato con el frontend anterior. Las asignaciones que ya
   existían se quedan sin trabajo y funcionan como siempre.
 - `getAsignacionCompleta` trae `trabajo` (título, descripción, ubicación,
@@ -3624,64 +3608,72 @@ incluidos; a otro superadmin y a uno mismo, no.
 ## 7. Feature flags
 
 Tabla `app_features` (v9), gestionada desde `/admin` por superadmin.
-Backend: `features.controller.js`. Frontend: `FeaturesContext` +
-`requiredFeature` en `ProtectedRoute` + `Sidebar`.
+Backend: `features.controller.js` (+ `features.middleware.js`). Frontend:
+`FeaturesContext` + `requiredFeature` en `ProtectedRoute`.
 
-**Lo que trae la migración no es lo que hay en PRO**: los flags se cambian a
-mano desde `/admin` y la migración no los vuelve a tocar. Una BD nueva (local,
-PRE recién creado) arranca con los de serie; PRO lleva los suyos.
+**Queda un solo flag: `menu_chat` (v53, encendido de serie y en PRO).** Es un
+interruptor real: apagado, el backend corta `/chat` con 403
+(`requireFeature` en `chat.routes.js`), `/chat` rebota en el frontend, el
+menú deja de sondear `GET /chat/no-leidos` y el chat de `TrabajoDetail`
+desaparece. Es la palanca para parar el chat ante un problema sin desplegar.
 
-| Clave | De serie (migración) | PRO (leído de la BD el 2026-10-12) |
+**Retirados (2026-12-06, migración v56)**: flags que llevaban meses fijos en
+PRO y de los que el código mantenía dos ramas sin uso. El código ya no los lee;
+las pantallas se abren por rol (el backend decide igual que antes).
+
+| Clave | PRO | En qué se convirtió |
 |---|---|---|
-| `menu_dashboard` | off | **on** (desde 2026-06-21) |
-| `menu_trabajos` | off | **on** (2026-10-10, fase 7 del trabajo padre) |
-| `menu_mis_trabajos` | off | **on** (2026-10-10) |
-| `menu_asignaciones` | on | **off** (2026-10-10: el alta suelta ya no se ofrece, D9) |
-| `menu_mis_asignaciones` | on | **off** (2026-10-10: la portada es «Mis trabajos») |
-| `menu_vehiculos`, `menu_usuarios`, `menu_alertas` | on | on |
-| `menu_informes` (v28), `menu_facturas` (v32) | on | on |
-| `menu_almacen` (v44) | on | — (nuevo; oculto para quien no es administración, `FLAGS_OCULTOS`) |
-| `menu_reposicion` (v48) | on | — (nuevo; administradores y gestores, §2.11) |
-| `menu_chat` (v53) | **on** (decisión del usuario: activo desde el principio) | — (nuevo; interruptor real: apagado, `/chat` da 403 y el menú deja de sondear) |
-| `menu_flota` (v20) | off | **on** (2026-09-20; abre `/flota` a administradores, ver abajo) |
+| `menu_dashboard`, `menu_trabajos`, `menu_mis_trabajos` | on | siempre (el rol de la ruta ya filtra) |
+| `menu_vehiculos`, `menu_usuarios`, `menu_alertas` | on | siempre (rol/permiso) |
+| `menu_informes`, `menu_facturas`, `menu_almacen`, `menu_reposicion` | on | siempre (rol; el backend: `ocultarSalvoRoles` / `requireRole`) |
+| `menu_flota` | on | por rol: superadmin + administrador (`requireRole` en `flota.routes.js`, `allowedRoles` en `/flota`) |
+| `menu_asignaciones`, `menu_mis_asignaciones` | **off** | **solo superadmin**, por rol (`allowedRoles={[SUPERADMIN]}`, `isSuperAdmin()`) |
 
-Antes de dar por hecho el estado de un flag en PRO, leerlo de `app_features`
-(`SELECT feature_key, enabled, updated_at FROM app_features`): esta tabla se
-queda vieja en cuanto alguien pulsa un interruptor.
+Porqués y trampas:
+
+- **`/asignaciones` y `/mis-asignaciones` NO se borran**: con sus flags
+  apagados solo las veía el superadmin (`isFeatureEnabled` le dice sí a todo), y
+  conservan el listado de las sueltas finalizadas, su detalle (`?id=`), el
+  filtro «A revisar» y los enlaces desde el mapa y la ficha del vehículo.
+  Borrarlas cambiaría para el superadmin: es otra tarea, la decide el usuario.
+  `AsignacionList` ya no tiene botón de alta (el formulario sirve para editar).
+- Donde antes se miraba el flag, ahora se mira el rol con `isSuperAdmin()` /
+  `isAdmin()` de `AuthContext`: **el administrador NO es superadmin**; donde el
+  flag daba paso a los dos hay que escribir `isAdmin() || isSuperAdmin()`.
+  Con «Ver como» (§6.3) el superadmin ve lo del rol suplantado, como antes.
+- `utils/enlaceAsignacion.js` no cambió (su `trabajosVisibles` por defecto
+  sigue en `false`: `MapaFlota` llama `tituloAsignacion(a)` sin él a propósito);
+  quien lo usaba pasa `true`.
+- `utils/portada.js` es solo por rol: administrador/superadmin → `/trabajos`;
+  el resto → `/mis-trabajos`. Ya no hay `/perfil` de reserva.
+- Si falla `GET /features/active`, la portada sigue enseñando «No se pudo
+  cargar la configuración»; solo `/chat` rebota (el resto ya no lleva flag).
+- **La v56 va en dos tandas**, como la v54 (`PENDIENTES_DE_TANDA`, §5): la PWA
+  vieja que siga abierta en un móvil lee `menu_mis_trabajos`…; si las filas
+  desaparecen con ella en uso, el personal se queda sin menú. Tanda 1 (hecha):
+  el código no lee los flags, la v56 está escrita y NO se aplica, y
+  `FLAGS_OCULTOS` (`features.controller.js`) se queda para que una PWA vieja de
+  un gestor no reciba `menu_facturas`. Tanda 2 (días después, tras comprobar en
+  el log de PRO que no quedan PWA anteriores a 10.1.3): activar la v56 y quitar
+  `FLAGS_OCULTOS`. Entre tandas los interruptores retirados siguen en `/admin`
+  y tocarlos solo afecta a las PWA viejas.
+- Una BD nueva no necesita nada: `menu_chat` nace encendido (v53) y la v56
+  borra el resto de lo que crearon v9…v48.
+- Ya rotos antes y fuera de alcance: `Reposicion.jsx` enlaza a
+  `/asignaciones/<id>` (ruta que no existe, rebota a la portada) y
+  `Dashboard.jsx` («Mis asignaciones» en `DashboardOperacional`) solo sirve al
+  superadmin.
+
+**Regla nueva: un flag nuevo solo si apagarlo tiene un uso operativo, y con
+fecha para retirarlo.** Un flag que decide ACCESO tiene que comprobarse también
+en el backend (`requireFeature`, ejemplo: `menu_chat`); uno que solo actúa en
+el navegador no es un control de acceso.
 
 **El `personal` de las asignaciones NO se retira (anulado el 2026-09-27).**
 Con el trabajo padre (v33) pasa a ser el EQUIPO de la ambulancia: en BD sigue
 `personal` (renombrar el ENUM obligaría a aceptar los dos valores mientras haya
 frontends viejos, D8) y en pantalla se llama «Equipo» desde la fase 4
 (`AsignacionForm`, `AsignacionDetalle`, `MisAsignaciones`, `AsignacionList`).
-
-**Donde los flags de Trabajos estén apagados** (los de serie: local y una BD
-nueva; en PRO se encendieron el 2026-10-10) el frontend nuevo se comporta como el viejo para todos menos el superadmin: la
-portada sigue en `/mis-asignaciones` y `AsignacionList` conserva el botón de
-alta suelta. Las dos cosas miran la lista real (`features.includes`), no
-`isFeatureEnabled`. Al encender `menu_trabajos` el alta suelta desaparece
-(D9) y aparece la columna «Trabajo»; al encender `menu_mis_trabajos`, la
-portada pasa a «Mis trabajos». Lo único que cambia para todos con los flags
-apagados es el rótulo «Personal» → «Equipo» (D8).
-
-**Trampa: no exigir `trabajo_id` en `POST /asignaciones` mientras
-`menu_trabajos` pueda estar apagado.** El alta suelta que reaparece con el
-flag apagado no lo manda: daría 400 y administración no podría crear
-asignaciones. Por eso es la fase 8, posterior al encendido; y si se despliega,
-apagar el flag como marcha atrás tiene el mismo efecto.
-
-**Encender Trabajos es un acto deliberado**, igual que `menu_flota`: la
-migración no toca los flags. Tras desplegar, un superadmin enciende
-`menu_trabajos` (lista de gestión) y `menu_mis_trabajos` (lo que ve el personal
-de campo, que ahora sí aparece en su menú). Mientras estén apagados, el
-backend responde igual: los flags de Trabajos son de menú, no de acceso.
-
-**`menu_flota` es la excepción a todo lo anterior y conviene no copiarla sin
-pensar.** Los demás flags solo deciden si una pantalla aparece en el menú, y
-viven únicamente en el frontend. Ese no **amplía quién puede entrar** (de solo
-superadmin a también administradores) y por eso se comprueba además en el
-backend con `requireFeature` (§2.3 y §2.6). Un flag que decide quién ve qué y
-solo actúa en el navegador no es un control de acceso.
 
 ## 8. Flujos transversales (qué tocar si cambias…)
 
@@ -3727,7 +3719,7 @@ solo actúa en el navegador no es un control de acceso.
 | El aviso de incidencias del listado de vehículos | `vehicles.controller.listVehicles` (`veIncidencias`, `INCIDENCIAS_ABIERTAS` de `vehiculos.service`, `LEFT JOIN` agregado) → `VehicleList` (`IncidenciasAbiertas`, columna + filtro «Solo con incidencias») → enlace a `/vehiculos/:id?tab=incidencias` (`tabInicial` en `VehicleHistory`). Abierta = `estado <> 'resuelto'`; rojo si alguna es grave, ámbar si no. **Trampas:** (1) la gravedad máxima se saca con `MAX(gravedad + 0)` y `ELT`: `MAX()` sobre un ENUM compara el TEXTO en MySQL y daba `moderado` por encima de `grave`. (2) Solo se calcula para admin/gestor/superadmin (`veIncidencias`), **no** con `veFlota`: un técnico responsable lista su vehículo, y la ficha le niega las incidencias (`requireAdminOrGestor`). El filtro va en el `WHERE`, así que el total y la paginación ya salen filtrados |
 | El aviso de asignación del listado de vehículos | `vehicles.controller.listVehicles` (`conAsignacion` = `veFlota`, `LEFT JOIN` agregado sobre `asignaciones_libres` `programada`/`activa`) → `asignacion_estado` (`activa` gana a `programada`) + `asignacion_proxima_inicio` (la programada más próxima) → `VehicleList` (`AsignacionFlag`: verde «En servicio», azul «Programada · dd/MM HH:mm»; libre no se pinta). Es una columna, no un filtro: el `COUNT` no la lleva. Gateado con `veFlota` y no con `veIncidencias` porque es el mismo dato que el resumen de asignaciones de la ficha (`getVehicle`), que usa ese criterio |
 | La tarjeta «Asignada/Libre» de la ficha | `VehicleHistory` (cabecera de tres tarjetas). En móvil cada una mide ~100 px: el padding lateral y la cifra encogen por debajo de `sm` (`px-2`, 16 px) o «Asignada» salía cortada. Si `puedeVerMapa`, la tarjeta es un enlace a `/flota?vehiculo=<id>` con «Ver mapa →» (texto corto a propósito: «Ver en el mapa» no cabía) |
-| Enlazar a una asignación desde otra pantalla | `utils/enlaceAsignacion.js` (`rutaAsignacion(asig, trabajosVisibles)`, `tituloAsignacion`, `enlazaAlTrabajo`) + `components/common/EnlaceAsignacion.jsx`. **Con trabajo (v33) y `menu_trabajos` encendido para quien mira, el enlace lleva al trabajo** (`/trabajos/:id?asignacion=N`, «Trabajo «X»»; decisión 8); si no —o sin trabajo—, a `/asignaciones?id=N` («Asignación #N»), que `AsignacionList` abre con un **efecto** (no solo en el estado inicial: la alarma se pulsa también estando ya en el listado) y quita de la URL al cerrar (si no, recargar lo reabre y repetir el mismo enlace no hace nada). Así un enlace nunca rebota mientras Trabajos esté apagado. Quién enlaza: cabecera de `VehicleHistory` (la activa de `getVehicle`, que trae `trabajo_id`/`trabajo_nombre`), `MapaFlota` (ficha lateral) + `MapaLeaflet` (globo, con la prop `trabajosVisibles`; `flota.controller` también trae el trabajo), `AlarmaSinIniciar` (`vigilancia.listarAlarmasSinIniciar` trae el trabajo). **Trampas:** (1) el enlace al listado depende de `menu_asignaciones` (prop `enlazar`), el del trabajo de `menu_trabajos`; apagado el que toca, se nombra sin enlazar (si no, `ProtectedRoute` rebota a otra pantalla). (2) El globo de Leaflet es DOM a mano, fuera de React: lleva un `<button>` que llama a `onAbrirAsignacion` **con la asignación entera** (vía ref) y navega con el router; un `<a href>` recargaría la app entera y sin el `basename` de `/app/`. (3) Hasta 2026-09-27 la alarma ya enlazaba a `?id=` pero el listado **no lo leía**: se llegaba a la lista sin abrir nada. (4) Una consulta nueva que alimente uno de estos enlaces necesita `trabajo_id` y `trabajo_nombre` |
+| Enlazar a una asignación desde otra pantalla | `utils/enlaceAsignacion.js` (`rutaAsignacion(asig, trabajosVisibles)`, `tituloAsignacion`, `enlazaAlTrabajo`) + `components/common/EnlaceAsignacion.jsx`. **Con trabajo (v33), el enlace lleva al trabajo** (los llamantes pasan `trabajosVisibles = true` desde 2026-12-06; el valor por defecto de `utils/enlaceAsignacion.js` sigue siendo `false` y `MapaFlota` llama `tituloAsignacion(a)` sin él a propósito, así que pinta «Asignación #N») (`/trabajos/:id?asignacion=N`, «Trabajo «X»»; decisión 8); si no —o sin trabajo—, a `/asignaciones?id=N` («Asignación #N»), que `AsignacionList` abre con un **efecto** (no solo en el estado inicial: la alarma se pulsa también estando ya en el listado) y quita de la URL al cerrar (si no, recargar lo reabre y repetir el mismo enlace no hace nada). Quién enlaza: cabecera de `VehicleHistory` (la activa de `getVehicle`, que trae `trabajo_id`/`trabajo_nombre`), `MapaFlota` (ficha lateral) + `MapaLeaflet` (globo, con la prop `trabajosVisibles`; `flota.controller` también trae el trabajo), `AlarmaSinIniciar` (`vigilancia.listarAlarmasSinIniciar` trae el trabajo). **Trampas:** (1) `/asignaciones` es solo del superadmin: el enlace al listado depende del rol (prop `enlazar` = `isSuperAdmin()`); quien no lo es ve la asignación nombrada sin enlazar (si no, `ProtectedRoute` rebota a la portada). El enlace al trabajo va siempre. (2) El globo de Leaflet es DOM a mano, fuera de React: lleva un `<button>` que llama a `onAbrirAsignacion` **con la asignación entera** (vía ref) y navega con el router; un `<a href>` recargaría la app entera y sin el `basename` de `/app/`. (3) Hasta 2026-09-27 la alarma ya enlazaba a `?id=` pero el listado **no lo leía**: se llegaba a la lista sin abrir nada. (4) Una consulta nueva que alimente uno de estos enlaces necesita `trabajo_id` y `trabajo_nombre` |
 | Historial del vehículo | `vehicles.controller.getVehicleHistorial` → `VehicleHistory` (+ test `VehicleHistory.test.jsx`). **Trampa:** la clave React de cada tarjeta de la pestaña Fotos sale de `claveGrupo`, que repite la del backend (`t<id>`, `a<id>`, `sin_asignar`). Hasta 2026-10-03 era `trabajo_id ?? 'sin_trabajo'`: todas las asignaciones (sin `trabajo_id`) compartían clave y React avisaba de hijos duplicados. Sin prefijo, el trabajo 5 chocaría con la asignación 5. Si el backend cambia cómo agrupa, cambiar las dos |
 | El aviso de «cambios sin guardar» | `VehicleHistory`: cubre las pestañas, «Volver» y `beforeunload` (recarga/cierre). **No** cubre el menú lateral ni el botón atrás: haría falta `useBlocker`, y eso pide migrar a `createBrowserRouter` |
 | Las horas reales de un servicio | Cuatro sellos, todos con `ahora()`: `inicio_real_at` (`activarAsignacion`, botón «Inicio de la asignación», no el cron), `llegada_servicio_at` (v26, `registrarLlegada`, botón «Inicio evento/servicio»), `fin_servicio_at` (v29, `registrarFinServicio`, botón «Fin evento/servicio») y `finalizado_at` (`finalizarAsignacion`, botón «Finalizar asignación»). `getAsignacionCompleta` los devuelve con `al.*`; el listado (`listAsignaciones`) trae inicio, llegada y fin del evento/servicio, no el cierre. En `AsignacionDetalle` van bajo las previstas: «Inicio de la asignación» y «Fin de la asignación» en pareja (se llamaron «Inicio/Fin real de servicio» hasta el 2026-10-03: el usuario reserva «evento/servicio» para lo que pasa en el sitio —llegada y fin— y llama asignación a lo que va de las fotos de inicio a las de cierre) y debajo «Inicio evento/servicio» con lo que tardó desde el inicio (`duration`) y «Fin evento/servicio» con el tiempo en el sitio desde la llegada; `—` si falta una, y nada si faltan inicio y fin. `MisAsignaciones` pinta llegada y «Fin evento/servicio» en la tarjeta. Reglas de ambos en §6.1 |
@@ -3770,7 +3762,7 @@ solo actúa en el navegador no es un control de acceso.
 | Que un aviso suene más fuerte | **No es código.** Lo decide el sistema operativo: en Android el canal de notificaciones de la PWA instalada, en iPhone los ajustes de la app y el «Resumen programado». Lo único que sí está en el código es la ENTREGA (`urgency`/`TTL` en `push.service.js`) y el texto de ayuda en `AvisosPush` |
 | El mapa Leaflet (`MapaLeaflet`) | **Nada de animaciones que puedan seguir vivas al desmontar**: el primer `fitBounds` va con `animate: false` y el cleanup hace `stop()` antes de `remove()`. Sin eso, salir del mapa a mitad de una animación lanzaba «reading '_leaflet_pos'» (visto el 2026-09-26, 1 de cada 5 salidas rápidas). **Al elegir de la lista, el globo se abre en `moveend`, nunca a la vez que el `setView`**: el autoPan del popup para la animación a medio camino y el vehículo quedaba en una esquina en vez de centrado (2026-09-27; medido en 800×400: esquina (726,131) antes, centro (400,200) después). Y `stop()` antes del `setView`: con dos clics seguidos, el segundo llegaba con el zoom del primero aún animando, Leaflet lo ignoraba y el elegido quedaba fuera de la vista, abajo a la izquierda |
 | Algo del mapa de flota | `services/cartrack.service` (lo que se lee de Cartrack) → `utils/flota.utils` (el cruce y el estado) → `flota.controller` (lo que se junta con nuestra BD) → `frontend/utils/flota.js` (nombres y colores) → `MapaFlota` / `MapaLeaflet`. **Antes de tocar nada, correr `scripts/sonda-cartrack.js`**: dice qué manda la API hoy, que no es lo que dice su documentación (§2.6) |
-| Quién puede ver el mapa de flota | `routes/flota.routes.js` (el que manda: rol **y** flag) **y** `App.jsx` + `Sidebar.jsx` + los enlaces al mapa de `VehicleHistory` (botón «Ver en el mapa» y tarjeta «Asignada/Libre»; `puedeVerMapa`, comodidad). Superadmin siempre, administradores con `menu_flota` puesto — leer §2.6 antes de ampliarlo a nadie más |
+| Quién puede ver el mapa de flota | `routes/flota.routes.js` (el que manda: rol) **y** `App.jsx` + `Sidebar.jsx` + los enlaces al mapa de `VehicleHistory` (botón «Ver en el mapa» y tarjeta «Asignada/Libre»; `puedeVerMapa`, comodidad). Superadmin y administradores, por rol (flag `menu_flota` retirado el 2026-12-06, §7) — leer §2.6 antes de ampliarlo a nadie más |
 | Un feature flag que decida ACCESO y no solo menú | No basta con `requiredFeature` en `ProtectedRoute`: hay que añadir `requireFeature(key)` en las rutas del backend, o el endpoint queda abierto a quien sepa la URL (§2.3) |
 | La navegación hacia atrás (que «‹» y el atrás del navegador vuelvan a donde se estaba, como se estaba) | `hooks/useNavegacion.js`. **Regla:** lo que una pantalla tiene que conservar al ir a una ficha y volver (página, filtros, búsqueda, pestaña, vista, mes, día, lo elegido) va en la URL con `useEstadoEnUrl`, no en `useState`, que se pierde al desmontar; y se escribe con `replace`, para que mirar páginas y filtros no deje rastro y «atrás» salga de la pantalla. Los «‹ Volver» usan `useVolver(alternativa)`: `navigate(-1)` si hay una pantalla de la app detrás y, si no (aviso push en ventana nueva, enlace, marcador), la alternativa — ahí `navigate(-1)` no hacía nada o sacaba de la app. Lo usan `TrabajoList` (+ `CalendarioTrab`, controlado), `VehicleList`, `VehicleHistory`, `AsignacionList`, `AlertsPage`, `Informes`, `MapaFlota`, `TrabajoDetail`; `MisTrabajos` lo hace a mano (es anterior al hook). Revisión de todas las pantallas el 2026-10-11, a raíz de que el calendario de `/trabajos` volvía a «Lista». **Trampas:** (1) `cambiar` parte de la URL **del momento** (`navigator.location` del historial del router, vía `UNSAFE_NavigationContext`), no de los `params` del render: el router 7 aplica cada navegación en una transición y, hasta el 2026-10-17, un segundo `cambiar` antes del siguiente render se construía sobre la URL vieja y pisaba el primero — en `/trabajos`, quitar «Tiempos que no cuadran» y pulsar «Calendario» enseguida dejaba `?revisar=fin_evento&vista=calendario` y el filtro volvía (lo cazó la prueba funcional de ese día). La forma funcional `setParams(prev => …)` **no** lo arregla: el router la evalúa con los `params` de su propio render, no encola como `setState`. Con un router de datos (`RouterProvider`), cuyo navegador no expone `location`, se vuelve a la URL del render y la trampa reaparece. Aun así, lo que cambia junto (un filtro y la página 1) va en un solo `cambiar`: es una navegación en vez de dos. (2) Volver a la página 1 al cambiar un filtro va en ese mismo `cambiar`, **nunca** en un efecto sobre el filtro: el efecto también salta al montar y al volver se perdía la página (así estaba `VehicleList`). (3) Las dependencias de `useCallback`/`useEffect` son los valores sueltos (`url.estado`), no un objeto armado en cada render, o la carga entra en bucle. (4) «Hay pantalla detrás» mira `history.state.idx` del router y no la `key`: un `replace` en la primera entrada cambia la key y sigue sin haber nada detrás. (5) Lo que llega de la URL se valida (`paginaDeUrl`, `esDiaValido`, el patrón del mes): es texto que cualquiera puede escribir. (5 bis) **Un campo de texto nunca se ata a la URL directamente** (`value={url.q}` + `cambiar` en `onChange`): el router 7 aplica cada cambio de ubicación en una transición, el `value` llega un render tarde y React devuelve el campo al texto viejo entre medias — salta el cursor, se pierden teclas en un móvil lento, se lía el autocompletado del teclado. Los buscadores (`VehicleList`, `TrabajoList`, `MapaFlota`) usan `useBuscadorEnUrl`: texto en local, a la URL ya reposado (400 ms) y con la vuelta a la página 1 en esa escritura; si la URL cambia por fuera (atrás), el campo la sigue. Lo encontró la revisión del 2026-10-11 antes de subir. Los `<select>` y botones sí van directos: no hay cursor que perder. **Paneles encima de la pantalla** (`usePanelEnUrl`): el detalle de una asignación (`?ver=<id>` en `TrabajoDetail` y `MisAsignaciones`, `?id=<id>` en `AsignacionList`) y sus revisiones de inicio y fin (`?paso=inicio|fin`, dentro de `AsignacionDetalle`) se abren con un parámetro puesto con **push** y marcado en el estado de la navegación (`state.panel`): el atrás del móvil quita el parámetro y cierra solo la capa de arriba (cámara → revisión → detalle → trabajo), en vez de sacar de la pantalla entera como hasta 2026-10-11. Su botón de cerrar deshace esa entrada (`navigate(-1)`) si la puso la app, o quita el parámetro con `replace` si llegó de fuera (los enlaces `?id=` de `rutaAsignacion`), y la recarga de lo de debajo va en `alCerrar`, que corre se cierre como se cierre. Trampas: (6) `cerrar` mira la URL del momento (un ref), no la del render en que se creó: una subida larga puede acabar con el paso ya cerrado por «atrás», y con la del render viejo haría un `navigate(-1)` de más y cerraría también el detalle. Por lo mismo, un segundo `cerrar` antes de que se aplique el primero (`cerrando`) o con el dueño ya desmontado (`montado`) no hace nada. (7) `?paso=` va con `soloDesdeLaApp`: un enlace o una URL pegada no abre una revisión a medias. (8) `CameraCapture` sigue con su propio `pushState` (sin `idx` del router) y convive porque el router ve la vuelta a la entrada de debajo como un POP a la misma URL; un panel nuevo encima de la cámara tendría que respetar ese orden |
 | La versión de Vite o Vitest | `frontend/package.json` (`vite`, `vite-plugin-pwa`, `@vitejs/plugin-react`, `vitest`, `@vitest/coverage-v8` y el `overrides` de `vite`) → lock con `npx npm@10.9.8` → `npm ls vite` tiene que dar UNA versión → tests con cobertura + build + cargar el detector desde el build (§3.1) |

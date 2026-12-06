@@ -1974,6 +1974,29 @@ const TODAS_LAS_MIGRACIONES = [
       }
     },
   },
+
+  // v56: fuera de app_features los flags que ya no deciden nada (decidido el
+  // 2026-12-06, mapa §7). Quedan solo `menu_chat`, que sigue siendo un
+  // interruptor real. Va en dos tandas (PENDIENTES_DE_TANDA): la PWA vieja que
+  // siga abierta lee estos flags y, sin ellos, el personal se queda sin menú.
+  // Idempotente: un segundo DELETE no borra nada. No toca `menu_chat`: una BD
+  // nueva ya lo crea encendido (v53) y forzarlo pisaría el valor de PRO.
+  {
+    name: 'v56_retirar_flags_decididos',
+    description: 'Fuera de app_features los flags que ya no deciden nada (queda menu_chat)',
+    async run() {
+      await query(
+        `DELETE FROM app_features WHERE feature_key IN (${FLAGS_RETIRADOS.map(() => '?').join(', ')})`,
+        FLAGS_RETIRADOS);
+    },
+  },
+];
+
+// Los 13 flags que borra la v56 (todos menos `menu_chat`).
+const FLAGS_RETIRADOS = [
+  'menu_dashboard', 'menu_trabajos', 'menu_mis_trabajos', 'menu_asignaciones',
+  'menu_mis_asignaciones', 'menu_vehiculos', 'menu_usuarios', 'menu_alertas',
+  'menu_informes', 'menu_facturas', 'menu_almacen', 'menu_reposicion', 'menu_flota',
 ];
 
 // Corte de la v48: lo cerrado antes de esta fecha (UTC) se da por repuesto.
@@ -1995,8 +2018,12 @@ const REPOSICION_PENDIENTE_DESDE = '2026-11-19T00:00:00Z';
  * después: quitar 'v54_retirar_v25' de esta lista y desplegar, tras repetir
  * en PRO el COUNT de lo que borra. Mientras tanto, ninguna migración nueva
  * puede depender de la v54, y el código nuevo no debe usar nada de lo v25.
+ *
+ * v56 (retirar los flags decididos): no se borran las filas hasta que no quede
+ * ninguna PWA anterior a 10.1.3 en uso; la vieja lee esos flags y, sin ellos,
+ * el personal se queda sin menú.
  */
-const PENDIENTES_DE_TANDA = new Set(['v54_retirar_v25']);
+const PENDIENTES_DE_TANDA = new Set(['v54_retirar_v25', 'v56_retirar_flags_decididos']);
 const MIGRATIONS = TODAS_LAS_MIGRACIONES.filter(m => !PENDIENTES_DE_TANDA.has(m.name));
 
 /**

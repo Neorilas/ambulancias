@@ -184,8 +184,8 @@ const NIVEL = {
   'DELETE /vehicles/:vehicleId/revisiones/:revId': 'administrador',
   'GET /informes/mensual':                 'administrador',
   'GET /informes/tecnico/:userId':         'administrador',
-  'GET /flota/ubicaciones':                'administrador',   // y con menu_flota encendido
-  'GET /flota/recorrido/:asignacionId':    'administrador',   // ídem: es el mismo dato
+  'GET /flota/ubicaciones':                'administrador',
+  'GET /flota/recorrido/:asignacionId':    'administrador',   // mismo acceso: es el mismo dato
 };
 const nivelDe = (ruta) => NIVEL[ruta] || 'gestion';
 
@@ -399,9 +399,9 @@ describe('autorización de todas las rutas', () => {
       entra(await llamar(ruta));
     });
 
-    it('GET /flota/ubicaciones con menu_flota apagado → 403', async () => {
+    it('GET /flota/ubicaciones: el administrador entra por rol, sin flag', async () => {
       flotaEncendida = false;
-      expect((await llamar('GET /flota/ubicaciones')).status).toBe(403);
+      entra(await llamar('GET /flota/ubicaciones'));
     });
   });
 

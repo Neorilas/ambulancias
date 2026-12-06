@@ -8,23 +8,15 @@ import { ROLES } from './constants.js';
 
 /**
  * - Administración (administrador o superadmin) → «Trabajos», el listado que
- *   gestionan, si pueden abrirlo. Manda el rol de gestión aunque lleve además
- *   `tecnico` (los roles no son excluyentes).
- * - El resto → «Mis trabajos» en cuanto el flag esté encendido para todos (D7
- *   del trabajo padre); si no, «Mis asignaciones».
- * - Si tampoco esa está encendida, «Mi perfil», que no lleva flag.
+ *   gestionan. Manda el rol de gestión aunque lleve además `tecnico` (los roles
+ *   no son excluyentes).
+ * - El resto → «Mis trabajos», la pantalla del personal de campo.
  *
- * Solo se devuelve una pantalla que ProtectedRoute deje pasar a ese usuario:
- * si no, la guardia lo rebota a `/` y de vuelta aquí, en bucle. Por eso
- * «Trabajos» y «Mis asignaciones» se miran con `isFeatureEnabled`, el mismo
- * criterio que la guardia. «Mis trabajos» se mira en la lista REAL de flags
- * (que si no al superadmin le cambiaría la portada antes que a nadie); lo que
- * está en la lista también lo deja pasar la guardia.
+ * Es por rol y nada más: los flags de menú que antes decidían esto se retiraron
+ * (2026-12-06, mapa §7). Las dos pantallas las deja pasar ProtectedRoute a
+ * cualquier usuario autenticado con ese rol, así que no hay bucle de rebotes.
  */
-export function rutaPortada({ hasRole, isFeatureEnabled, features = [] }) {
+export function rutaPortada({ hasRole }) {
   const esAdministracion = hasRole(ROLES.ADMINISTRADOR) || hasRole(ROLES.SUPERADMIN);
-  if (esAdministracion && isFeatureEnabled('menu_trabajos')) return '/trabajos';
-  if (features.includes('menu_mis_trabajos')) return '/mis-trabajos';
-  if (isFeatureEnabled('menu_mis_asignaciones')) return '/mis-asignaciones';
-  return '/perfil';
+  return esAdministracion ? '/trabajos' : '/mis-trabajos';
 }

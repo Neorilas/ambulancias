@@ -4,8 +4,7 @@
  *
  * Solo administradores y superadmin (decisión de 2026-09-27): el informe
  * lleva un desglose nominal por técnico — puntualidad de cada persona —, y eso
- * no lo ven gestores ni personal de campo. El flag `menu_informes` solo pone
- * la pantalla en el menú; el acceso lo decide el rol, aquí.
+ * no lo ven gestores ni personal de campo. El acceso lo decide el rol, aquí.
  */
 
 'use strict';

@@ -21,11 +21,6 @@ const auth = vi.hoisted(() => ({ gestiona: true }));
 vi.mock('../../../context/AuthContext.jsx', () => ({
   useAuth: () => ({ canManageTrabajos: () => auth.gestiona }),
 }));
-// Los flags se fijan por test: el enlace al trabajo depende de su pantalla.
-const flags = vi.hoisted(() => ({ activos: [] }));
-vi.mock('../../../context/FeaturesContext.jsx', () => ({
-  useFeatures: () => ({ features: flags.activos, isFeatureEnabled: (k) => flags.activos.includes(k) }),
-}));
 
 import { asignacionesService }  from '../../../services/asignaciones.service.js';
 import { NotificationProvider } from '../../../context/NotificationContext.jsx';
@@ -90,7 +85,6 @@ describe('AsignacionList · ?id=', () => {
 describe('AsignacionList · lo que se estaba mirando sobrevive a ir al trabajo', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    flags.activos = [];
     asignacionesService.list.mockResolvedValue({
       data: [], pagination: { total: 45, totalPages: 3, hasPrev: true, hasNext: true },
     });
@@ -118,7 +112,6 @@ describe('AsignacionList · lo que se estaba mirando sobrevive a ir al trabajo',
 describe('AsignacionList · el «atrás» del móvil cierra el detalle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    flags.activos = [];
     asignacionesService.list.mockResolvedValue({
       data: [{ id: 123, estado: 'activa', vehiculo_alias: 'AMB 1', matricula: '1234ABC',
                responsable_nombre: 'Jose Lopez', responsable_username: 'jlopez',
@@ -173,16 +166,7 @@ describe('AsignacionList · trabajo (v33)', () => {
     });
   });
 
-  it('con Trabajos apagado: alta suelta y sin columna de trabajo', async () => {
-    flags.activos = [];
-    montar('/asignaciones');
-    await screen.findByText('#7');
-    expect(screen.getByRole('button', { name: /Nueva asignación/ })).toBeInTheDocument();
-    expect(screen.queryByRole('columnheader', { name: 'Trabajo' })).not.toBeInTheDocument();
-  });
-
-  it('con Trabajos encendido: sin alta, y cada fila con su trabajo o «Sin trabajo»', async () => {
-    flags.activos = ['menu_trabajos'];
+  it('sin alta, y cada fila con su trabajo o «Sin trabajo»', async () => {
     montar('/asignaciones');
     await screen.findByText('#7');
     expect(screen.queryByRole('button', { name: /Nueva asignación/ })).not.toBeInTheDocument();
@@ -192,7 +176,6 @@ describe('AsignacionList · trabajo (v33)', () => {
 
   it('?trabajo_id= filtra y se puede quitar', async () => {
     const user = userEvent.setup();
-    flags.activos = ['menu_trabajos'];
     montar('/asignaciones?trabajo_id=40');
     await waitFor(() => expect(asignacionesService.list).toHaveBeenCalledWith(
       expect.objectContaining({ trabajo_id: '40' })));
@@ -209,7 +192,6 @@ describe('AsignacionList · «Falta material»', () => {
   });
   beforeEach(() => {
     vi.clearAllMocks();
-    flags.activos = [];
     asignacionesService.list.mockResolvedValue({
       data: [fila(1, '2'), fila(2, null)], pagination: { total: 2, totalPages: 1 },
     });
