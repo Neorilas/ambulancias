@@ -295,7 +295,6 @@ aunque no se haya tocado nada más: los porcentajes de todos los demás no lo
 compensan. Si al añadir un servicio nuevo la cobertura cae de golpe, mirar
 primero qué fichero entró, no qué test se rompió.
 
-
 **Chat (v53, §2.12).** Mensaje en un trabajo → a los miembros por `FILTRO_CHAT` menos el autor; empleado → Administración: a cada usuario activo con rol de Administración; Administración → el empleado; difusión → a todos los destinatarios (url `/chat`, sin `?c=`: cada uno tiene su conversación). Tag `chat-<conversacionId>` (`chat-dif-<id>` la difusión): en el teléfono cada chat ocupa una notificación que se sustituye. **Agrupación por usuario**: solo suena si no se le mandó otro en 5 min (`CHAT_PUSH_AGRUPAR_MIN`) o si ha leído desde entonces (`marcarLeido` pone `push_at = NULL`). La condición va en el `UPDATE chat_lecturas SET push_at = :t … AND (push_at IS NULL OR push_at < :t − 5 min)` que reclama, **uno por usuario**, y se avisa a quien da `affectedRows = 1`. **Trampa:** la primera versión reclamaba a todos y luego hacía `SELECT … WHERE push_at = :t`; `push_at` es DATETIME sin decimales, MySQL redondea los milisegundos de `:t` y el SELECT no encontraba a nadie: no salía ningún push y el agrupado bloqueaba los siguientes. Los tests con `query` simulado no lo veían; se probó contra el MySQL local. Nunca al autor ni impersonando.
 
 ### 2.6 Mapa de flota (Cartrack)
@@ -371,40 +370,6 @@ mapa; pasados esos 10 minutos ya no es «la última posición», es historia. En
 navegador, el refresco de 30 s **se pausa con la pestaña oculta**: si no, un
 portátil con el mapa abierto de fondo gastaría cupo toda la noche para nadie.
 
-**Fase 0: `scripts/sonda-cartrack.js`.** Llama a la API de verdad, imprime los
-nombres de campo reales y cuenta cuántas matrículas cruzan con la tabla
-`vehicles`. Es lo que destapó las tres trampas de arriba, y es lo primero que
-hay que correr si el mapa empieza a salir vacío o si Cartrack cambia algo:
-
-    cd backend && node scripts/sonda-cartrack.js       # + --crudo vuelca la 1ª fila
-
-**Ruta de un servicio: la tiene Cartrack, no hace falta guardarla
-(2026-10-19).** `--ruta [matrícula] [--desde "AAAA-MM-DD HH:MM"] [--horas N]`
-pide `GET /vehicles/events` y mide si los puntos dan para pintar un recorrido.
-Contra la cuenta real: el terminal manda un `PERIODIC_EVENT` con coordenadas
-**cada ~10 s en marcha** (p90 ~20-40 s), unos 7.000 eventos al día para toda la
-flota, y Cartrack los guarda ~5 años. O sea que trazar la ruta de un servicio
-activo o pasado es pedírsela a Cartrack con su ventana, sin tabla nuestra —que
-es además lo que pide la fila «Sin tabla propia» de arriba. Lo que hay que
-saber antes de construirlo:
-
-- La ventana es de **24 h como máximo** por llamada y la página de 1000: un
-  servicio largo son varias llamadas. Filtrar por `registration` (el texto
-  crudo de Cartrack, no nuestra matrícula) para no bajarse la flota entera.
-- `event_ts` llega como `'2026-10-19 10:24:19+02'`: **la zona sin minutos**, que
-  `Date.parse` rechaza en silencio (sale `NaN` y el recorrido queda sin orden).
-  Hay que completarla a `+02:00`. La ventana que se pide va en hora de la cuenta
-  (España).
-- Además de los periódicos vienen intermitentes, puertas, marcha atrás,
-  contacto… todos con coordenadas: sirven igual como puntos.
-- Hay huecos de horas con velocidad > 0 en un extremo (un GPS que pierde
-  cobertura conserva la última velocidad): un tramo así no se dibuja como línea
-  recta, se corta.
-- **`vehicle_id` NO filtra** en `/vehicles/events`: pedida la UVI-3, 280 de
-  282 eventos eran de la UVI-5. Se filtra por `registration` (el texto crudo
-  de Cartrack, `matriculaOriginal`) y además se descartan en nuestro lado los
-  eventos de otro vehículo. Mezclados, un día de 600 km sumaba 174.000.
-
 **Sección «Recorrido» del servicio (2026-10-19).** En `AsignacionDetalle`,
 `components/flota/RecorridoServicio.jsx` + `MapaRecorrido.jsx` →
 `flota.service.getRecorrido` → `GET /flota/recorrido/:asignacionId`
@@ -420,12 +385,6 @@ ovillo), descarta los que exigirían > 250 km/h y corta el tramo en huecos de
 > 5 min con salto de > 300 m. **Se carga al pulsar «Ver recorrido»**, no al
 abrir el panel, y en curso se refresca cada minuto con la pestaña visible.
 Respuesta de un día real: ~2.400 puntos pintados, ~47 KB. No se guarda nada.
-
-Lo que añadió la revisión antes de subir (2026-10-20):
-- **Caché.** *Single-flight* (`recorridosEnVuelo`), como en `refrescar`: una
-  petición tarda hasta ~20 s y se solapaba con el refresco de un minuto. (La
-  clave por ventana redondeada al minuto que se puso aquí no bastaba: la
-  sustituyó la caché por días.)
 
 **Caché por días (2026-10-20).** Con la caché por ventana, un servicio en curso
 de más de 7 días caducaba cada minuto y el refresco volvía a pedir los siete
@@ -458,9 +417,6 @@ API toma las horas en hora de España) y cada día es una entrada
 - **Memoria**: `RECORRIDOS_MAX` = 100 **bloques** (un servicio de 7 días ocupa
   8), desalojo del menos usado, y los puntos empaquetados en `Float64Array`
   `[t, lat, lng, v]` (32 B por punto frente a ~100 de un objeto).
-- Medido contra Cartrack (UVI-3, 14→20-oct): en frío 9 llamadas y 13 s; el
-  refresco pasado el minuto, **1 llamada** (la de hoy) y 0,2 s. El 17-oct sigue
-  dando 596,9 km.
 - **`construirRecorrido`.** La salida y el final salen de los puntos que se
   pintan, no del primer y último evento crudo. Un tramo de un solo punto no se
   pinta: sin línea pero con `puntos > 0`, la pantalla dice «no se ha movido» y
@@ -538,19 +494,6 @@ pestañas de horas son escuetas, van de más carga a menos y llevan fila
   (`eventos_sin_fin`). Los dos botones son opcionales: si falta uno no suma.
 - «Puntualidad»: las columnas de siempre, solo de responsable.
 
-Tres iteraciones en el mismo día, para no repetirlas: (1) cambiar solo la cifra
-de horas con la pestaña → «no cambia nada, mismas cabeceras»; (2) cada pestaña
-con su batería de columnas, medias y medianas → «no se entiende y las medianas
-no aportan». Lo que quiere es el **total de horas** con títulos que se lean
-solos. El backend manda **minutos** y se pinta «15 h 15 min», no horas
-decimales. **Lo abierto no se cuenta hasta ahora**: una asignación o evento sin
-cerrar no suma y sale en su columna. **El tiempo cuenta todos los servicios del
-técnico, también los de personal** (ese tiempo lo echa aunque no pulse
-botones); la puntualidad, solo de responsable. Esto último es decisión mía,
-pendiente de que el usuario lo confirme; cambiarlo es una línea en el bucle de
-`miembros` de `calcularInforme`. Un archivado v1 no trae los campos y se pinta
-«—».
-
 **«Por técnico» va lo primero y se abre por técnico (2026-10-11).** Pedido
 del usuario: la tabla de técnicos sube al principio de la pantalla y su primera
 pestaña es «Horas de evento/servicio» (`PESTANAS_TECNICO[0]`, que es también la
@@ -573,28 +516,6 @@ el tramo y las horas de evento y de asignación, y **marca los que no cuadran**;
   él, y en un PDF nominal no se le carga al Equipo un retraso ajeno; visto en
   la revisión de /verifica). La cifra de arriba cuenta solo las filas en rojo
   («En rojo: horas que no valen»).
-- **Cada servicio se abre ENCIMA del informe** (2026-10-11). Primero navegaba
-  a su trabajo o a `/asignaciones?id=N` (`rutaAsignacion`), pero al volver
-  Informes se remontaba y se perdía dónde se estaba; el usuario pidió «una
-  pantalla por encima». Ahora pulsar el título (botón) o la fila abre
-  `AsignacionDetalle` —el panel del listado y del trabajo, que ya enseña el
-  trabajo y enlaza a él— como hermano del Modal (no hijo: el panel del Modal
-  lleva `transform` y encerraría el `fixed`), en `?ver=<id>` con
-  `usePanelEnUrl`: «atrás» o su cierre lo quitan e Informes nunca se desmonta
-  (scroll, pestaña y panel del técnico siguen; medido). Vale igual para el
-  modelo antiguo y para trabajos, y no depende de `menu_asignaciones`. Trampas:
-  con `?ver` abierto nada cierra el panel del técnico (`cerrarTecnico`: ni
-  Escape ni su «Cerrar», que sigue alcanzable con Tab y deshabilitado), o
-  cerrarían los dos y «atrás» retrocedería dos veces o dejaría `?ver`
-  huérfano; al cerrar el servicio se recargan las horas del técnico sin vaciar
-  la tabla (`cargado`: solo otro técnico u otro mes la vacían) y las cifras de
-  Informes con `cargar(true)`, sin spinner (desmontaría la tabla); seleccionar
-  texto en una fila no la abre. Un modal dentro del panel (Editar) ya no
-  desbloquea el scroll al cerrarse: `Modal.jsx` deja `body.overflow` como
-  estaba, no a `''`. Al probarlo con el navegador automatizado, pulsar una fila
-  fuera de la vista hace que la herramienta desplace la página: parece que se
-  pierde el scroll y no es así (medido con clics sobre filas visibles). El
-  título de una suelta es «Asignación #N», también en el PDF.
 - **Solo se marca lo que ya debería estar hecho**: un servicio en curso (antes
   de su `fecha_fin` + el margen) no sale «sin finalizar» ni sin evento.
 - **Cortes por fecha de los botones**, mirando `inicio_real_at`: la falta de
@@ -694,13 +615,6 @@ vivo. Trampas:
   su `umbral_min`, y la pantalla pinta el del mes que enseña.
 - La llegada al servicio existe desde el 25/09/2026 (v26): los meses anteriores
   la dan baja, y la pantalla lo avisa.
-- **Sin km, a propósito** (2026-09-27). La tabla de flota tenía una columna
-  «Km» que salía a 0: `km_inicio` es opcional al crear la asignación y casi
-  nunca se teclea, y sin él no hay resta. Deducirlo de la lectura anterior del
-  vehículo cargaba al servicio los km del taller o de un trabajo intermedio, así
-  que se quitó el dato del informe. `VERSION_INFORME` no se subió: la tabla
-  `informe_mensual` sigue vacía en todos los entornos. Para volver a medirlo
-  habría que obligar a anotar el cuentakilómetros al iniciar el servicio.
 
 ### 2.8 Facturas de proveedores y de mantenimiento (2026-10-04, 2026-10-12)
 
@@ -730,26 +644,6 @@ que existe. Por eso, en tres sitios:
   rol, técnico **y gestor** (404 idéntico al de una ruta inventada) y con
   administrador y superadmin (entran). Una sección nueva que deba ocultarse se
   clasifica ahí y su flag va en `FLAGS_OCULTOS`.
-
-**Por qué no se sacan de la API de Google Ads.** Se miró el 2026-10-04: la
-cuenta VAPSS paga en **pospago con tarjeta** (pagos automáticos), y
-`InvoiceService` de la API de Google Ads solo devuelve facturas a las cuentas
-con **facturación mensual** (línea de crédito). Las facturas existen (una al
-mes en Facturación → Documentos), pero la API no las da. La vía automática que
-queda es el **correo**: un buzón dedicado, dado de alta en Google Ads →
-Facturación → Configuración → Usuarios del perfil de pagos, que el backend lea
-para coger los PDF adjuntos. **Comprobado por el usuario el 2026-10-04: Google
-NO adjunta el PDF**, solo avisa de que está para descargar en Google Ads. Así
-que el buzón no va a traer las de Google; la vía real es la **subida a mano en
-dos pasos** (abajo). **Por eso el buzón está APAGADO** (pedido por el
-usuario): solo se revisa con `FACTURAS_BUZON_ACTIVO=1`, que por defecto es 0
-en `docker-compose.yml`. Las credenciales siguen en el `.env` de PRO; apagado,
-`configurado()` da false, no hay cron y la pantalla no pinta el recuadro del
-buzón. Se encendería para un proveedor que sí adjunte el PDF (añadiéndolo a
-`FACTURAS_REMITENTES`). Lo que se preparó para él: la columna `origen`
-(`manual` | `correo`, la pantalla marca las segundas con «llegó por correo») y
-el `UNIQUE (proveedor, numero)`, para que la misma factura no entre dos veces,
-ni a mano ni por correo.
 
 **Buzón de facturas (2026-10-04): `services/buzonFacturas.service.js`.** El
 backend lee `facturas@vapss.net` (Hostalia) por IMAP y guarda solos los PDF
@@ -828,18 +722,6 @@ Trampas y porqués:
 - **Leer es una ayuda, no un requisito.** Si `/leer` falla por red o da 5xx,
   se pasa igual al paso 2, vacío, con el aviso. Solo un **400** (no es un PDF
   de verdad) se queda en el paso 1, porque `POST /facturas` lo rechazaría igual.
-- **El texto se rehace por posición (`renglones`), no en el orden del PDF.**
-  Las facturas de Google guardan la tabla «Detalles» por columnas (todas las
-  etiquetas y luego todos los valores) y con puntos de relleno, así que en el
-  orden del PDF «Fecha de la factura» y «30 jun 2026» —y «Total en EUR» y su
-  importe— caían en renglones distintos: la primera versión no leía ni fecha ni
-  importe de ninguna factura de Google (lo vio el usuario). Se agrupa por altura
-  con tolerancia del 30 % de la letra más pequeña (el total va en letra 13,5 a
-  1,5 de su etiqueta; el renglón de encima está a 3), se ordena por x y se
-  quitan los trozos que son solo puntos. Comprobado con las tres facturas
-  reales de PRO (junio-agosto 2026): número, fecha e importe idénticos a los
-  guardados a mano. El test de `renglones` usa sus coordenadas con datos
-  inventados.
 - **Heurístico y conservador**: lo dudoso queda en null, porque un campo vacío
   salta a la vista y uno mal rellenado no. En concreto: la fecha solo con
   etiqueta («Fecha de factura/emisión/expedición», «Invoice date», un «Fecha:»
@@ -893,12 +775,6 @@ pequeñas (~100 KB al mes); el tope de subida es el de siempre, 10 MB
   equivocada. Subir (`create_factura`) y borrar (`delete_factura`) quedan en
   `audit_logs`; descargar no.
 - Sin edición: si un dato está mal, se borra y se vuelve a subir.
-- **`query()` (`config/database.js`) escribía en el log TODOS los parámetros de
-  una consulta que falla**, y una factura duplicada pasa por ahí antes de que el
-  controlador la convierta en 409: el PDF salía byte a byte como JSON (decenas
-  de MB por línea). Ahora `paramsParaLog` cambia un Buffer por `[Buffer N B]` y
-  recorta los textos de más de 500 caracteres. Vale para cualquier otro BLOB
-  que se guarde en el futuro.
 - Tope del PDF: `PDF_MAX_BYTES` = el de las fotos, pero nunca más de 15 MB
   (MEDIUMBLOB son 16). Un multipart roto devuelve un mensaje de PDF, no de foto
   (`multipartRoto = 'pdf'`).
@@ -939,10 +815,6 @@ y aparecen además en `/facturas`, apartado **«Mantenimiento vehículos»**.
   de la plantilla no se lo baja al móvil. Lo que comparten la pantalla, el
   popup y la ficha (`fmtEuros`, `fmtTamano`, `nombreDescarga`,
   `TIPO_REVISION_LABELS`) está en `utils/facturas.js`.
-- **Trampa:** la ficha carga las facturas en **su propio efecto**. Dentro del
-  efecto que carga vehículo, incidencias y revisiones, el cambio de
-  `veFacturas` al terminar de cargar la sesión volvía a pedir la ficha entera
-  (lo pilló el test «guarda los cambios»).
 - Desde la ficha no se borra ni se edita: se descarga. Borrar, en `/facturas`.
 - El apartado y los filtros de `/facturas` van en la URL (`?apartado=mantenimiento&vehiculo=<id>&anio=&proveedor=`,
   `useEstadoEnUrl`): desde la tabla se salta a la ficha del vehículo y «atrás»
@@ -992,16 +864,6 @@ ajuste). Porqués y trampas:
   vacíos van plegados y si no, no habría forma de contarlos). Bloquea el
   producto (`FOR UPDATE`) por los lotes nuevos; un lote de otro producto da 409.
   Una sola fila de auditoría `recuento_material_producto` con el detalle.
-- **Las ambulancias no tienen inventario** (usuario, 2026-11-18): una
-  salida a una ambulancia solo dice a cuál fue (`vehicle_id`). **El inventario
-  por ambulancia está descartado de forma definitiva (usuario, 2026-11-30).**
-  Se llegó a hacer (`51f4246`, migración v46 `vehiculo_inventario`, pestaña en
-  la ficha del vehículo, traslado almacén → ambulancia) y se quitó de develop
-  y de master; la v46 nunca se aplicó en PRO y ya no está en el runner (si
-  una BD local la tiene, la tabla sobra y no molesta). Trampa que lo coló en
-  PRO el 29-nov: el merge `d1a0eeb` quería subir solo `a698026`, pero un merge
-  de un SHA se trae todos sus antecesores; para subir algo suelto, cherry-pick.
-  Si algún día se retoma, el código está en `51f4246`.
 - **Consumo en el cierre de la asignación (v45, 2026-11-19).** El paso
   «Material utilizado» de `FinalizacionAsignacion` es
   `components/asignaciones/MaterialGastado.jsx` (lógica en
@@ -1096,30 +958,6 @@ borra los movimientos importados que ya no estén en la hoja (lo apuntado en la
 app no lo toca). En PRO se lanzaría dentro del contenedor del backend
 (`docker cp` de la carpeta y `docker exec … node scripts/importar-almacen.js`).
 Lo que tiene la hoja (visto el 2026-11-18) y cómo se trata:
-- **`IDStock` no siempre es `producto-MM/DD/YYYY`**: más o menos la mitad
-  son un id aleatorio. El producto sale de la columna Producto y la caducidad de la
-  columna Caducidad (dd/mm/yyyy), **nunca de la clave** (hay claves que no
-  casan con su fecha). Vacío o 01/06/2099 = no caduca.
-- Movimientos cuyo lote ya no está en Stock: si la clave es de la forma vieja
-  y el producto existe, el lote se rehace desde la clave; los demás se
-  descartan (con su fila en el informe), igual que los que no
-  tienen lote o traen la cantidad vacía o negativa. Lotes de productos
-  borrados de la hoja: fuera.
-- El destino de «Retirada UVI» («UVI-03», «UVI-7») se casa con el alias o la
-  matrícula de la flota, quitando guiones y ceros (`claveAmbulancia`); si no
-  casa, se guarda el texto en `destino` y sale en el informe. En local no casa
-  ninguno (la flota del seed es otra). **También casa con ambulancias
-  borradas**, pero solo si ninguna activa casa: en PRO hay ambulancias dadas de
-  baja y recreadas con el mismo alias, y alguna (la SVB) solo existe borrada; sus
-  salidas siguen siendo suyas. Se quita el `__del_N` que el borrado añade a la
-  matrícula.
-- El usuario es un email de Google: se enlaza con el usuario de la app que
-  tenga ese email (activo antes que borrado, sin el `__del_N`, y en Gmail sin
-  contar los puntos, `claveEmail`: el AppSheet y la app pueden tener el mismo
-  buzón escrito con y sin punto); si no, el email queda en `usuario_origen` y la
-  pantalla lo enseña con «del AppSheet».
-- Las fechas de la hoja son hora española → UTC con `instanteEnEspana`.
-- Ensayado con la hoja real en local (2026-11-18): repetirlo no duplica nada.
 
 ### 2.11 Reposición del material gastado (2026-11-30, v48, v8.0.0)
 
@@ -1165,13 +1003,6 @@ Porqués y trampas:
   gestión y cada 2 min (`usePendientesReposicion` en `Sidebar.jsx`). Al
   marcar, la respuesta trae el recuento nuevo y el servicio lo emite por
   `window` (`EVENTO_REPOSICION`) para que el menú no espere.
-- **La v48 clasificó los cierres que ya había** con el mismo criterio (JS en la
-  migración) y **dio por repuesto todo lo cerrado antes del 2026-11-19**
-  (`REPOSICION_PENDIENTE_DESDE`, el día en que el cierre empezó a preguntar
-  No / Sí): llenaba la pantalla de avisos de material repuesto hace semanas.
-  Esos van con `material_repuesto_por` NULL y la pantalla dice «Anterior a
-  esta pantalla». Si cambia el criterio del clasificador, los cierres viejos
-  no se reclasifican solos (la migración solo toca `gasto_material IS NULL`).
 - **Red del despliegue:** un cierre que haga el backend viejo entre la
   migración y el arranque del nuevo se guarda sin `gasto_material`. Por eso
   el contador y la lista de pendientes clasifican antes, al vuelo, cualquier
@@ -1211,12 +1042,6 @@ sin trabajo, `/asignaciones/:id`). Endpoints en §2.2.
 - **La marca solo toca la alerta, no la revisión:** esta sigue siendo
   evidencia. La ficha de la asignación enseña la revisión entera y añade
   «Repuesto por X el …» (verde) o «Pendiente de reponer» (ámbar) si hubo faltas.
-- **Sustituye el criterio de vehículos de la v50** («la última revisión tiene
-  faltas, se quita sola»), que el usuario no había confirmado: ahora
-  `listVehicles.material_faltan` es la suma de faltas **sin reponer** de ese
-  vehículo. Misma regla en `material_faltas` (asignaciones) y
-  `asignaciones_falta_material` (trabajos): `AND rm.repuesto_at IS NULL`.
-  Las asignaciones borradas (`deleted_at`) no cuentan en ningún sitio.
 - Auditoría: `falta_material_repuesta` y `falta_material_repuesta_deshecha`
   (`entityType 'asignacion'`, `entityId` = asignación, `details` con vehículo,
   momento y `revision_id`; en `ACTION_LABEL` de `AdminPanel`). El push de la
@@ -1312,11 +1137,6 @@ referencia** del siguiente (cuenta desde ahí, no desde los múltiplos de 15.000
   nueva y no avisa con km 0.
 - Los km se pintan con `formatKm` (`utils/kmUtils.js`): `toLocaleString('es-ES')`
   no agrupa los de cuatro cifras («5650 km» al lado de «90.000 km»).
-- **Al desplegar v37** la referencia sale del múltiplo de 15.000, sin saber
-  cuándo se hizo el último mantenimiento de verdad: una ambulancia con 44.500
-  km avisa «en 500 km» aunque se acabe de revisar. Administración ajusta a mano
-  las que no cuadren (campo del Resumen). `scripts/seed-local.js` repite el
-  cálculo porque siembra después de las migraciones.
 - Los km del mantenimiento llevan tope (`KM_MAX`, 9.999.999 en
   `vehicles.routes`): por encima del INT UNSIGNED, MySQL daba 500 en vez de 400.
 - Guardar una revisión recarga también el vehículo
@@ -1610,12 +1430,6 @@ estar en `allowedHeaders` del `cors` de `server.js`; si no, el preflight
 falla y el navegador bloquea **todas** las peticiones desde `app.vapss.net`
 (otro origen). Una cabecera nueva de la app, lo mismo.
 
-**Trampa: con mala cobertura, la sesión se quedaba colgada** (incidente
-2026-09-27). El refresco va con `axios.post` directo, no con la instancia,
-así que **no hereda su `timeout: 30000`**. Por eso lleva el suyo,
-`REFRESH_TIMEOUT_MS`. Sin él, un refresco que no llegaba a ningún sitio dejaba
-`isRefreshing` a `true` para siempre y todo lo demás se quedaba en
-`failedQueue`: la app no paraba de cargar y tampoco se podía cerrar sesión.
 **Volver tras el login, con query y hash** (`utils/destinoLogin.js`,
 2026-10-15): un aviso push abre p. ej. `/vehiculos/2?tab=revisiones`; antes
 el login solo guardaba el `pathname` y dejaba la ficha en el Resumen. Se llega
@@ -1631,23 +1445,6 @@ vale, `/`, la portada, que decide por rol (`utils/portada.js`). Hasta el
 2026-10-17 era `/dashboard`: el administrador entraba en el Dashboard o en
 «Mis trabajos» según por dónde llegara al login (abrir la PWA pasa por
 `ProtectedRoute` con `from = /`; tras «Cerrar sesión», sin destino).
-
-**Tras «Cerrar sesión» no se recuerda nada** (2026-10-15, lo encontró
-probador-local al verificar v3.21.1): el gestor salía en `/perfil` y el técnico
-que entraba después en ese móvil aterrizaba en `/perfil`; el admin, en
-`/mis-asignaciones` del técnico. `logout` (`AuthContext`) pone
-`salidaVoluntaria` a `true` en el mismo render que `user = null`, y
-`ProtectedRoute` manda entonces a `/login` **sin** `state.from`; `login` la
-vuelve a `false`. Tres trampas: (1) no basta con que Navbar haga
-`navigate('/login')` sin state: el router 7 aplica esa navegación en una
-transición, el render del `setUser(null)` llega antes con la pantalla vieja
-montada y el `replace` de su guardia pisa la entrada limpia; (2) ese
-`state.from` vive en `history.state`, así que **recargar el login no lo
-quitaba**; (3) en jsdom React pinta en el otro orden (el `replace` del guardia
-antes que el `push`), y un test que imite a Navbar pasa sin el arreglo: el de
-`LoginTrasLogout.test.jsx` sale solo con `logout()` para dejar al guardia el
-último, como en el navegador. La sesión caducada (`?volver=`, recarga entera)
-y el enlace abierto sin sesión no cambian: la marca no sobrevive a recargar.
 
 Otras dos reglas de esa parte:
 - **Solo un rechazo real del servidor (4xx salvo 429) cierra la sesión.** Un
@@ -1672,12 +1469,6 @@ como estado cuando el cliente cerró la conexión antes de recibir la respuesta.
 Si no aparece ninguna petición del usuario, el problema está entre el móvil y
 Caddy.
 
-**Trampa: las fotos no caben en el timeout de 30 s con 4G flojo** (incidente
-2026-10-03, asignación 81). Al pulsar «Finalizar asignación» la pantalla sube
-las fotos de una en una y después manda el cierre. La primera foto no llegó en
-30 s y el técnico vio «timeout of 30000ms exceeded». No subió ninguna foto y la
-asignación siguió abierta. Además, el «5 / 5» del resumen cuenta las fotos
-**hechas en el móvil**, no las que están en el servidor. Desde entonces, en
 `utils/subidaFotos.js`:
 - `uploadEvidencia` (asignaciones y trabajos) lleva `SUBIDA_FOTO_TIMEOUT_MS`
   (120 s) y va envuelto en `conReintentos`: 2 reintentos (a los 2 s y a los
@@ -1853,35 +1644,6 @@ mientras se revisa; si el técnico pulsa antes de que acabe, sigue sin aviso.
   `ImageCapture.takePhoto({ fillLightMode: 'flash' })` (destello real):
   solo Chrome Android, otra resolución y orientación distinta a lo que se ve
   en el visor. Test: `unit/hooks/useCameraStream.flash.test.jsx`.
-- **El visor «con zoom» (2026-10-06).** Los técnicos tenían que alejarse 3-4 m
-  más de lo normal para encuadrar la ambulancia. Dos recortes que se sumaban:
-  (1) `useCameraStream` pedía 1920×1080 (16:9) y el sensor del móvil es 4:3:
-  en vertical eso tira un 25 % del ancho; (2) el `<video>` iba con
-  `object-cover` a pantalla completa, y en una pantalla de 19,5:9 eso recorta
-  otro ~18 % por los lados. En vertical (frontal, trasera, niveles), en un
-  móvil típico, el visor enseñaba ~60 % del ancho que da la app de cámara:
-  como un zoom de 1,6× (las cifras exactas dependen del modelo). La
-  foto guardada era el fotograma entero, más ancha que lo que se veía al
-  encuadrar. Ahora se pide 4:3 (`aspectRatio` incluido: sin él, 1920×1080
-  «encaja mejor» que un 1440×1080 de sensor completo).
-  **Regla del visor: nunca recorta los lados.** `useCameraStream` decide el
-  ajuste por geometría (`areaVideo.cubre`): si la pantalla es más apaisada que
-  la imagen (móvil en horizontal) va con `object-cover` y solo pierde algo de
-  arriba y abajo, que la foto sí lleva; si no (vertical), `object-contain`
-  con franjas arriba y abajo. Primero se puso `contain` siempre, y en
-  horizontal salían franjas negras a los lados que el usuario vio raras
-  (2026-10-06); `cover` siempre es lo que causaba el «zoom» en vertical.
-  **La silueta se mide sobre la parte visible de la imagen, no sobre el
-  visor**: `areaVideo` trae su `width/height` (de `videoWidth/videoHeight` +
-  `ResizeObserver` + el evento `resize`) y `PhotoSilhouette` dimensiona la
-  silueta dentro de esa caja. Con franjas a los lados, medida sobre la
-  pantalla, la de los laterales (88 % del ancho) salía 1,4× más ancha que la
-  foto. El texto de instrucción sigue anclado al visor. **Comprobado en un
-  Android real (2026-10-06): da 4:3.** iPhone sin comprobar; si algún móvil
-  sigue dando 16:9, el visor se adapta igual pero se pierde campo. Las
-  fotos pesan algo más (los laterales salen 1280×960 en vez de 1280×720 tras
-  `compressImage`); los umbrales de encuadre son fracciones de la foto y no
-  dependen del formato.
 - **Gran angular en las exteriores (2026-10-20, v5.5.0).** Tras lo anterior
   siguieron diciendo que había que alejarse más de 3 m. Ya no era recorte:
   la app abría la lente principal (el «1×»), y con ella una ambulancia de lado
@@ -1928,25 +1690,6 @@ mientras se revisa; si el técnico pulsa antes de que acabe, sigue sin aviso.
 - **Qué sabe el detector y qué no.** Sabe si hay un coche/camión/autobús (una
   ambulancia sale como «truck» o «car») y su recuadro. No sabe si es ESTA
   ambulancia ni si es el lateral izquierdo o el derecho; no se intenta.
-- **Calibración.** Umbrales ajustados con escenas sintéticas, verificados con
-  6 fotos de ambulancias de Wikimedia degradadas a propósito y **revisados con
-  254 fotos reales de PRO** (2026-09-24, mirándolas una a una). Lo que cambió
-  por las reales:
-  - *Oscura* es «no hay nada iluminado» (percentil 98), no «brillo medio
-    bajo». Las exteriores de noche buenas tienen brillo medio 12-43 y con el
-    criterio inicial daban aviso las 16.
-  - *Cortada* solo por los lados. Arriba/abajo daban falsos avisos: el
-    recuadro del detector llega al suelo y al techo aunque haya margen. De
-    frente/detrás el margen es del 1 % (la foto es vertical y la furgoneta
-    llena el ancho); en laterales, del 2 %.
-  - *Girada*: 5 de 41 laterales de PRO están guardados de lado (móvil en
-    horizontal con la rotación de pantalla bloqueada). Se detecta porque la
-    ambulancia sale más alta que ancha, y el consejo habla del bloqueo de
-    rotación; decir «cortada» ahí despistaba.
-  - *Lisa*: foto sin ningún borde y con luz (el dedo tapando la lente; 3 en
-    PRO).
-  En PRO muchas fotos son de pruebas (suelo, salón, teclado, negro); ahí los
-  avisos aciertan. El análisis no se guarda en BD (de momento solo avisa).
 - **Empaquetado.** TensorFlow va en el chunk `deteccion` (`vite.config.js`),
   **excluido del precache** del PWA: si no, lo bajaría todo el que instala la
   app aunque nunca abra la cámara. Chunk y modelo los cachea `sw.js` para
@@ -2142,31 +1885,6 @@ idéntica a la local (23 tablas, 25 migraciones, 16 filas de `role_permissions`)
 y una segunda pasada no aplica nada. Repetido 2026-10-18 con la v40: 29 tablas,
 ninguna vista, una sola collation, 39 migraciones y 15 filas de `role_permissions`.
 
-**v40 (2026-10-18), la limpieza segura de la revisión de la BD — EN PRO
-`e3a50a4` (v5.0.2).** Borra lo que
-no usaba nadie: las dos vistas, el permiso `access_admin` (el panel del
-superadmin entra por rol) y el rol `test_rol_api` si no lo lleva nadie; y pasa
-`app_features` y `schema_migrations` a `utf8mb4_unicode_ci`, que nacieron con
-la de MySQL 8 por defecto (`0900_ai_ci`) y daban «Illegal mix of collations» al
-cruzarlas con el resto. Trampas:
-- **Las vistas son de `root`** (las creó `schema.sql`) y una vista con DEFINER
-  root solo la borra quien tenga `SYSTEM_USER`; el usuario de la app no lo
-  tiene, ni en local ni en PRO. Por eso la v40 traga ese error concreto
-  (errno 1227), avisa en el log y sigue: en las bases antiguas **las vistas
-  siguen ahí** hasta que alguien haga `DROP VIEW` como root. Sin uso no
-  molestan. Cualquier otro error al borrarlas sí para la cadena. En PRO se
-  borraron a mano como root el mismo 2026-10-18, tras el deploy (la definición
-  se guardó antes, fuera del repo): PRO queda con 0 vistas. Si otra base vieja
-  (una copia, PRE) da el aviso, se hace igual.
-- En el log salen **dos líneas `[ERROR] DB Error → DROP VIEW…`** antes del
-  `[WARN]` de la v40: las escribe el wrapper `query` antes de que la migración
-  trague el error. Son esperadas; la migración se aplica igual.
-- `database/migration_v4.sql` (copia legacy) sigue insertando `access_admin`:
-  aplicarlo a mano lo resucitaría. El runner no lo usa.
-- `test_api.mjs` (quitado del repo el 2026-12-01; sigue en el historial) creaba
-  `test_rol_api` contra la API que le dijeran, **por defecto la de PRO**: si
-  alguien lo recupera y lo lanza, el rol reaparece.
-
 **Lo que quedó pendiente de la revisión (2026-10-17), por tener riesgo:**
 - (Hecho) Retirar el **modelo v25**: ver §6.2 «Retirado el modelo v25 (v54)».
 - El tipo de foto legacy `niveles_liquidos` (0 fotos en PRO): quitarlo del ENUM
@@ -2185,15 +1903,6 @@ cruzarlas con el resto. Trampas:
   pegadas desde fuera: se arregla con
   `CONVERT(CAST(CONVERT(col USING latin1) AS BINARY) USING utf8mb4)` sobre las
   filas afectadas.
-
-**`users.email` es `UNIQUE` (`uq_email`) y el borrado lógico se olvidaba de
-liberarlo.** `deleteUser` sufija `username` y `dni` con `__del_<id>` para que
-el `UNIQUE KEY` no bloquee un alta futura con los mismos datos, pero el email
-se quedaba tal cual en la fila borrada — así que recrear un usuario con el
-email de uno ya eliminado chocaba contra su propia fila muerta (`ER_DUP_ENTRY`,
-409 «Ya existe un registro con ese valor en: uq_email»). Se corrigió sufijando
-también el email al borrar, y la migración **v24** repara con el mismo criterio
-los usuarios que ya estaban borrados antes del fix.
 
 ---
 
@@ -2397,16 +2106,6 @@ usuario, arriba); se añadió:
   con «Se puede iniciar desde…» debajo). Se quitó su «Activar», que marcaba el
   inicio desde el listado saltándose el asistente de fotos, y «Abrir jornada».
   El «Activar» de `AsignacionList` (gestión) sigue.
-
-Antes se llamaban «Inicio de servicio», «Inicio/Fin real de servicio» y
-«Llegada a evento/servicio», y «servicio» servía para las dos parejas. Las
-tarjetas de ayuda del detalle y del asistente de inicio dicen expresamente que
-una no es la otra. Los avisos push y la auditoría hablan ya de «asignación
-iniciada/finalizada». Solo cambiaron los textos: columnas, rutas, funciones y
-acciones de auditoría siguen como estaban (`llegada`, `arrive_asignacion`,
-`activate_asignacion`…). En el código, «llegada» = inicio evento/servicio.
-**Trabajos (feature oculta) no se tocó**: `TrabajoDetail` sigue diciendo
-«Inicio de servicio».
 
 **«Inicio evento/servicio» (v26; se llamó «Llegada a evento/servicio» hasta el
 2026-10-03).** Entre el inicio (recoger la ambulancia y
@@ -2731,24 +2430,6 @@ tramo puede pasar de medianoche (máx. 24 h). Reglas de `jornadas.service`:
   arranca con sus jornadas actuales (fichadas incluidas) y volver a «igual»
   manda `horario_propio: false`. `TrabajoDetail` enseña el horario en la ficha
   y «Con horario por días propio» en la ambulancia que lo lleva.
-- **Lo que vio la prueba local del 2026-10-18** (corregido): «Rellenar»
-  recorta el primer y el último día a las horas del trabajo (antes proponía un
-  tramo que ya se salía de las fechas), no propone un día sin hueco ni un tramo
-  de noche que se salga, y **conserva los días que caen fuera de las fechas**
-  (antes los borraba en silencio, fichados incluidos; los señala la
-  validación); «faltan N días» cuenta los del rango sin tramo; el editor
-  valida **en vivo** (`errorHorario` dentro de `HorarioJornadas`), no solo al
-  guardar; `AsignacionForm` pide el horario del trabajo (`trabajosService.get`)
-  cuando no lo tiene a mano, para que «Igual que el trabajo» enseñe lo que
-  heredará con las fechas del formulario (antes, viniendo de horario propio,
-  decía que el trabajo no tenía horario). En la ficha: «Finalizar asignación»
-  con jornadas sin fichar pide **confirmación** (`ConfirmDialog` «Quedan
-  jornadas por fichar»): es fácil pulsarlo el primer día por error; y si la
-  anterior quedó abierta al llegar la siguiente, además de «Inicio de jornada»
-  sale «Fin de jornada de la anterior», para que quien acabó unos minutos
-  tarde la cierre con su hora real. La duración de la jornada se redondea como
-  en el informe (`minutosJornada`). La tarjeta dice «En jornada · n de m
-  hechas», lo mismo que cuenta la barra.
 - **Cada día de las fechas sale en el editor (`HorarioJornadas`,
   2026-10-19).** Con horario, los días del rango sin tramo salen en la lista
   como «Sin horario» con «+ Poner horario este día», que copia los tramos
@@ -2950,22 +2631,6 @@ sigue ahí como red de seguridad para la carrera entre la validación y el
 `UPDATE`, no como la regla en sí — ver el comentario en
 `asignaciones.controller.finalizarAsignacion`.
 
-**Trampa en `VehicleHistory`: confirmar la bajada de km desde «Guardar y
-continuar» pierde el destino si se lee mal el estado.** Cambiar de pestaña con
-ediciones sin guardar abre el aviso «Cambios sin guardar»; si eso incluye
-bajar el km, `guardar()` no guarda — abre su propio `ConfirmDialog` y hay que
-esperar a que se confirme. La trampa es CÓMO se entera quien llamó a
-`guardar()` de que se quedó a la espera: leer `edicion.confirmKm` justo
-después del `await` no sirve, porque `edicion` es la foto del render de ANTES
-de ese `setConfirmKm` — React no la actualiza a mitad del mismo evento, así
-que esa lectura siempre ve `null` y el código de abajo trataba la espera como
-un fallo, limpiaba el destino pendiente y el "Guardar y continuar" se quedaba
-callado sobre a dónde iba. Se arregla haciendo que `guardar()` devuelva un
-sentinel (`PENDIENTE_CONFIRMACION_KM`, no `false`) que sí viaja por el
-`await` correctamente, y separando el `ConfirmDialog` del km del modal de
-«Cambios sin guardar» (se ocultan mutuamente por condición, no se apilan) para
-que confirmar el km complete el cambio de pestaña que quedó a medias.
-
 **Ventana estrecha sin cerrar, a propósito:** el candado se evalúa contra el
 `asig` leído al principio de `updateAsignacion`, fuera de la transacción del
 `UPDATE`. Si entre esa lectura y el `UPDATE` alguien sube una evidencia o una
@@ -3139,9 +2804,6 @@ servicio»).
   aviso de hora pasada es `AVISO_INICIO_PASADO_PERSONAL`. **El coordinador va
   siempre en el equipo del grupo** (dicho por el usuario): por eso le sale en
   «Mis asignaciones» y no hace falta avisarle desde «Mis trabajos».
-- Verificado de punta a punta contra MariaDB (2026-11-07): la migración (el
-  MODIFY a NULL conserva la FK), el alta mixta, el coordinador que inicia y
-  finaliza, el cron que la activa a su hora y la alarma de «sin iniciar».
 
 **Revisión de material (v50, 2026-12-06, v9.0.0).** Pedido del usuario: al
 iniciar y al finalizar una asignación **con ambulancia**, el responsable marca
@@ -3516,55 +3178,12 @@ v25» al final de esta sección.
   En Android abre la app de Maps; en la PWA del iPhone se abre en la ventana
   de Safari de la app, con su «Abrir en la app».
 
-**Retirado el modelo v25 (v54, 2026-12).** El ciclo por vehículo
-(`trabajo_vehiculos`, `trabajo_vehiculo_responsables`, `activarVehiculo`,
-`finalizeVehiculo`, `TrabajoV25`, `esV25`, `motivoNoManual`) y las columnas
-`trabajos.activado_por/motivo_finalizacion_anticipada`,
-`vehicle_images.trabajo_id` y `vehicle_incidencias.trabajo_id` se borraron: en
-PRO estaban a 0 filas (conteos comprobados el 2026-12-06). Porqués y trampas:
-- **Un trabajo sin coordinador ni asignaciones ya es del modelo nuevo** (el
-  previsto, v41): no hay nada que distinga «sin vehículos v25». Por eso
-  `motivoNoVuelveAProgramado` ganó la guarda «sin ambulancias vivas» y
-  `sincronizarEstadoTrabajo` sin asignaciones devuelve `{estado: null,
-  cambia: false}`.
-- **Rutas quitadas:** `/:id/vehiculos/:vehicleId/activar|finalize`,
-  `/:id/evidencias`, `/:id/activar`, `/:id/finalize`. `PUT /trabajos/:id` da
-  400 si llega `vehiculos`. El cron ya no activa trabajos.
-- **Vehículos:** los técnicos NO ganan acceso al vehículo de su asignación
-  (decisión del usuario): se queda lo de antes, sin acceso a `/vehicles`.
-  `listVehicles` devuelve lista vacía a quien no ve la flota (`veFlota`);
-  ficha e imágenes dan 403. `deleteVehicle` perdió la comprobación de trabajos
-  v25 activos (no había otra por asignaciones, ni antes ni ahora).
-  `tieneElVehiculoAsignado` y `buscarVehiculoOcupado` miran solo asignaciones.
-- **`FILTRO_PROPIOS`/`FILTRO_CHAT`** pasan de 4 a 3 parámetros (`propios(uid)`,
-  `paramsChat(uid)`); quien llame con 4 desplaza los `?`.
-- **La migración `v54_retirar_v25`** comprueba TODO antes de lanzar ningún DDL
-  (MySQL hace commit implícito en cada uno, no hay rollback): se niega si
-  quedan filas en las dos tablas, o `trabajo_id` no nulo en imágenes o
-  incidencias. Lee las FK de `information_schema` (los nombres no se
-  suponen) y los índices de una columna de `STATISTICS`; es idempotente. No
-  hay vuelta atrás tras aplicarla: el backend anterior da 500 en ficha,
-  listado, «Mis trabajos», chat y cron. `database/schema.sql` no se toca (solo
-  un comentario): las migraciones lo cubren, como v25 lo añadió.
-- **Despliegue recomendado en dos tandas:** primero el código sin v54
-  (hay que sacar v54 de `MIGRATIONS` para esa tanda) y, pasados unos días,
-  v54. Así, si hay que volver al backend anterior, las tablas siguen ahí.
 - **Lecciones que se conservan:** (1) el recorte de visibilidad de la flota se
   escribe como lista blanca de permisos (`veFlota`: `manage_vehicles`,
   `manage_trabajos` o `view_all_trabajos`), nunca «si es operacional, recorta»:
   un usuario sin ningún rol veía toda la flota. (2) El `finalizeTrabajo` antiguo
   cerraba el trabajo ENTERO comprobando fotos de un solo vehículo: el estado
   de un trabajo se deriva siempre de sus partes.
-
-**Quién ve la lista cambió de criterio.** Antes el recorte colgaba de
-`isOperacional`, y un usuario **sin ningún rol** —la mayoría de la plantilla—
-no era «operacional» y veía todos los trabajos. Ahora sin `view_all_trabajos`
-ni `manage_trabajos` solo se ven los propios. **La flota igual (2026-09-26):**
-`vehicles.controller` recorta listado, ficha e imágenes con `veFlota`
-(`manage_vehicles`, `manage_trabajos` o `view_all_trabajos`); antes colgaba de
-`isOperacional` y el mismo usuario sin rol veía toda la flota y sus fotos.
-**Regla: un recorte de visibilidad se escribe como lista blanca de permisos,
-nunca como «si es operacional, recorta».**
 
 Trampa de las fechas: el backend guarda `fecha_inicio`/`fecha_fin` tal cual
 llegan y MySQL rechaza (500) un ISO con milisegundos y `Z`. El frontend manda
@@ -3620,7 +3239,6 @@ incluidos; a otro superadmin y a uno mismo, no.
   de echar al login) o por «Cerrar sesión», que cierra la sesión **del
   superadmin** tras restaurarla.
 
-
 ## 7. Feature flags
 
 Tabla `app_features` (v9), gestionada desde `/admin` por superadmin.
@@ -3649,12 +3267,6 @@ Antes de dar por hecho el estado de un flag en PRO, leerlo de `app_features`
 (`SELECT feature_key, enabled, updated_at FROM app_features`): esta tabla se
 queda vieja en cuanto alguien pulsa un interruptor.
 
-**El `personal` de las asignaciones NO se retira (anulado el 2026-09-27).**
-Con el trabajo padre (v33) pasa a ser el EQUIPO de la ambulancia: en BD sigue
-`personal` (renombrar el ENUM obligaría a aceptar los dos valores mientras haya
-frontends viejos, D8) y en pantalla se llama «Equipo» desde la fase 4
-(`AsignacionForm`, `AsignacionDetalle`, `MisAsignaciones`, `AsignacionList`).
-
 **Donde los flags de Trabajos estén apagados** (los de serie: local y una BD
 nueva; en PRO se encendieron el 2026-10-10) el frontend nuevo se comporta como el viejo para todos menos el superadmin: la
 portada sigue en `/mis-asignaciones` y `AsignacionList` conserva el botón de
@@ -3669,12 +3281,6 @@ apagados es el rótulo «Personal» → «Equipo» (D8).
 flag apagado no lo manda: daría 400 y administración no podría crear
 asignaciones. Por eso es la fase 8, posterior al encendido; y si se despliega,
 apagar el flag como marcha atrás tiene el mismo efecto.
-
-**Encender Trabajos es un acto deliberado**, igual que `menu_flota`: la
-migración no toca los flags. Tras desplegar, un superadmin enciende
-`menu_trabajos` (lista de gestión) y `menu_mis_trabajos` (lo que ve el personal
-de campo, que ahora sí aparece en su menú). Mientras estén apagados, el
-backend responde igual: los flags de Trabajos son de menú, no de acceso.
 
 **`menu_flota` es la excepción a todo lo anterior y conviene no copiarla sin
 pensar.** Los demás flags solo deciden si una pantalla aparece en el menú, y
@@ -3904,20 +3510,6 @@ Node se aplica relanzando el deploy, aunque el código no cambie.
 Cuando Node 22 caduque (30-abr-2027), subir a la siguiente LTS aquí y en
 `node-version` de los dos workflows. Los tests de fechas dan por hecho
 `TZ=Europe/Madrid` (lo pone la CI); fuera de ella, uno falla sin ella.
-**La imagen no lleva compilador (desde 2026-10-23): pasó de 1,23 GB a ~0,3–0,4.**
-Instalaba `vips-dev`, `build-base` y `python3` «para sharp» (534 MB) y nadie
-los usaba: `sharp` ≥0.33 trae libvips ya compilada en `@img/sharp-*`
-(`linuxmusl-arm64` en Hetzner, que es ARM), y el proceso carga esa, no la del
-sistema. Si una versión futura de `sharp` no trae binario para la plataforma,
-no hay compilador que lo salve: por eso el Dockerfile hace
-`RUN node -e "require('sharp')"` y el **build** falla en rojo en vez de la
-subida de fotos en PRO. Otras dos trampas del Dockerfile:
-`chown -R /app` copiaba `node_modules` entero a otra capa (+94 MB); ahora solo
-`uploads/` y `logs/` son de `appuser`, y el código queda de root. Y el usuario
-va con **uid 100 / gid 101 fijos**: los volúmenes `uploads_data`/`logs_data`
-de PRO son de 100:101 y la carpeta de backups del host es del grupo 101; si
-el uid cambia, la app deja de poder guardar fotos. Para probar en ARM desde un
-PC: `docker build --platform linux/arm64 backend` (emulado, lento).
 **`dependencias-obsoletas.mjs` existe porque `npm audit` no ve las prerelease:**
 multer 1.4.5-lts.2 pasó meses con avisos públicos y daba 0. El script lee el
 lockfile y pregunta al registro si npm marca obsoleta cada dependencia de
@@ -3935,24 +3527,6 @@ falla con «altnames»**, Hostalia ha cambiado de certificado: mirar el nuevo co
 y `sw.js` los últimos y no resube lo de `assets/` y `modelos/` que ya esté con
 el mismo tamaño (**un modelo nuevo, siempre en carpeta nueva**: en `modelos/` no hay hash). Su única dependencia, `basic-ftp`, va fijada con lockfile en esa carpeta y se instala con `npm ci --ignore-scripts`. `emergency-delete-mu-plugin.yml` (WordPress) ya solo corre a
 mano: antes se disparaba con cualquier push a master que lo tocara.
-**El `.htaccess` de la PWA lleva las cabeceras de seguridad** (nosniff,
-X-Frame-Options, Referrer-Policy, Permissions-Policy, HSTS) y la **CSP,
-obligatoria desde el 2026-10-12**. Estuvo en `Report-Only` del 26-sep al 12-oct
-y en ese tiempo no llegó **ni un aviso** de un navegador real a
-`POST /csp-report` (el único del log de PRO es la prueba con curl del 26-sep,
-que respondió 204: el endpoint funciona). Antes de pasarla se revisó el build:
-no hay `eval` ni `fetch` propios; el único `Function("return this")` es el
-polyfill de `globalThis` de core-js (chunk del PDF), que no se ejecuta en
-navegadores con `globalThis`. Cada bloqueo sale en el log del backend como
-«CSP: <directiva> ha bloqueado <recurso>». Los bloqueos que se sabe que son
-esperados están en `docs/NOTAS_SEGURIDAD.md` (local, fuera de git). **Cualquier origen externo nuevo
-(una API, un CDN, otras teselas) hay que añadirlo ahí antes de subirlo, o no
-carga.** Marcha atrás si algo deja de cargar: volver a llamar a la cabecera
-`Content-Security-Policy-Report-Only`. **Trampa al comprobarla:** `curl` y el
-navegador integrado de Claude se quedan en la pantalla del antibots de
-Hostalia («One moment, please…», servidor `openresty`) y no ven las
-cabeceras de la app; hay que mirarlas en un Chrome real (DevTools → Network). Los marcadores `__API_ORIGIN__` y
-`__API_URL__` los rellena el plugin `htaccess-con-base` de `vite.config.js`.
 **La app no se indexa en Google** (desde 2026-10-05; Search Console la veía
 como página normal de vapss.net): cabecera `X-Robots-Tag: noindex, nofollow`
 en ese `.htaccess`, que cubre también manifest, iconos y assets, y
@@ -4040,32 +3614,3 @@ Si el cambio da para más de un par de párrafos, va en su propio fichero de
 
 Al final de cada tarea, repasar las secciones afectadas y la fecha de
 «última revisión».
-
-Última revisión: **2026-12-06** (retirado el modelo v25: migración v54, §1, §2.1, §3, §4, §6.1, §6.2 y §8). Antes, **2026-11-08** (solo personal: sin la marca de «pegado» y textos sin base, §6.1). Antes, **2026-11-07** (asignaciones de solo personal sin ambulancia, v43: §4, §5, §6.1 y §8). Antes, **2026-10-12** (revisión de errores acumulados: §7 con el estado real de los flags en PRO, §9 CSP obligatoria y backups instalados, §2.2 sin el `GET /push/estado`, §10 planes que quedan, §3.1 y §8 Vite 7 para build y tests; antes, ese mismo día, facturas de mantenimiento §2.8 y mantenimiento por km §2.9). Antes, **2026-10-11** (Informes: «Por técnico» arriba, detalle de cada técnico con lo que no cuadra y PDF, y cada servicio se abre encima del informe: §2.2, §2.4, §2.7, §3.2, §3.3, §8). Antes, **2026-10-10** (listado de trabajos ordenado por fecha con las fechas destacadas, y «Añadir otro trabajo» tras un alta: §3.2, §3.3, §8). Antes, **2026-10-04** («Por técnico»: carga de trabajo en pestañas con total de horas: §2.4, §2.7; antes, 2026-09-27: fuera los km del informe mensual: §2.7; antes, informes para administración: §2.1, §2.2, §2.4, §2.7 nueva, §3.2, §3.3, §4, §5 —estaba en v26 y ya iba por v27—, §7 y §8).
-
-Antes, **2026-09-24** (Trabajos multi-vehículo, v25: §1, §2.1,
-§2.2, §2.3, §3.2–3.4, §4, §5, §6.2 nueva, §7 y §8 — ciclo de vida por
-vehículo, varios responsables, visibilidad del equipo, rutas abiertas al
-personal de campo y `ProtectedRoute` esperando a los flags).
-
-Antes, **2026-09-22** (§6.1 y §8: el km al cerrar un servicio no
-puede bajar del actual del vehículo — se rechaza en `finalizarAsignacion`,
-también desde el Dashboard (`listAsignaciones` trae `vehiculo_km_actual`
-igual que el detalle); bajarlo a propósito solo desde la ficha del vehículo,
-con aviso. `utils/kmUtils.js` (§3.4, con espejo backend `km.utils.js`): el
-"." de los miles se quita antes de parsear kilómetros en los tres sitios
-donde se escriben a mano, pero solo cuando de verdad tiene forma de miles —
-un decimal mal tecleado («4.5») no se cuela como otro número. Y la trampa del
-sentinel en `VehicleHistory` al confirmar una bajada de km desde «Guardar y
-continuar» (§6.1): leer el estado del aviso justo tras un `await` no sirve,
-React no lo ha actualizado todavía).
-
-Antes, **2026-09-22** (§6.1: editar una asignación ya permite
-cambiar vehículo y responsables desde el formulario, no solo fechas/notas; y
-orden del listado de asignaciones: §8, por qué el `ORDER BY` va en SQL y no
-en el navegador).
-
-Antes, **2026-09-20** (mapa de flota con Cartrack: §2.6, las tres
-trampas que destapó la sonda de fase 0, y el flag `menu_flota` que lo abre a
-los administradores — el primero que hace de control de acceso también en el
-backend).
