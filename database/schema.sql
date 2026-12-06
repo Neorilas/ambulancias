@@ -11,6 +11,14 @@
 -- Esto es solo la base de la v1. El esquema real es este fichero + las
 -- migraciones de backend/src/config/migrations.js; lo monta todo
 -- backend/scripts/setup-db.js.
+--
+-- `trabajo_vehiculos` (y `trabajo_vehiculo_responsables`),
+-- `trabajos.activado_por`, `trabajos.motivo_finalizacion_anticipada`,
+-- `vehicle_images.trabajo_id` y `vehicle_incidencias.trabajo_id` se quitan en
+-- la migración v54 (modelo v25 retirado). Se dejan aquí porque las migraciones
+-- antiguas cuentan con ellas (v6/v11 hacen ADD COLUMN ... AFTER trabajo_id, v25
+-- hace ALTER TABLE trabajo_vehiculos): una BD nueva pasa por schema.sql, luego
+-- v2..v53 y al final v54, que lo quita todo.
 -- ============================================================
 
 SET FOREIGN_KEY_CHECKS = 0;
