@@ -1,24 +1,30 @@
 name: Deploy Frontend
 
-# develop → https://vapss.net/app-pre/   (automático)
-# master  → https://vapss.net/app/       (automático, sin aprobación)
-#         + https://app.vapss.net/       (el mismo código, en la raíz de su
-#           subdominio, mientras las dos direcciones conviven. Este NO va al
+# develop → https://vapss.net/app-pre/   (automático, por FTPS a Hostalia,
+#           solo cuando PRE esté montado; ver PRE_ACTIVO abajo)
+# master  → https://app.vapss.net/       (automático, sin aprobación; NO va al
 #           hosting: se sube al Hetzner por SSH, ver deploy/app-web/)
 #
-# Las dos PWA viven en el mismo hosting y se distinguen por la carpeta. La
-# configuración de cada una está en frontend/.env.pre y frontend/.env.production
-# (son URLs públicas, no secretos); aquí solo se elige el modo de build y el
-# directorio remoto.
+# vapss.net/app/ (Hostalia) ya NO se publica desde aquí (2026-12-06). Allí se
+# queda, fija, la página puente de la v10.1.x que manda a app.vapss.net y da de
+# baja el service worker viejo. Nadie la vuelve a subir: si hiciera falta
+# tocarla, sale del commit 0c73565 o anterior (detalle en docs/MAPA_CODIGO.md
+# → «Dos direcciones de la app»).
 #
-# El workflow va en dos jobs a propósito:
-#   `build`     — tests + build. Corre SIEMPRE, también en develop, y es lo que
-#                 da la marca del push. Aquí un rojo sí es el código.
-#   `publicar`  — sube por FTP. Solo si el entorno de destino existe de verdad.
+# La configuración de cada entorno está en frontend/.env.pre y
+# frontend/.env.production (son URLs públicas, no secretos); aquí solo se elige
+# el modo de build y adónde se sube.
 #
-# Mientras PRE no esté montado (§5 de docs/ENTORNOS.md) `publicar` se salta en
-# develop. Antes el job entero moría en el paso «Comprobar destino FTP», así que
-# develop llevaba en rojo permanente y de paso se perdía la señal de los tests.
+# Jobs:
+#   `build`                — tests + build. Corre SIEMPRE, también en develop,
+#                            y es lo que da la marca del push. Aquí un rojo sí
+#                            es el código.
+#   `publicar-pre`         — sube por FTPS a /app-pre/. Solo si PRE existe.
+#   `publicar-produccion`  — sube al Hetzner (app.vapss.net). Solo en master.
+#
+# Mientras PRE no esté montado (§5 de docs/ENTORNOS.md) la publicación se salta
+# en develop. Antes el job entero moría en el paso «Comprobar destino FTP», así
+# que develop llevaba en rojo permanente y de paso se perdía la señal de los tests.
 
 on:
   push:
@@ -56,7 +62,7 @@ jobs:
           if [ "${{ github.ref_name }}" = "master" ]; then
             echo "entorno=produccion"                 >> "$GITHUB_OUTPUT"
             echo "modo=production"                    >> "$GITHUB_OUTPUT"
-            echo "url=https://vapss.net/app/"         >> "$GITHUB_OUTPUT"
+            echo "url=https://app.vapss.net/"         >> "$GITHUB_OUTPUT"
             echo "activo=true"                        >> "$GITHUB_OUTPUT"
           else
             echo "entorno=pre"                        >> "$GITHUB_OUTPUT"
@@ -117,47 +123,41 @@ jobs:
         working-directory: frontend
         run: npm run build -- --mode ${{ needs.destino.outputs.modo }}
 
-      # Producción se construye otra vez para app.vapss.net: misma API, base '/'
-      # (frontend/.env.production-app). Va a dist-app/ para no pisar dist/.
-      - name: Build (app.vapss.net)
-        if: needs.destino.outputs.entorno == 'produccion'
-        working-directory: frontend
-        run: npm run build -- --mode production-app --outDir dist-app
-
       # El .htaccess lleva dentro la ruta base y sin él se rompen el fallback de
-      # la SPA y el alcance del service worker. Vite lo copia de public/ y
-      # el plugin htaccess-con-base le sustituye la ruta; si algo de eso falla,
-      # mejor no subir nada.
+      # la SPA y el alcance del service worker en Apache (PRE). Vite lo copia de
+      # public/ y el plugin htaccess-con-base le sustituye la ruta; si algo de
+      # eso falla, mejor no subir nada. En producción no lo lee nadie (sirve
+      # Caddy), pero es la fuente de las cabeceras que se comparan abajo.
       - name: Comprobar el build
         working-directory: frontend
+        env:
+          ENTORNO: ${{ needs.destino.outputs.entorno }}
         run: |
-          for d in dist dist-app; do
-            [ -d "$d" ] || continue
-            test -f $d/.htaccess || { echo "Falta $d/.htaccess"; exit 1; }
-            test -f $d/sw.js     || { echo "Falta $d/sw.js"; exit 1; }
-            if grep -q "__BASE_PATH__" $d/.htaccess; then
-              echo "El .htaccess de $d conserva marcadores sin sustituir"; exit 1
-            fi
-            # El atajo «Saltar fotos (local)» solo puede existir con `npm run dev`
-            # (§3.6 del mapa). Si su texto aparece en un build, no se publica.
-            if grep -rq "FOTO DE PRUEBA\|Saltar fotos" $d; then
-              echo "El build $d contiene el atajo de fotos de local"; exit 1
-            fi
-            echo "--- $d/.htaccess (RewriteBase) ---"
-            grep -E "RewriteBase|Service-Worker-Allowed" $d/.htaccess
-          done
-          if [ -d dist-app ] && ! grep -q "RewriteBase /$" dist-app/.htaccess; then
-            echo "dist-app no está construido para la raíz del subdominio"; exit 1
+          test -f dist/.htaccess || { echo "Falta dist/.htaccess"; exit 1; }
+          test -f dist/sw.js     || { echo "Falta dist/sw.js"; exit 1; }
+          if grep -q "__BASE_PATH__" dist/.htaccess; then
+            echo "El .htaccess conserva marcadores sin sustituir"; exit 1
+          fi
+          # El atajo «Saltar fotos (local)» solo puede existir con `npm run dev`
+          # (§3.6 del mapa). Si su texto aparece en un build, no se publica.
+          if grep -rq "FOTO DE PRUEBA\|Saltar fotos" dist; then
+            echo "El build contiene el atajo de fotos de local"; exit 1
+          fi
+          echo "--- dist/.htaccess (RewriteBase) ---"
+          grep -E "RewriteBase|Service-Worker-Allowed" dist/.htaccess
+          if [ "$ENTORNO" = "produccion" ] && ! grep -q "RewriteBase /$" dist/.htaccess; then
+            echo "El build de producción no está construido para la raíz de app.vapss.net"; exit 1
           fi
 
       # app.vapss.net no lo sirve Apache sino un Caddy (deploy/app-web/Caddyfile),
-      # con las cabeceras de seguridad copiadas a mano del .htaccess. Si alguien
-      # cambia la CSP en un sitio y no en el otro, las dos direcciones dejarían
-      # de cargar lo mismo: se comparan aquí, cabecera a cabecera.
-      - name: Mismas cabeceras en app.vapss.net que en /app/
+      # con las cabeceras de seguridad copiadas a mano del .htaccess, que sigue
+      # siendo el de PRE. Si alguien cambia la CSP en un sitio y no en el otro,
+      # PRE y producción dejarían de cargar lo mismo: se comparan aquí, cabecera
+      # a cabecera (con el .htaccess de producción, que lleva su API).
+      - name: Mismas cabeceras en el Caddyfile que en el .htaccess
         if: needs.destino.outputs.entorno == 'produccion'
         run: |
-          sed -nE 's/^[[:space:]]*Header always set ([^ ]+) "(.*)"$/\1: \2/p' frontend/dist-app/.htaccess | sort > htaccess.txt
+          sed -nE 's/^[[:space:]]*Header always set ([^ ]+) "(.*)"$/\1: \2/p' frontend/dist/.htaccess | sort > htaccess.txt
           # Solo el bloque `header { … }` general del Caddyfile.
           sed -n '/^\theader {/,/^\t}/p' deploy/app-web/Caddyfile \
             | sed -nE 's/^[[:space:]]+([A-Za-z-]+) "(.*)"$/\1: \2/p' | sort > caddy.txt
@@ -180,16 +180,6 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
-      - name: Guardar el build de app.vapss.net
-        if: needs.destino.outputs.entorno == 'produccion'
-        uses: actions/upload-artifact@v4
-        with:
-          name: dist-app
-          path: frontend/dist-app/
-          include-hidden-files: true   # el .htaccess; ver arriba
-          if-no-files-found: error
-          retention-days: 5
-
   # ── Entorno sin montar: no se publica, pero se explica ────────────────────
   pre-sin-montar:
     needs: destino
@@ -205,31 +195,29 @@ jobs:
             echo "Los tests y el build **sí** han corrido: si están en verde, el"
             echo "cambio compila. Lo que no se ha hecho es publicar, porque"
             echo "**PRE no está montado**: el Environment 'pre' no tiene su"
-            echo "propio secret FTP_REMOTE_DIR y heredaría el del repo, que"
-            echo "apunta a la carpeta de producción."
+            echo "propio secret FTP_REMOTE_DIR."
             echo
             echo "Los pasos están en el §5 de docs/ENTORNOS.md. Cuando estén"
             echo "hechos, poner la variable de repositorio PRE_ACTIVO a true"
             echo "en Settings → Variables."
           } >> "$GITHUB_STEP_SUMMARY"
 
-  publicar:
+  # ── PRE: vapss.net/app-pre/ en Hostalia, por FTPS ─────────────────────────
+  publicar-pre:
     needs: [destino, build]
     # `success()` explícito: sin `build` en verde (tests + npm audit) no se publica.
-    if: success() && needs.destino.outputs.activo == 'true'
+    if: success() && needs.destino.outputs.entorno == 'pre' && needs.destino.outputs.activo == 'true'
     runs-on: ubuntu-latest
 
-    # OJO: el Environment `produccion` NO tiene required reviewers (comprobado
-    # 2026-09): un push a master publica en el acto, sin ninguna puerta.
     environment:
-      name: ${{ needs.destino.outputs.entorno }}
+      name: pre
       url:  ${{ needs.destino.outputs.url }}
 
     steps:
       - name: Recuperar el build
         uses: actions/download-artifact@v4
         with:
-          name: dist-${{ needs.destino.outputs.entorno }}
+          name: dist-pre
           path: dist
 
       # El artefacto es el único sitio por donde el .htaccess puede perderse
@@ -241,29 +229,21 @@ jobs:
           test -f dist/sw.js     || { echo "El artefacto llegó sin sw.js"; exit 1; }
 
       # Dos accidentes que este paso evita:
-      #   1. server-dir vacío → FTP-Deploy-Action sube el build a la raíz del
-      #      hosting y se lleva por delante la web de vapss.net.
-      #   2. El entorno `pre` sin su propio FTP_REMOTE_DIR → hereda el secret
-      #      del repo, que apunta a /app/, y PRE se publica ENCIMA de
-      #      producción. Por eso el destino de PRE tiene que decir "pre".
+      #   1. server-dir vacío → el build se sube a la raíz del hosting y se
+      #      lleva por delante la web de vapss.net.
+      #   2. El destino no es una carpeta de PRE → se publicaría encima de otra
+      #      cosa (antes, de /app/). Por eso el destino tiene que decir "pre".
       - name: Comprobar destino FTP
         env:
           REMOTE_DIR: ${{ secrets.FTP_REMOTE_DIR }}
-          ENTORNO:    ${{ needs.destino.outputs.entorno }}
         run: |
           if [ -z "$REMOTE_DIR" ]; then
-            echo "FTP_REMOTE_DIR vacío para el entorno '$ENTORNO'."
-            echo "Defínelo como secret del Environment (ver docs/ENTORNOS.md)."
+            echo "FTP_REMOTE_DIR vacío. Defínelo como secret del Environment 'pre' (ver docs/ENTORNOS.md)."
             exit 1
           fi
-          if [ "$ENTORNO" = "pre" ] && ! echo "$REMOTE_DIR" | grep -q "pre"; then
-            echo "El destino FTP de PRE no contiene 'pre': se estaría publicando"
-            echo "sobre la carpeta de producción. Define FTP_REMOTE_DIR como"
-            echo "secret del Environment 'pre' (ver docs/ENTORNOS.md)."
-            exit 1
-          fi
-          if [ "$ENTORNO" = "produccion" ] && echo "$REMOTE_DIR" | grep -q "pre"; then
-            echo "El destino FTP de producción apunta a una carpeta de PRE."
+          if ! echo "$REMOTE_DIR" | grep -q "pre"; then
+            echo "El destino FTP de PRE no contiene 'pre'. Define FTP_REMOTE_DIR"
+            echo "como secret del Environment 'pre' (ver docs/ENTORNOS.md)."
             exit 1
           fi
 
@@ -275,10 +255,8 @@ jobs:
       - name: Traer el script de publicación
         uses: actions/checkout@v4
         with:
-          # deploy/app-web: el Caddyfile y el compose de app.vapss.net.
           sparse-checkout: |
             frontend/scripts/publicador
-            deploy/app-web
           sparse-checkout-cone-mode: false
           path: repo
 
@@ -292,51 +270,65 @@ jobs:
           FTP_HOST:       ${{ secrets.FTP_HOST }}
           FTP_USER:       ${{ secrets.FTP_USER }}
           FTP_PASSWORD:   ${{ secrets.FTP_PASSWORD }}
-          # Secret a nivel de Environment: `produccion` hereda el del repo (la
-          # carpeta /app/) y `pre` define el suyo apuntando a /app-pre/.
+          # Secret del Environment `pre`, apuntando a /app-pre/.
           FTP_REMOTE_DIR: ${{ secrets.FTP_REMOTE_DIR }}
           # Nombre del certificado del FTP de Hostalia. No es secreto: lo
           # enseña el servidor a cualquiera que conecte.
           FTP_TLS_NOMBRE: servicio-online.net
           DIST: ${{ github.workspace }}/dist
         # `npm ci` contra el lockfile del repo: versión y hash de basic-ftp
-        # fijados (este job maneja la contraseña del FTP de producción), y
-        # --ignore-scripts para que ningún paquete ejecute nada al instalarse.
+        # fijados (este job maneja la contraseña del FTP), y --ignore-scripts
+        # para que ningún paquete ejecute nada al instalarse.
         working-directory: repo/frontend/scripts/publicador
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           node publicar-ftp.mjs
 
-      # ── app.vapss.net: el mismo código en la raíz de su subdominio ────────
-      # Convive con vapss.net/app/ mientras los técnicos reinstalan la app.
-      # Va DESPUÉS de /app/: si esto falla, la dirección de siempre ya está al
-      # día y el rojo avisa de que el subdominio se ha quedado atrás.
-      #
-      # NO va a Hostalia: su Plesk no tiene Let's Encrypt y el SSL incluido no
-      # cubre subdominios. Se sirve desde el Hetzner (/root/ambulancia-web),
-      # con un contenedor caddy:2-alpine que solo sirve ficheros detrás del
-      # Caddy común, que pone el certificado. Detalle en deploy/app-web/ y en
-      # docs/MAPA_CODIGO.md → «Dos direcciones de la app».
-      - name: Recuperar el build de app.vapss.net
-        if: needs.destino.outputs.entorno == 'produccion'
+  # ── Producción: app.vapss.net en el Hetzner ───────────────────────────────
+  # NO va a Hostalia: su Plesk no tiene Let's Encrypt y el SSL incluido no
+  # cubre subdominios. Se sirve desde el Hetzner (/root/ambulancia-web), con un
+  # contenedor caddy:2-alpine que solo sirve ficheros detrás del Caddy común,
+  # que pone el certificado. Detalle en deploy/app-web/ y en
+  # docs/MAPA_CODIGO.md → «Dos direcciones de la app».
+  publicar-produccion:
+    needs: [destino, build]
+    if: success() && needs.destino.outputs.entorno == 'produccion'
+    runs-on: ubuntu-latest
+
+    # OJO: el Environment `produccion` NO tiene required reviewers (comprobado
+    # 2026-09): un push a master publica en el acto, sin ninguna puerta.
+    environment:
+      name: produccion
+      url:  ${{ needs.destino.outputs.url }}
+
+    steps:
+      - name: Recuperar el build
         uses: actions/download-artifact@v4
         with:
-          name: dist-app
-          path: dist-app
+          name: dist-produccion
+          path: dist
 
-      - name: Empaquetar app.vapss.net
-        if: needs.destino.outputs.entorno == 'produccion'
+      - name: Traer la configuración de app.vapss.net
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            deploy/app-web
+          sparse-checkout-cone-mode: false
+          path: repo
+
+      - name: Empaquetar
         run: |
-          test -f dist-app/index.html || { echo "El artefacto de app.vapss.net llegó sin index.html"; exit 1; }
-          test -f dist-app/sw.js      || { echo "El artefacto de app.vapss.net llegó sin sw.js"; exit 1; }
+          test -f dist/index.html || { echo "El artefacto llegó sin index.html"; exit 1; }
+          test -f dist/sw.js      || { echo "El artefacto llegó sin sw.js"; exit 1; }
           test -f repo/deploy/app-web/Caddyfile || { echo "Falta deploy/app-web/Caddyfile"; exit 1; }
           mkdir paquete
-          cp -r dist-app paquete/dist-app
+          # En el servidor el build se llama dist-app/ (nombre histórico del
+          # paquete; el script de abajo lo espera así).
+          cp -r dist paquete/dist-app
           cp -r repo/deploy/app-web paquete/app-web
           tar czf web.tar.gz -C paquete dist-app app-web
 
-      - name: Subir app.vapss.net al Hetzner
-        if: needs.destino.outputs.entorno == 'produccion'
+      - name: Subir al Hetzner
         uses: appleboy/scp-action@v0.1.7
         with:
           host:     ${{ secrets.HETZNER_HOST }}
@@ -346,7 +338,6 @@ jobs:
           target:   /root/ambulancia-web
 
       - name: Publicar app.vapss.net
-        if: needs.destino.outputs.entorno == 'produccion'
         uses: appleboy/ssh-action@v1.0.3
         env:
           SHA: ${{ github.sha }}
