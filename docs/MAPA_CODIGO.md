@@ -1459,6 +1459,20 @@ Bajo la caja de texto, fijo: «No escribas datos de pacientes».
   también en el de un empleado de baja).
 - Los mensajes de una difusión llevan `difusion: true` y la burbuja dice
   «Mensaje a todos».
+- **Scroll de la conversación (v10.2.1)** en `Conversacion.jsx`: una orden
+  (`siguiente`: `inicio`/`propio`/`nuevos`/`anteriores`) que gasta un
+  `useLayoutEffect` sobre `mensajes`, antes de pintar. Al abrir y al enviar,
+  al fondo; lo que trae el sondeo, al fondo solo si estaba abajo (`pegado`,
+  < 80 px), si no, botón «Mensajes nuevos ↓»; «Cargar anteriores» conserva la
+  posición con `scrollHeight` nuevo − viejo (medido tras la respuesta, no
+  antes). Si la caja encoge estando abajo (teclado de Android, textarea que
+  crece, participantes) un `ResizeObserver` y el `resize` de
+  `visualViewport` (teclado del iPhone) la mantienen abajo. **Trampa:** el
+  efecto corre también con la lista vacía del montaje, sin caja de scroll
+  todavía; antes se gastaba ahí la orden de bajar y el chat se abría arriba.
+  La orden no se consume hasta que la caja existe y el estado es `ok`.
+  Test: `__tests__/component/chat/Conversacion.scroll.test.jsx` (simula
+  `scrollHeight`/`scrollTop`, que jsdom no calcula).
 - `chatLimiter`: 30 envíos/min por usuario en mensajes y difusión; el
   sondeo va por `apiLimiter` (600/15 min): cabe con dos pestañas.
 - El Workbox del SW no cachea `/chat` (regex anclada a `/vehicles` y

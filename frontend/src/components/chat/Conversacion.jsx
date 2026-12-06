@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { chatService } from '../../services/chat.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import { PageLoading } from '../common/LoadingSpinner.jsx';
@@ -28,8 +28,16 @@ export default function Conversacion({ id, onVolver, onNovedades }) {
   const [cargandoMas, setCargandoMas] = useState(false);
 
   const ref = useRef({ mensajes: [], parado: false, leidoHasta: 0, pidiendo: false });
-  const fin = useRef(null);
-  const quieroBajar = useRef(true);
+  // Desplazamiento (ver el efecto de abajo). `scroll` es la caja que desplaza;
+  // `pegado` dice si el usuario está abajo del todo; `siguiente` es qué hacer
+  // con el scroll en el próximo pintado de mensajes: 'inicio' (abrir: al
+  // fondo), 'propio' (he enviado: al fondo), 'nuevos' (llegan por el sondeo:
+  // al fondo solo si ya estaba abajo) o 'anteriores' (conservar la posición).
+  const scroll = useRef(null);
+  const pegado = useRef(true);
+  const siguiente = useRef('inicio');
+  const antesDeCargar = useRef(null);
+  const [hayNuevos, setHayNuevos] = useState(false);
 
   const marcarLeido = useCallback((lista) => {
     const hasta = ultimoId(lista);
@@ -46,7 +54,9 @@ export default function Conversacion({ id, onVolver, onNovedades }) {
   // Carga inicial (y al cambiar de conversación)
   useEffect(() => {
     ref.current = { mensajes: [], parado: false, leidoHasta: 0, pidiendo: false };
-    quieroBajar.current = true;
+    siguiente.current = 'inicio';
+    pegado.current = true;
+    setHayNuevos(false);
     setMensajes([]); setInfo(null); setHayMas(false); setEstado('cargando');
     let vivo = true;
     chatService.mensajes(id)
@@ -75,7 +85,7 @@ export default function Conversacion({ id, onVolver, onNovedades }) {
     try {
       const d = await chatService.mensajes(id, { despues: ultimoId(r.mensajes) });
       if (d.mensajes?.length) {
-        quieroBajar.current = true;
+        if (siguiente.current !== 'inicio') siguiente.current = 'nuevos';
         r.mensajes = unirMensajes(r.mensajes, d.mensajes);
         setMensajes(r.mensajes);
         marcarLeido(r.mensajes);
@@ -107,13 +117,57 @@ export default function Conversacion({ id, onVolver, onNovedades }) {
     };
   }, [estado, pedirNuevos, marcarLeido]);
 
-  // Baja al final cuando llegan mensajes por abajo (no al cargar anteriores)
-  useEffect(() => {
-    if (quieroBajar.current) {
-      fin.current?.scrollIntoView?.({ block: 'end' });
-      quieroBajar.current = false;
+  const alFondo = useCallback(() => {
+    const el = scroll.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    pegado.current = true;
+    setHayNuevos(false);
+  }, []);
+
+  // Coloca el scroll ANTES de pintar (useLayoutEffect: sin salto visible).
+  // Trampa: este efecto corre también con la lista vacía del montaje, cuando
+  // aún no hay caja de scroll; la orden 'inicio' no se gasta hasta que la caja
+  // existe. Así se perdía antes y el chat se abría arriba del todo.
+  useLayoutEffect(() => {
+    const el = scroll.current;
+    if (!el || estado !== 'ok') return;
+    const orden = siguiente.current;
+    siguiente.current = null;
+    if (orden === 'inicio' || orden === 'propio') alFondo();
+    else if (orden === 'anteriores' && antesDeCargar.current) {
+      const { alto, top } = antesDeCargar.current;
+      el.scrollTop = el.scrollHeight - alto + top;
+      antesDeCargar.current = null;
+    } else if (orden === 'nuevos') {
+      if (pegado.current) alFondo();
+      else setHayNuevos(true);
     }
-  }, [mensajes]);
+  }, [mensajes, estado, alFondo]);
+
+  // Si la caja encoge estando abajo (se abre el teclado en Android, crece el
+  // texto que se escribe, se abre la lista de participantes) o el teclado del
+  // iPhone cambia el viewport visual, se sigue abajo: si no, el último mensaje
+  // queda tapado.
+  useEffect(() => {
+    const el = scroll.current;
+    if (!el || estado !== 'ok') return undefined;
+    const seguir = () => { if (pegado.current) el.scrollTop = el.scrollHeight; };
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(seguir) : null;
+    ro?.observe(el);
+    window.visualViewport?.addEventListener('resize', seguir);
+    return () => {
+      ro?.disconnect();
+      window.visualViewport?.removeEventListener('resize', seguir);
+    };
+  }, [estado]);
+
+  const alDesplazar = () => {
+    const el = scroll.current;
+    if (!el) return;
+    pegado.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (pegado.current) setHayNuevos(false);
+  };
 
   const cargarAnteriores = async () => {
     const primero = ref.current.mensajes[0]?.id;
@@ -121,6 +175,9 @@ export default function Conversacion({ id, onVolver, onNovedades }) {
     setCargandoMas(true);
     try {
       const d = await chatService.mensajes(id, { antes: primero });
+      const el = scroll.current;
+      if (el) antesDeCargar.current = { alto: el.scrollHeight, top: el.scrollTop };
+      siguiente.current = 'anteriores';
       ref.current.mensajes = unirMensajes(ref.current.mensajes, d.mensajes);
       setMensajes(ref.current.mensajes);
       setHayMas(!!d.hay_mas);
@@ -135,7 +192,7 @@ export default function Conversacion({ id, onVolver, onNovedades }) {
   const enviar = async (texto) => {
     try {
       const m = await chatService.enviar(id, texto);
-      quieroBajar.current = true;
+      siguiente.current = 'propio';
       ref.current.mensajes = unirMensajes(ref.current.mensajes, [m]);
       setMensajes(ref.current.mensajes);
       ref.current.leidoHasta = Math.max(ref.current.leidoHasta, m.id);
@@ -187,7 +244,9 @@ export default function Conversacion({ id, onVolver, onNovedades }) {
 
       {estado === 'ok' && (
         <>
-          <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-3">
+          <div className="relative flex-1 min-h-0 flex flex-col">
+          <div ref={scroll} onScroll={alDesplazar} data-testid="mensajes"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-3 space-y-3">
             {hayMas && (
               <div className="text-center">
                 <button type="button" className="btn-secondary text-xs" onClick={cargarAnteriores} disabled={cargandoMas}>
@@ -214,7 +273,13 @@ export default function Conversacion({ id, onVolver, onNovedades }) {
                 ))}
               </div>
             ))}
-            <div ref={fin} />
+          </div>
+          {hayNuevos && (
+            <button type="button" onClick={alFondo}
+              className="absolute bottom-3 left-1/2 -translate-x-1/2 btn-primary text-xs rounded-full shadow-md">
+              Mensajes nuevos ↓
+            </button>
+          )}
           </div>
 
           {info?.puede_escribir === false || info?.solo_lectura ? (
