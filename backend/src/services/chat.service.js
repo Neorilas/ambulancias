@@ -23,8 +23,10 @@ const { query, transaction } = require('../config/database');
 const logger = require('../utils/logger.utils');
 const { ahora } = require('../utils/fecha.utils');
 const {
-  ROLES_ADMINISTRACION_CHAT, CHAT_TEXTO_MAX, CHAT_PAGINA, CHAT_ARCHIVO_DIAS,
+  PERMISSIONS, CHAT_TEXTO_MAX, CHAT_PAGINA, CHAT_ARCHIVO_DIAS,
 } = require('../config/constants');
+const { hasPermission } = require('../middleware/roles.middleware');
+const { sqlTienePermiso } = require('./permisos.service');
 const { FILTRO_CHAT, paramsChat } = require('./miembrosTrabajo.service');
 const avisos = require('./avisosChat.service');
 const { logAudit } = require('./auditoria.service');
@@ -41,8 +43,8 @@ class ChatError extends Error {
 
 const nombreCompleto = (r) => [r.nombre, r.apellidos].filter(Boolean).join(' ').trim();
 
-const esAdministracion = (user) =>
-  (user.roles || []).some(r => ROLES_ADMINISTRACION_CHAT.includes(r));
+// «Administración» en el chat = el permiso `chat_administracion` (superadmin por código)
+const esAdministracion = (user) => hasPermission(user, PERMISSIONS.CHAT_ADMINISTRACION);
 
 const trabajoCerrado = (t) => CERRADOS.includes(t.estado) || t.deleted_at != null;
 
@@ -181,11 +183,10 @@ async function abrirAdministracion(user, empleadoId) {
     const [us] = await query(
       'SELECT id FROM users WHERE id = ? AND deleted_at IS NULL', [empleadoId]);
     if (!us[0] || us[0].id === user.id) return null;
-    const [roles] = await query(
-      `SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-        WHERE ur.user_id = ? AND r.nombre IN (${ROLES_ADMINISTRACION_CHAT.map(() => '?').join(',')}) LIMIT 1`,
-      [empleadoId, ...ROLES_ADMINISTRACION_CHAT]);
-    if (roles[0]) return null;
+    const [esAdm] = await query(
+      `SELECT 1 FROM users u WHERE u.id = ? AND ${sqlTienePermiso('u.id', PERMISSIONS.CHAT_ADMINISTRACION)} LIMIT 1`,
+      [empleadoId]);
+    if (esAdm[0]) return null;
     objetivo = empleadoId;
   } else {
     if (empleadoId && Number(empleadoId) !== user.id) return null;
@@ -572,9 +573,7 @@ async function noLeidos(user) {
 // Difusión
 // ============================================================
 
-const SQL_NO_ADMIN = `NOT EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-                                    WHERE ur.user_id = u.id
-                                      AND r.nombre IN (${ROLES_ADMINISTRACION_CHAT.map(() => '?').join(',')}))`;
+const SQL_NO_ADMIN = `NOT ${sqlTienePermiso('u.id', PERMISSIONS.CHAT_ADMINISTRACION)}`;
 
 /**
  * «Mensaje a todos»: una copia en el chat individual de cada empleado activo
@@ -587,7 +586,6 @@ async function difundir(user, texto) {
   if (!esAdministracion(user)) throw new ChatError(403, 'Solo Administración puede mandar un mensaje a todos');
   const limpio = limpiarTexto(texto);
   const t = ahora();
-  const roles = ROLES_ADMINISTRACION_CHAT;
 
   const { difusionId, destinatarios } = await transaction(async (conn) => {
     const [dif] = await conn.query(
@@ -598,13 +596,13 @@ async function difundir(user, texto) {
       `INSERT IGNORE INTO chat_conversaciones (tipo, empleado_id, created_at)
        SELECT 'administracion', u.id, ? FROM users u
         WHERE u.activo = 1 AND u.deleted_at IS NULL AND ${SQL_NO_ADMIN}`,
-      [t, ...roles]);
+      [t]);
     const [msgs] = await conn.query(
       `INSERT INTO chat_mensajes (conversacion_id, autor_id, como_administracion, difusion_id, texto, created_at)
        SELECT c.id, ?, 1, ?, ?, ?
          FROM chat_conversaciones c JOIN users u ON u.id = c.empleado_id
         WHERE c.tipo = 'administracion' AND u.activo = 1 AND u.deleted_at IS NULL AND ${SQL_NO_ADMIN}`,
-      [user.id, difusionId, limpio, t, ...roles]);
+      [user.id, difusionId, limpio, t]);
     await conn.query(
       `UPDATE chat_conversaciones c JOIN chat_mensajes m ON m.conversacion_id = c.id AND m.difusion_id = ?
           SET c.ultimo_mensaje_id = m.id, c.ultimo_mensaje_at = ?

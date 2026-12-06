@@ -23,7 +23,7 @@ import ListaConversaciones from '../../components/chat/ListaConversaciones.jsx';
 import Conversacion from '../../components/chat/Conversacion.jsx';
 import DifusionForm from '../../components/chat/DifusionForm.jsx';
 import { useEstadoEnUrl, usePanelEnUrl } from '../../hooks/useNavegacion.js';
-import { esAdministracion } from '../../utils/chat.js';
+import { PERMISSIONS } from '../../utils/constants.js';
 
 const PESTANAS = [
   { id: 'administracion', label: 'Individuales' },
@@ -33,9 +33,9 @@ const PESTANAS = [
 const VISTAS = PESTANAS.map(p => p.id);
 
 export default function Chat() {
-  const { user } = useAuth();
+  const { hasPermission } = useAuth();
   const { notify } = useNotification();
-  const esAdmin = esAdministracion(user?.roles);
+  const esAdmin = hasPermission(PERMISSIONS.CHAT_ADMINISTRACION);
 
   const [url, cambiarUrl] = useEstadoEnUrl({ vista: 'administracion' });
   const vista = esAdmin ? (VISTAS.includes(url.vista) ? url.vista : 'administracion') : undefined;

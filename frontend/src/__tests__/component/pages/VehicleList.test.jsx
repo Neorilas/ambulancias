@@ -15,12 +15,13 @@ import { NotificationProvider } from '../../../context/NotificationContext.jsx';
 import { AuthProvider }         from '../../../context/AuthContext.jsx';
 import { PREFIJO }              from '../../../utils/sessionStorage.js';
 import VehicleList              from '../../../pages/vehicles/VehicleList.jsx';
+import { permisosDe } from '../../helpers/permisosPorRol.js';
 import { tabInicial }           from '../../../pages/vehicles/VehicleHistory.jsx';
 
 function sesion(roles) {
   localStorage.setItem(PREFIJO + 'accessToken', 'tok');
   localStorage.setItem(PREFIJO + 'user', JSON.stringify({
-    id: 1, username: 'u', roles, permissions: ['manage_vehicles'],
+    id: 1, username: 'u', roles, permissions: permisosDe(roles),
   }));
 }
 

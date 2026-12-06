@@ -9,7 +9,7 @@ import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
 import CalendarioTrab from '../../components/calendar/CalendarioTrab.jsx';
 import { formatDateTime } from '../../utils/dateUtils.js';
 import { esDiaValido } from '../../utils/calendario.js';
-import { TRABAJO_TIPOS, TIPO_LABELS } from '../../utils/constants.js';
+import { TRABAJO_TIPOS, TIPO_LABELS, PERMISSIONS } from '../../utils/constants.js';
 import { ambulanciasDeFila, sinCerrar } from '../../utils/trabajos.js';
 import { useEstadoEnUrl, useBuscadorEnUrl, paginaDeUrl } from '../../hooks/useNavegacion.js';
 import TrabajoForm from './TrabajoForm.jsx';
@@ -17,7 +17,7 @@ import TrabajoForm from './TrabajoForm.jsx';
 const MES_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 export default function TrabajoList() {
-  const { canManageTrabajos, canDeleteAny } = useAuth();
+  const { canManageTrabajos, hasPermission } = useAuth();
   const { notify } = useNotification();
   const navigate   = useNavigate();
 
@@ -303,7 +303,7 @@ export default function TrabajoList() {
                             </p>
                           )}
                         </div>
-                        {canDeleteAny() && (
+                        {hasPermission(PERMISSIONS.BORRAR_REGISTROS) && (
                           <button
                             onClick={(e) => { e.stopPropagation(); setDeleteId(t.id); }}
                             className="btn-ghost text-xs px-2 py-1 text-bad-600 hover:bg-bad-50 flex-shrink-0"

@@ -324,7 +324,7 @@ describe('asignaciones.controller', () => {
     // revise la oficina (admin, gestor, superadmin), nunca un coordinador ni
     // quien va en la ambulancia.
     describe('revisión del fin del evento', () => {
-      const ADMIN = { id: 1, roles: ['administrador'], permissions: ['manage_trabajos'] };
+      const ADMIN = { id: 1, roles: ['administrador'], permissions: ['manage_trabajos', 'revisar_fin_evento'] };
       const FIN = new Date('2026-10-11T18:00:00Z');
       const cierreA = (min, seg = 0) => new Date(FIN.getTime() + min * 60000 + seg * 1000);
 
@@ -396,7 +396,7 @@ describe('asignaciones.controller', () => {
 
       it('la ven gestor y superadmin', async () => {
         for (const roles of [['gestor'], ['superadmin']]) {
-          const data = await leer({ finalizado_at: cierreA(3) }, { id: 1, roles, permissions: ['manage_trabajos'] });
+          const data = await leer({ finalizado_at: cierreA(3) }, { id: 1, roles, permissions: ['manage_trabajos', 'revisar_fin_evento'] });
           expect(data.revisar_fin_evento.motivo).toBe('pegado');
         }
       });
@@ -415,7 +415,7 @@ describe('asignaciones.controller', () => {
         expect(data).not.toHaveProperty('revisar_fin_evento');
       });
 
-      it('va por rol, no por permiso: MANAGE_TRABAJOS sin rol de oficina no la ve', async () => {
+      it('va por el permiso revisar_fin_evento: MANAGE_TRABAJOS solo no la ve', async () => {
         const data = await leer({ finalizado_at: cierreA(3) },
           { id: 1, roles: ['tecnico'], permissions: ['manage_trabajos'] });
         expect(data).not.toHaveProperty('revisar_fin_evento');
@@ -2507,7 +2507,7 @@ describe('asignaciones.controller', () => {
     });
 
     it('el listado de la oficina marca y filtra las de fin del evento a revisar', async () => {
-      const gestor = { id: 3, roles: ['gestor'], permissions: ['manage_trabajos'] };
+      const gestor = { id: 3, roles: ['gestor'], permissions: ['manage_trabajos', 'revisar_fin_evento'] };
       query.mockResolvedValueOnce([[{ total: 1 }]]);
       query.mockResolvedValueOnce([[{ id: 1, revisar_fin_evento: 'pegado' }]]);
       const res = mockRes();
@@ -2785,7 +2785,7 @@ function allTiposRow() {
 // igual, y con la cola de mockResolvedValueOnce cualquiera de ellas
 // desplazaría todas las siguientes.
 describe('asignación dentro de un trabajo (v33)', () => {
-  const ADMIN = { id: 1, username: 'admin', roles: ['administrador'], permissions: ['manage_trabajos'] };
+  const ADMIN = { id: 1, username: 'admin', roles: ['administrador'], permissions: ['manage_trabajos', 'revisar_fin_evento'] };
   const COORD = { id: 5, username: 'coord', roles: [], permissions: [] };
   const AJENO = { id: 99, username: 'nadie', roles: ['tecnico'], permissions: [] };
   const T0    = Date.now();
@@ -2855,7 +2855,7 @@ describe('asignación dentro de un trabajo (v33)', () => {
     it('la marca de fin del evento pegado al cierre no llega a un coordinador, aunque gestione', async () => {
       const fin = new Date('2026-10-11T18:00:00Z');
       bd([], { asig: fila({ estado: 'finalizada', fin_servicio_at: fin, finalizado_at: new Date(fin.getTime() + 5 * 60000) }) });
-      const coordGestor = { id: 6, roles: ['gestor'], permissions: ['manage_trabajos'] };
+      const coordGestor = { id: 6, roles: ['gestor'], permissions: ['manage_trabajos', 'revisar_fin_evento'] };
       const res = mockRes();
       await getAsignacion(mockReq({ params: { id: '10' }, user: coordGestor }), res, mockNext());
       expect(res._json.data).not.toHaveProperty('revisar_fin_evento');

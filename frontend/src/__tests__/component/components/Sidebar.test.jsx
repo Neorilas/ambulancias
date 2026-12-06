@@ -1,23 +1,32 @@
 import React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 // Qué entradas enseña el menú según rol y flags. El menú del técnico (sin
 // acceso de gestión) llevaba «Mis asignaciones» con `show: true` fijo: con el
 // flag apagado en PRO se veía igual y la guardia lo devolvía a la portada.
-const estado = vi.hoisted(() => ({ gestion: false, features: [] }));
+const estado = vi.hoisted(() => ({ gestion: false, features: [], roles: null, permisos: [] }));
 
-vi.mock('../../../context/AuthContext.jsx', () => ({
-  useAuth: () => ({
-    canAccessGestion: () => estado.gestion,
-    canManageUsers: () => estado.gestion,
-    canManageVehicles: () => estado.gestion,
-    canManageTrabajos: () => estado.gestion,
-    isAdmin: () => estado.gestion,
-    isSuperAdmin: () => false,
-  }),
-}));
+// Con `estado.roles` el mock se comporta como el contexto de verdad (matriz
+// perfil × entradas del menú); sin él, `estado.gestion` apaga/enciende todo.
+vi.mock('../../../context/AuthContext.jsx', () => {
+  const porRol = (...nombres) => estado.roles.some((r) => nombres.includes(r));
+  const sup = () => (estado.roles ? estado.roles.includes('superadmin') : false);
+  const perm = (p) => (estado.roles ? (sup() || estado.permisos.includes(p)) : estado.gestion);
+  return {
+    useAuth: () => ({
+      canAccessGestion: () => (estado.roles ? porRol('administrador', 'gestor', 'superadmin') : estado.gestion),
+      canManageUsers: () => perm('manage_users'),
+      canManageVehicles: () => perm('manage_vehicles'),
+      canManageTrabajos: () => perm('manage_trabajos'),
+      isAdmin: () => (estado.roles ? porRol('administrador') : estado.gestion),
+      isSuperAdmin: sup,
+      hasRole: (r) => (estado.roles ? estado.roles.includes(r) : false),
+      hasPermission: (p) => perm(p),
+    }),
+  };
+});
 vi.mock('../../../context/FeaturesContext.jsx', () => ({
   useFeatures: () => ({ isFeatureEnabled: (f) => estado.features.includes(f) }),
 }));
@@ -35,6 +44,7 @@ vi.mock('../../../services/chat.service.js', () => ({
 import Sidebar from '../../../components/Layout/Sidebar.jsx';
 import { reposicionService } from '../../../services/reposicion.service.js';
 import { chatService } from '../../../services/chat.service.js';
+import { PERFILES, rolesDePerfil, permisosDe } from '../../helpers/permisosPorRol.js';
 
 const pintar = () => render(<MemoryRouter><Sidebar isOpen onClose={() => {}} /></MemoryRouter>);
 
@@ -166,5 +176,45 @@ describe('Sidebar: «Chat» con los mensajes sin leer', () => {
     pintar();
     expect(screen.queryByRole('link', { name: /Chat/ })).not.toBeInTheDocument();
     expect(chatService.noLeidos).not.toHaveBeenCalled();
+  });
+});
+
+// Matriz perfil × entradas del menú (v55: nadie gana ni pierde). Flags todos
+// encendidos; se escribió contra el menú por rol y tiene que seguir igual con
+// el menú por permiso.
+describe('Sidebar: entradas por perfil', () => {
+  const TODOS = ['menu_dashboard', 'menu_trabajos', 'menu_vehiculos', 'menu_usuarios', 'menu_asignaciones',
+    'menu_alertas', 'menu_informes', 'menu_facturas', 'menu_almacen', 'menu_reposicion', 'menu_flota',
+    'menu_mis_trabajos', 'menu_mis_asignaciones', 'menu_chat'];
+  const PERSONAL = ['Mis trabajos', 'Chat', 'Mis asignaciones'];
+  const GESTION = ['Dashboard', ...PERSONAL, 'Vehículos', 'Asignaciones', 'Trabajos', 'Usuarios', 'Reposición'];
+  const ADMIN = ['Mapa de flota', 'Alertas', 'Informes', 'Facturas', 'Almacén'];
+  const TODAS = [...GESTION, ...ADMIN, 'Superadmin'];
+
+  const esperadas = (perfil) => {
+    const roles = rolesDePerfil(perfil);
+    if (roles.includes('superadmin')) return TODAS;
+    if (roles.includes('administrador')) return [...GESTION, ...ADMIN];
+    if (roles.includes('gestor')) return GESTION;
+    return PERSONAL;
+  };
+
+  beforeEach(() => {
+    estado.gestion = false;
+    estado.features = TODOS;
+    reposicionService.pendientes.mockReset();
+    reposicionService.pendientes.mockResolvedValue(0);
+    chatService.noLeidos.mockReset();
+    chatService.noLeidos.mockResolvedValue(0);
+  });
+  afterEach(() => { estado.roles = null; estado.permisos = []; });
+
+  it.each(PERFILES)('perfil «%s»', async (perfil) => {
+    estado.roles = rolesDePerfil(perfil);
+    estado.permisos = permisosDe(estado.roles);
+    pintar();
+    await act(async () => {});
+    const visibles = TODAS.filter((label) => screen.queryByRole('link', { name: new RegExp(`^${label}`) }));
+    expect(visibles.sort()).toEqual([...esperadas(perfil)].sort());
   });
 });

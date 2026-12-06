@@ -41,12 +41,13 @@ import { AuthProvider }         from '../../../context/AuthContext.jsx';
 import { FeaturesProvider }     from '../../../context/FeaturesContext.jsx';
 import { PREFIJO }              from '../../../utils/sessionStorage.js';
 import VehicleHistory           from '../../../pages/vehicles/VehicleHistory.jsx';
+import { permisosDe } from '../../helpers/permisosPorRol.js';
 
 /** Deja en sesion un administrador con permiso para editar la flota. */
 function sesionConPermiso() {
   localStorage.setItem(PREFIJO + 'accessToken', 'tok');
   localStorage.setItem(PREFIJO + 'user', JSON.stringify({
-    id: 1, username: 'admin', roles: ['administrador'], permissions: ['manage_vehicles'],
+    id: 1, username: 'admin', roles: ['administrador'], permissions: permisosDe(['administrador']),
   }));
 }
 
@@ -745,7 +746,7 @@ describe('VehicleHistory · facturas de mantenimiento', () => {
   it('quien no es administración no ve ni pide facturas', async () => {
     localStorage.setItem(PREFIJO + 'accessToken', 'tok');
     localStorage.setItem(PREFIJO + 'user', JSON.stringify({
-      id: 2, username: 'gestor', roles: ['gestor'], permissions: ['manage_vehicles'],
+      id: 2, username: 'gestor', roles: ['gestor'], permissions: permisosDe(['gestor']),
     }));
     montar(['/vehiculos/7?tab=revisiones']);
 

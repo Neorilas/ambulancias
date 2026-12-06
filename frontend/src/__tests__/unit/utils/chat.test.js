@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  contadorChat, esAdministracion, etiquetaDia, agruparPorDia, unirMensajes, ultimoId,
+  contadorChat, etiquetaDia, agruparPorDia, unirMensajes, ultimoId,
   vistaPrevia, textoDestinatarios, destinatariosDifusion, claveConversacion,
 } from '../../../utils/chat.js';
 
@@ -11,15 +11,6 @@ describe('utils/chat', () => {
     expect(contadorChat(7)).toBe('7');
     expect(contadorChat(99)).toBe('99');
     expect(contadorChat(100)).toBe('99+');
-  });
-
-  it('esAdministracion: administrador, gestor y superadmin; el resto no', () => {
-    expect(esAdministracion(['gestor'])).toBe(true);
-    expect(esAdministracion(['tecnico', 'administrador'])).toBe(true);
-    expect(esAdministracion(['superadmin'])).toBe(true);
-    expect(esAdministracion(['tecnico', 'medico'])).toBe(false);
-    expect(esAdministracion([])).toBe(false);
-    expect(esAdministracion(undefined)).toBe(false);
   });
 
   it('etiquetaDia: Hoy, Ayer o la fecha', () => {
@@ -69,13 +60,13 @@ describe('utils/chat', () => {
     expect(textoDestinatarios(null)).toBe('');
   });
 
-  it('destinatariosDifusion: activos, sin rol de Administración, incluidos los sin rol', () => {
+  it('destinatariosDifusion: activos y que no son Administración (administracion_chat lo calcula el backend), incluidos los sin rol', () => {
     const us = [
-      { id: 1, activo: true, roles: [] },
-      { id: 2, activo: true, roles: ['tecnico'] },
-      { id: 3, activo: false, roles: ['tecnico'] },
-      { id: 4, activo: true, roles: ['gestor'] },
-      { id: 5, activo: true, roles: ['tecnico', 'administrador'] },
+      { id: 1, activo: true, roles: [], administracion_chat: 0 },
+      { id: 2, activo: true, roles: ['tecnico'], administracion_chat: 0 },
+      { id: 3, activo: false, roles: ['tecnico'], administracion_chat: 0 },
+      { id: 4, activo: true, roles: ['gestor'], administracion_chat: 1 },
+      { id: 5, activo: true, roles: ['tecnico', 'administrador'], administracion_chat: 1 },
       { id: 6, activo: true },
     ];
     expect(destinatariosDifusion(us).map(u => u.id)).toEqual([1, 2, 6]);

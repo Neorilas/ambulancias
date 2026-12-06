@@ -300,6 +300,39 @@ async function descruzarFlota() {
   }
 }
 
+// Permisos que crea la v55 (nombre, descripción que se ve en /admin) y a qué
+// roles se reparte cada uno. Exportados para que los use el test de coherencia.
+const PERMISOS_V55 = [
+  ['administrar_usuarios', 'Crear roles, resetear contraseñas, activar, desactivar y borrar usuarios; repartir cualquier rol salvo superadmin'],
+  ['borrar_registros',     'Borrar vehículos y revisiones; enseña el botón de borrar trabajos (la API de borrar trabajos sigue con manage_trabajos)'],
+  ['ver_alertas',          'Alertas de ITV, ITS, tarjeta y mantenimiento (pantalla y avisos)'],
+  ['ver_informes',         'Informes para administración'],
+  ['ver_facturas',         'Facturas de proveedores y de mantenimiento'],
+  ['gestionar_almacen',    'Almacén de material'],
+  ['ver_mapa_flota',       'Mapa de flota y recorridos (además del flag menu_flota)'],
+  ['inicio_en_trabajos',   'Entrar en la app por la lista de Trabajos'],
+  ['ver_panel_gestion',    'Menú de gestión, Dashboard y lista de Trabajos'],
+  ['reponer_material',     'Reposición del material gastado'],
+  ['chat_administracion',  'Ser Administración en el chat: ver todos, escribir a cualquiera y difundir'],
+  ['revisar_fin_evento',   'Ver la marca «A revisar» del fin del evento'],
+  ['trabajo_de_campo',     'Personal que sale con la ambulancia (fotos del vehículo que lleva)'],
+];
+const REPARTO_V55 = {
+  administrar_usuarios: ['administrador'],
+  borrar_registros:     ['administrador'],
+  ver_alertas:          ['administrador'],
+  ver_informes:         ['administrador'],
+  ver_facturas:         ['administrador'],
+  gestionar_almacen:    ['administrador'],
+  ver_mapa_flota:       ['administrador'],
+  inicio_en_trabajos:   ['administrador'],
+  ver_panel_gestion:    ['administrador', 'gestor'],
+  reponer_material:     ['administrador', 'gestor'],
+  chat_administracion:  ['administrador', 'gestor'],
+  revisar_fin_evento:   ['administrador', 'gestor'],
+  trabajo_de_campo:     ['tecnico', 'enfermero', 'medico', 'tes_conductor'],
+};
+
 const TODAS_LAS_MIGRACIONES = [
   // ── v2..v8 ────────────────────────────────────────────────────────────────
   // Estas migraciones vivían solo como .sql en /database y se aplicaron a mano
@@ -1974,6 +2007,46 @@ const TODAS_LAS_MIGRACIONES = [
       }
     },
   },
+  // v55 — Permisos en BD para TODO el control de acceso (MAPA_CODIGO.md §6.4).
+  // Aditiva: los 5 permisos de v4 conservan su nombre y los 13 nuevos solo
+  // existen para el código nuevo; el anterior los ignora. El reparto se hace
+  // por permiso y solo si ningún rol lo tiene aún, para no resucitar lo que
+  // alguien revoque a mano (la trampa de v4 y v10).
+  {
+    name: 'v55_permisos_bd',
+    description: 'Permisos en BD para todo el control de acceso (el código deja de mirar nombres de rol)',
+    async run() {
+      for (const [nombre, descripcion] of PERMISOS_V55) {
+        await query('INSERT IGNORE INTO permissions (nombre, descripcion) VALUES (?, ?)', [nombre, descripcion]);
+      }
+      for (const [permiso, roles] of Object.entries(REPARTO_V55)) {
+        const [ya] = await query(
+          `SELECT COUNT(*) AS c FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
+            WHERE p.nombre = ?`, [permiso]);
+        if (Number(ya[0]?.c) > 0) continue;
+        await query(
+          `INSERT IGNORE INTO role_permissions (role_id, permission_id)
+           SELECT r.id, p.id FROM roles r JOIN permissions p ON p.nombre = ?
+            WHERE r.nombre IN (${roles.map(() => '?').join(',')})`, [permiso, ...roles]);
+      }
+      // El superadmin pasa por código; la fila es para que /admin lo pinte entero.
+      await query(`INSERT IGNORE INTO role_permissions (role_id, permission_id)
+                   SELECT r.id, p.id FROM roles r, permissions p
+                    WHERE r.nombre = 'superadmin' AND p.nombre <> 'trabajo_de_campo'`);
+      // Con la v55 las rutas de gestión piden los permisos de v4 en vez del rol:
+      // si administrador o gestor no los tienen, perderían acceso. No se
+      // arregla solo (sería dar acceso); se avisa.
+      const [faltan] = await query(
+        `SELECT r.nombre, COUNT(DISTINCT p.id) AS n FROM roles r
+           LEFT JOIN role_permissions rp ON rp.role_id = r.id
+           LEFT JOIN permissions p ON p.id = rp.permission_id
+                AND p.nombre IN ('manage_vehicles','manage_users','manage_trabajos','view_all_trabajos','manage_incidencias')
+          WHERE r.nombre IN ('administrador','gestor') GROUP BY r.id`);
+      for (const f of faltan) {
+        if (Number(f.n) < 5) logger.warn(`v55: el rol ${f.nombre} no tiene los 5 permisos de gestión de v4 (${f.n}/5): revisar role_permissions`);
+      }
+    },
+  },
 ];
 
 // Corte de la v48: lo cerrado antes de esta fecha (UTC) se da por repuesto.
@@ -2041,4 +2114,4 @@ async function runMigrations(lista = MIGRATIONS) {
   return { aplicadas, fallida: null };
 }
 
-module.exports = { runMigrations, MIGRATIONS, TODAS_LAS_MIGRACIONES, PENDIENTES_DE_TANDA, ensureColumn };
+module.exports = { runMigrations, MIGRATIONS, TODAS_LAS_MIGRACIONES, PENDIENTES_DE_TANDA, ensureColumn, REPARTO_V55, PERMISOS_V55 };

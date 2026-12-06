@@ -11,6 +11,7 @@ const { listUsers, getUser, createUser, updateUser, deleteUser, resetPassword, l
 const { logAudit } = require('../../../services/auditoria.service');
 const { comparePassword, validatePasswordStrength } = require('../../../utils/password.utils');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
+const { permisosDe } = require('../../helpers/permisosPorRol');
 
 describe('users.controller', () => {
   beforeEach(() => jest.clearAllMocks());
@@ -24,7 +25,7 @@ describe('users.controller', () => {
         { id: 2, username: 'tec', roles: 'tecnico' },
       ]]);
 
-      const req = mockReq({ query: { page: 1, limit: 10 }, user: { roles: ['administrador'] } });
+      const req = mockReq({ query: { page: 1, limit: 10 }, user: { roles: ['administrador'], permissions: permisosDe(['administrador']) } });
       const res = mockRes();
       await listUsers(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
@@ -35,7 +36,7 @@ describe('users.controller', () => {
       query.mockResolvedValueOnce([[{ total: 1 }]]);
       query.mockResolvedValueOnce([[{ id: 1, username: 'admin', roles: 'administrador' }]]);
 
-      const req = mockReq({ query: { search: 'admin' }, user: { roles: ['administrador'] } });
+      const req = mockReq({ query: { search: 'admin' }, user: { roles: ['administrador'], permissions: permisosDe(['administrador']) } });
       const res = mockRes();
       await listUsers(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
@@ -45,7 +46,7 @@ describe('users.controller', () => {
       query.mockResolvedValueOnce([[{ total: 1 }]]);
       query.mockResolvedValueOnce([[{ id: 2, username: 'tec', roles: 'tecnico' }]]);
 
-      const req = mockReq({ query: { role: 'tecnico' }, user: { roles: ['administrador'] } });
+      const req = mockReq({ query: { role: 'tecnico' }, user: { roles: ['administrador'], permissions: permisosDe(['administrador']) } });
       const res = mockRes();
       await listUsers(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
@@ -57,7 +58,7 @@ describe('users.controller', () => {
       query.mockResolvedValueOnce([[{ total: 1 }]]);
       query.mockResolvedValueOnce([[{ id: 9, username: 'nuevo', roles: null }]]);
 
-      const req = mockReq({ query: { role: 'sin-rol' }, user: { roles: ['administrador'] } });
+      const req = mockReq({ query: { role: 'sin-rol' }, user: { roles: ['administrador'], permissions: permisosDe(['administrador']) } });
       const res = mockRes();
       await listUsers(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
@@ -69,7 +70,7 @@ describe('users.controller', () => {
       query.mockResolvedValueOnce([[{ total: 0 }]]);
       query.mockResolvedValueOnce([[]]);
 
-      const req = mockReq({ query: { role: ['tecnico', 'medico'] }, user: { roles: ['administrador'] } });
+      const req = mockReq({ query: { role: ['tecnico', 'medico'] }, user: { roles: ['administrador'], permissions: permisosDe(['administrador']) } });
       const res = mockRes();
       await listUsers(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
@@ -80,7 +81,7 @@ describe('users.controller', () => {
       query.mockResolvedValueOnce([[{ total: 1 }]]);
       query.mockResolvedValueOnce([[{ id: 3, username: 'deleted_user__del_3', roles: null, deleted_at: new Date() }]]);
 
-      const req = mockReq({ query: { deleted: 'true' }, user: { roles: ['administrador'] } });
+      const req = mockReq({ query: { deleted: 'true' }, user: { roles: ['administrador'], permissions: permisosDe(['administrador']) } });
       const res = mockRes();
       await listUsers(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
@@ -126,7 +127,7 @@ describe('users.controller', () => {
 
       const req = mockReq({
         body: { username: 'nuevo', password: 'Test1234!x', nombre: 'Nuevo', apellidos: 'User', dni: '11111111A', roles: ['tecnico'] },
-        user: { id: 1, username: 'admin' },
+        user: { id: 1, username: 'admin', roles: ['administrador'], permissions: permisosDe(['administrador']) },
         ip: '1.1.1.1',
       });
       const res = mockRes();
@@ -140,7 +141,7 @@ describe('users.controller', () => {
 
       const req = mockReq({
         body: { username: 'dup', password: 'Test1234!x', nombre: 'X', apellidos: 'Y', dni: '11111111A' },
-        user: { id: 1 },
+        user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']) },
       });
       const res = mockRes();
       await createUser(req, res, mockNext());
@@ -151,7 +152,7 @@ describe('users.controller', () => {
       const res = mockRes();
       await createUser(mockReq({
         body: { username: 'nuevo', password: 'short', nombre: 'N', apellidos: 'U', dni: '22222222B' },
-        user: { id: 1 },
+        user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']) },
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(422);
     });
@@ -161,7 +162,7 @@ describe('users.controller', () => {
       await createUser(mockReq({
         body: { username: 'nuevo', password: 'Test1234!x', nombre: 'N', apellidos: 'U',
                 dni: '44444444D', roles: ['superadmin'] },
-        user: { id: 1, username: 'admin', roles: ['administrador'] },
+        user: { id: 1, username: 'admin', roles: ['administrador'], permissions: permisosDe(['administrador']) },
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(403);
       expect(query).not.toHaveBeenCalled();
@@ -180,7 +181,7 @@ describe('users.controller', () => {
 
       const req = mockReq({
         body: { username: 'noroles', password: 'Test1234!x', nombre: 'No', apellidos: 'Roles', dni: '33333333C', roles: [] },
-        user: { id: 1, username: 'admin' },
+        user: { id: 1, username: 'admin', roles: ['administrador'], permissions: permisosDe(['administrador']) },
         ip: '1.1.1.1',
       });
       const res = mockRes();
@@ -202,7 +203,7 @@ describe('users.controller', () => {
       const req = mockReq({
         params: { id: '2' },
         body: { email: 'new@a.com' },
-        user: { id: 1, roles: ['administrador'], username: 'admin' },
+        user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']), username: 'admin' },
         ip: '1.1.1.1',
       });
       const res = mockRes();
@@ -213,7 +214,7 @@ describe('users.controller', () => {
     it('returns 404 when not found', async () => {
       query.mockResolvedValueOnce([[]]); // not found
 
-      const req = mockReq({ params: { id: '999' }, body: { nombre: 'X' }, user: { id: 1, roles: ['administrador'] } });
+      const req = mockReq({ params: { id: '999' }, body: { nombre: 'X' }, user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']) } });
       const res = mockRes();
       await updateUser(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(404);
@@ -221,11 +222,12 @@ describe('users.controller', () => {
 
     it('returns 403 when gestor tries to modify an administrador', async () => {
       query.mockResolvedValueOnce([[{ id: 2, activo: 1, roles: 'administrador' }]]); // target is admin
+      query.mockResolvedValueOnce([[{ nombre: 'administrador' }]]); // rolesDeMando(['administrador'])
 
       const req = mockReq({
         params: { id: '2' },
         body: { nombre: 'X' },
-        user: { id: 3, roles: ['gestor'], username: 'gestor1' },
+        user: { id: 3, roles: ['gestor'], permissions: permisosDe(['gestor']), username: 'gestor1' },
       });
       const res = mockRes();
       await updateUser(req, res, mockNext());
@@ -234,15 +236,18 @@ describe('users.controller', () => {
 
     it('returns 403 when gestor tries to assign administrador role', async () => {
       query.mockResolvedValueOnce([[{ id: 4, activo: 1, roles: 'tecnico' }]]); // target is tecnico
+      query.mockResolvedValueOnce([[]]);                            // rolesDeMando(['tecnico']) → ninguno
+      query.mockResolvedValueOnce([[{ nombre: 'administrador' }]]); // rolesDeMando(['administrador'])
 
       const req = mockReq({
         params: { id: '4' },
         body: { roles: ['administrador'] },
-        user: { id: 3, roles: ['gestor'], username: 'gestor1' },
+        user: { id: 3, roles: ['gestor'], permissions: permisosDe(['gestor']), username: 'gestor1' },
       });
       const res = mockRes();
       await updateUser(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(403);
+      expect(res._json.message).toMatch(/No puedes asignar administrador/);
     });
 
     it('returns 403 when gestor tries to assign superadmin role (SEC-01)', async () => {
@@ -251,7 +256,7 @@ describe('users.controller', () => {
       const req = mockReq({
         params: { id: '4' },
         body: { roles: ['gestor', 'superadmin'] },
-        user: { id: 4, roles: ['gestor'], username: 'gestor1' },
+        user: { id: 4, roles: ['gestor'], permissions: permisosDe(['gestor']), username: 'gestor1' },
       });
       const res = mockRes();
       await updateUser(req, res, mockNext());
@@ -265,7 +270,7 @@ describe('users.controller', () => {
       const req = mockReq({
         params: { id: '2' },
         body: { roles: ['superadmin'] },
-        user: { id: 1, roles: ['administrador'], username: 'admin' },
+        user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']), username: 'admin' },
       });
       const res = mockRes();
       await updateUser(req, res, mockNext());
@@ -279,7 +284,7 @@ describe('users.controller', () => {
       const req = mockReq({
         params: { id: '9' },
         body: { nombre: 'Secuestrado' },
-        user: { id: 1, roles: ['administrador'], username: 'admin' },
+        user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']), username: 'admin' },
       });
       const res = mockRes();
       await updateUser(req, res, mockNext());
@@ -300,7 +305,7 @@ describe('users.controller', () => {
       const req = mockReq({
         params: { id: '2' },
         body: { roles: ['superadmin'] },
-        user: { id: 1, roles: ['superadmin'], username: 'root' },
+        user: { id: 1, roles: ['superadmin'], permissions: permisosDe(['superadmin']), username: 'root' },
         ip: '1.1.1.1',
       });
       const res = mockRes();
@@ -319,7 +324,7 @@ describe('users.controller', () => {
       const req = mockReq({
         params: { id: '2' },
         body: { roles: ['rol_inventado'] },
-        user: { id: 1, roles: ['administrador'], username: 'admin' },
+        user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']), username: 'admin' },
       });
       const res = mockRes();
       const next = mockNext();
@@ -338,7 +343,7 @@ describe('users.controller', () => {
       const req = mockReq({
         params: { id: '2' },
         body: { password: 'NewPass123!' },
-        user: { id: 1, roles: ['administrador'], username: 'admin' },
+        user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']), username: 'admin' },
         ip: '1.1.1.1',
       });
       const res = mockRes();
@@ -357,7 +362,7 @@ describe('users.controller', () => {
       const req = mockReq({
         params: { id: '2' },
         body: { password: 'x' }, // weak password
-        user: { id: 1, roles: ['administrador'], username: 'admin' },
+        user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']), username: 'admin' },
         ip: '1.1.1.1',
       });
       const res = mockRes();
@@ -387,7 +392,7 @@ describe('users.controller', () => {
       const req = mockReq({
         params: { id: '2' },
         body: { roles: ['enfermero'] },
-        user: { id: 1, roles: ['administrador'], username: 'admin' },
+        user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']), username: 'admin' },
         ip: '1.1.1.1',
       });
       const res = mockRes();
@@ -406,7 +411,7 @@ describe('users.controller', () => {
       const req = mockReq({
         params: { id: '2' },
         body: { activo: false },
-        user: { id: 1, roles: ['administrador'], username: 'admin' },
+        user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']), username: 'admin' },
         ip: '1.1.1.1',
       });
       const res = mockRes();
@@ -424,7 +429,7 @@ describe('users.controller', () => {
         return cb(conn);
       });
 
-      const req = mockReq({ params: { id: '2' }, user: { id: 1, username: 'admin' }, ip: '1.1.1.1' });
+      const req = mockReq({ params: { id: '2' }, user: { id: 1, username: 'admin', roles: ['administrador'], permissions: permisosDe(['administrador']) }, ip: '1.1.1.1' });
       const res = mockRes();
       await deleteUser(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
@@ -436,7 +441,7 @@ describe('users.controller', () => {
       const res = mockRes();
       await deleteUser(mockReq({
         params: { id: '9' },
-        user: { id: 1, roles: ['administrador'], username: 'admin' },
+        user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']), username: 'admin' },
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(403);
       expect(transaction).not.toHaveBeenCalled();
@@ -444,14 +449,14 @@ describe('users.controller', () => {
 
     it('returns 400 for self-deletion', async () => {
       const res = mockRes();
-      await deleteUser(mockReq({ params: { id: '1' }, user: { id: 1 } }), res, mockNext());
+      await deleteUser(mockReq({ params: { id: '1' }, user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']) } }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
     });
 
     it('returns 404 when not found', async () => {
       query.mockResolvedValueOnce([[]]); // not found
       const res = mockRes();
-      await deleteUser(mockReq({ params: { id: '999' }, user: { id: 1 } }), res, mockNext());
+      await deleteUser(mockReq({ params: { id: '999' }, user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']) } }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(404);
     });
   });
@@ -473,13 +478,13 @@ describe('users.controller', () => {
 
   // ── El gestor, siempre por debajo de su rol ────────────
   describe('gestor: solo por debajo de su rol', () => {
-    const GESTOR = { id: 3, roles: ['gestor'], username: 'gestor1' };
+    const GESTOR = { id: 3, roles: ['gestor'], permissions: permisosDe(['gestor']), username: 'gestor1' };
     const ALTA = { username: 'nuevo_tec', password: 'Una.Clave.Larga.2026', nombre: 'N', apellidos: 'T', dni: '12345678Z' };
 
     beforeEach(() => { query.mockReset(); transaction.mockReset(); });
 
     it('crea un técnico: pasa la autorización y sigue con el alta', async () => {
-      query.mockResolvedValueOnce([[]]);             // rolesConPermisos(['tecnico']) → ninguno
+      query.mockResolvedValueOnce([[]]);             // rolesDeMando(['tecnico']) → ninguno
       query.mockResolvedValueOnce([[{ id: 50 }]]);   // username/DNI ya en uso → 409
 
       const res = mockRes();
@@ -490,6 +495,7 @@ describe('users.controller', () => {
     });
 
     it.each([['gestor'], ['administrador'], ['superadmin']])('no puede crear un %s', async (rol) => {
+      query.mockResolvedValueOnce([[{ nombre: rol }]]);   // rolesDeMando([rol]): es de mando (el superadmin ya lo para antes)
       const res = mockRes();
       await createUser(mockReq({ body: { ...ALTA, roles: [rol] }, user: GESTOR }), res, mockNext());
 
@@ -497,8 +503,8 @@ describe('users.controller', () => {
       expect(transaction).not.toHaveBeenCalled();
     });
 
-    it('no puede repartir un rol creado a mano que tenga permisos', async () => {
-      query.mockResolvedValueOnce([[{ nombre: 'coordinador' }]]); // tiene permisos
+    it('no puede repartir un rol creado a mano que sea de mando (permisos de gestión)', async () => {
+      query.mockResolvedValueOnce([[{ nombre: 'coordinador' }]]); // rolesDeMando: tiene manage_trabajos
 
       const res = mockRes();
       await createUser(mockReq({ body: { ...ALTA, roles: ['coordinador'] }, user: GESTOR }), res, mockNext());
@@ -510,6 +516,7 @@ describe('users.controller', () => {
 
     it('no puede editar a otro gestor', async () => {
       query.mockResolvedValueOnce([[{ id: 8, activo: 1, roles: 'gestor' }]]);
+      query.mockResolvedValueOnce([[{ nombre: 'gestor' }]]);   // rolesDeMando(['gestor'])
 
       const res = mockRes();
       await updateUser(mockReq({ params: { id: '8' }, body: { nombre: 'X' }, user: GESTOR }), res, mockNext());
@@ -520,6 +527,7 @@ describe('users.controller', () => {
 
     it('puede guardar su propia ficha si no toca sus roles', async () => {
       query.mockResolvedValueOnce([[{ id: 3, activo: 1, roles: 'gestor' }]]);
+      query.mockResolvedValueOnce([[{ nombre: 'gestor' }]]);   // rolesDeMando(['gestor'])
       transaction.mockResolvedValueOnce(undefined);
 
       const res = mockRes();
@@ -531,6 +539,7 @@ describe('users.controller', () => {
 
     it('no puede cambiarse sus propios roles', async () => {
       query.mockResolvedValueOnce([[{ id: 3, activo: 1, roles: 'gestor' }]]);
+      query.mockResolvedValueOnce([[{ nombre: 'gestor' }]]);   // rolesDeMando(['gestor'])
 
       const res = mockRes();
       await updateUser(mockReq({ params: { id: '3' }, body: { roles: ['gestor', 'tecnico'] }, user: GESTOR }), res, mockNext());
@@ -541,8 +550,8 @@ describe('users.controller', () => {
 
     it('a un técnico puede quitarle o darle roles de campo', async () => {
       query.mockResolvedValueOnce([[{ id: 9, activo: 1, roles: 'tecnico' }]]);
-      query.mockResolvedValueOnce([[]]);   // rolesConPermisos(['tecnico']) → ninguno (los que ya tiene)
-      query.mockResolvedValueOnce([[]]);   // rolesConPermisos(['enfermero']) → ninguno
+      query.mockResolvedValueOnce([[]]);   // rolesDeMando(['tecnico']) → ninguno (los que ya tiene)
+      query.mockResolvedValueOnce([[]]);   // rolesDeMando(['enfermero']) → ninguno
       transaction.mockResolvedValueOnce(undefined);
 
       const res = mockRes();
@@ -554,7 +563,7 @@ describe('users.controller', () => {
 
     it('no puede editar ni quitar un rol propio con permisos que ya tiene el usuario (SEC-20)', async () => {
       query.mockResolvedValueOnce([[{ id: 9, activo: 1, roles: 'coordinador' }]]);
-      query.mockResolvedValueOnce([[{ nombre: 'coordinador' }]]);   // tiene manage_trabajos
+      query.mockResolvedValueOnce([[{ nombre: 'coordinador' }]]);   // de mando: tiene manage_trabajos
       const res = mockRes();
       await updateUser(mockReq({ params: { id: '9' }, body: { roles: [] }, user: GESTOR }), res, mockNext());
 
@@ -573,6 +582,7 @@ describe('users.controller', () => {
     });
 
     it.each([['Gestor'], [' gestor '], ['ADMINISTRADOR']])('mayúsculas o espacios no cuelan un rol de mando (%p)', async (rol) => {
+      query.mockResolvedValueOnce([[{ nombre: rol.trim().toLowerCase() }]]);   // rolesDeMando del nombre ya normalizado
       const res = mockRes();
       await createUser(mockReq({ body: { ...ALTA, roles: [rol] }, user: GESTOR }), res, mockNext());
 
@@ -582,13 +592,14 @@ describe('users.controller', () => {
 
     it('un administrador tampoco cuela «Superadmin» con mayúscula', async () => {
       const res = mockRes();
-      await createUser(mockReq({ body: { ...ALTA, roles: ['Superadmin'] }, user: { id: 1, roles: ['administrador'] } }), res, mockNext());
+      await createUser(mockReq({ body: { ...ALTA, roles: ['Superadmin'] }, user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']) } }), res, mockNext());
 
       expect(res.status).toHaveBeenCalledWith(403);
     });
 
     it('duplicados no se cuentan como «sin cambios» en su propia ficha', async () => {
       query.mockResolvedValueOnce([[{ id: 3, activo: 1, roles: 'gestor,tecnico' }]]);
+      query.mockResolvedValueOnce([[{ nombre: 'gestor' }]]);   // rolesDeMando(['gestor','tecnico'])
 
       const res = mockRes();
       await updateUser(mockReq({ params: { id: '3' }, body: { roles: ['gestor', 'gestor'] }, user: GESTOR }), res, mockNext());
@@ -597,32 +608,135 @@ describe('users.controller', () => {
       expect(transaction).not.toHaveBeenCalled();
     });
 
-    it('listRoles solo le ofrece los roles que puede repartir', async () => {
+    it('listRoles solo le ofrece los roles que puede repartir (los que no son de mando; tecnico sí)', async () => {
       query.mockResolvedValueOnce([[
-        { id: 1, nombre: 'administrador', descripcion: '', con_permisos: 1 },
-        { id: 2, nombre: 'gestor',        descripcion: '', con_permisos: 1 },
-        { id: 3, nombre: 'tecnico',       descripcion: '', con_permisos: 0 },
-        { id: 4, nombre: 'coordinador',   descripcion: '', con_permisos: 1 },
-        { id: 5, nombre: 'enfermero',     descripcion: '', con_permisos: 0 },
+        { id: 1, nombre: 'administrador', descripcion: '', de_mando: 1 },
+        { id: 2, nombre: 'gestor',        descripcion: '', de_mando: 1 },
+        { id: 3, nombre: 'tecnico',       descripcion: '', de_mando: 0 },
+        { id: 4, nombre: 'coordinador',   descripcion: '', de_mando: 1 },
+        { id: 5, nombre: 'enfermero',     descripcion: '', de_mando: 0 },
       ]]);
 
       const res = mockRes();
       await listRoles(mockReq({ user: GESTOR }), res, mockNext());
 
       expect(res._json.data.map(r => r.nombre)).toEqual(['tecnico', 'enfermero']);
-      expect(res._json.data[0]).not.toHaveProperty('con_permisos');
+      expect(res._json.data[0]).toMatchObject({ de_mando: false });
+      // El SQL calcula de_mando con el permiso de campo fuera: no cuenta como mando
+      expect(query.mock.calls[0][0]).toContain("NOT IN ('trabajo_de_campo')");
     });
 
     it('al administrador listRoles le ofrece todos', async () => {
       query.mockResolvedValueOnce([[
-        { id: 1, nombre: 'administrador', descripcion: '', con_permisos: 1 },
-        { id: 3, nombre: 'tecnico',       descripcion: '', con_permisos: 0 },
+        { id: 1, nombre: 'administrador', descripcion: '', de_mando: 1 },
+        { id: 3, nombre: 'tecnico',       descripcion: '', de_mando: 0 },
       ]]);
 
       const res = mockRes();
-      await listRoles(mockReq({ user: { id: 1, roles: ['administrador'] } }), res, mockNext());
+      await listRoles(mockReq({ user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']) } }), res, mockNext());
 
       expect(res._json.data).toHaveLength(2);
+    });
+  });
+
+  // ── Salvaguarda: la app no se queda sin superadmin ──────
+  describe('último superadmin', () => {
+    const ROOT = { id: 1, roles: ['superadmin'], permissions: permisosDe(['superadmin']), username: 'root' };
+    const MSG = 'No se puede dejar la aplicación sin ningún superadministrador activo';
+    beforeEach(() => { query.mockReset(); transaction.mockReset(); });
+
+    it('quitar el rol superadmin al único superadmin → 409, sin UPDATE', async () => {
+      query.mockResolvedValueOnce([[{ id: 2, activo: 1, roles: 'superadmin' }]]);
+      query.mockResolvedValueOnce([[{ id: 2 }]]);   // otrosSuperadminsActivos: solo él
+      const res = mockRes();
+      await updateUser(mockReq({ params: { id: '2' }, body: { roles: ['administrador'] }, user: ROOT }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(res._json.message).toBe(MSG);
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it('desactivar al único superadmin → 409; con otro superadmin activo → 200', async () => {
+      query.mockResolvedValueOnce([[{ id: 2, activo: 1, roles: 'superadmin' }]]);
+      query.mockResolvedValueOnce([[{ id: 2 }]]);
+      const res = mockRes();
+      await updateUser(mockReq({ params: { id: '2' }, body: { activo: false }, user: ROOT }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(transaction).not.toHaveBeenCalled();
+
+      query.mockReset();
+      query.mockResolvedValueOnce([[{ id: 2, activo: 1, roles: 'superadmin' }]]);
+      query.mockResolvedValueOnce([[{ id: 2 }, { id: 3 }]]);   // queda otro
+      query.mockResolvedValueOnce([[{ id: 2, username: 'x', roles: 'superadmin', activo: 0 }]]);
+      const execute = jest.fn().mockResolvedValue([[{ id: 2 }, { id: 3 }]]);
+      transaction.mockImplementation(async (cb) => cb({ execute }));
+      const res2 = mockRes();
+      await updateUser(mockReq({ params: { id: '2' }, body: { activo: false }, user: ROOT }), res2, mockNext());
+      expect(res2.status).toHaveBeenCalledWith(200);
+      expect(query.mock.calls[1][1]).toEqual(['superadmin']);
+      // la segunda comprobación, dentro de la transacción y con bloqueo
+      expect(execute.mock.calls[0][0]).toMatch(/FOR UPDATE$/);
+    });
+
+    it('no consulta nada extra si el objetivo no es superadmin', async () => {
+      query.mockResolvedValueOnce([[{ id: 2, activo: 1, roles: 'tecnico' }]]);
+      query.mockResolvedValueOnce([[{ id: 2, username: 'x', roles: 'tecnico', activo: 0 }]]);
+      transaction.mockImplementation(async (cb) => cb({ execute: jest.fn().mockResolvedValue([]) }));
+      const res = mockRes();
+      await updateUser(mockReq({ params: { id: '2' }, body: { activo: false }, user: ROOT }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(query.mock.calls.some(c => /JOIN roles r/.test(c[0]) && c[1]?.[0] === 'superadmin')).toBe(false);
+    });
+
+    it('carrera: la comprobación previa ve otro superadmin, pero dentro de la transacción ya no → 409', async () => {
+      query.mockResolvedValueOnce([[{ id: 2, activo: 1, roles: 'superadmin' }]]);
+      query.mockResolvedValueOnce([[{ id: 2 }, { id: 3 }]]);   // previa: queda el 3
+      const execute = jest.fn().mockResolvedValueOnce([[{ id: 2 }]]);   // con bloqueo: el 3 ya no
+      transaction.mockImplementation(async (cb) => cb({ execute }));
+      const res = mockRes(); const next = mockNext();
+      await updateUser(mockReq({ params: { id: '2' }, body: { roles: ['administrador'] }, user: ROOT }), res, next);
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(res._json.message).toBe(MSG);
+      expect(execute).toHaveBeenCalledTimes(1);   // no llegó a ningún UPDATE
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('carrera al borrar: dentro de la transacción no queda otro → 409, sin soft delete', async () => {
+      query.mockResolvedValueOnce([[{ id: 9, roles: 'superadmin' }]]);
+      query.mockResolvedValueOnce([[{ id: 9 }, { id: 1 }]]);
+      const execute = jest.fn().mockResolvedValueOnce([[{ id: 9 }]]);
+      transaction.mockImplementation(async (cb) => cb({ execute }));
+      const res = mockRes();
+      await deleteUser(mockReq({ params: { id: '9' }, user: ROOT }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(execute).toHaveBeenCalledTimes(1);
+    });
+
+    it('borrar a un superadmin que es el último (caso artificial) → 409', async () => {
+      query.mockResolvedValueOnce([[{ id: 9, roles: 'superadmin' }]]);
+      query.mockResolvedValueOnce([[{ id: 9 }]]);
+      const res = mockRes();
+      await deleteUser(mockReq({ params: { id: '9' }, user: ROOT }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(res._json.message).toBe(MSG);
+      expect(transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  // ── Datos de otros usuarios que calcula la BD ──────────
+  describe('listUsers: columnas calculadas en SQL', () => {
+    it('trae recibe_avisos, de_mando y administracion_chat (sin parámetros nuevos)', async () => {
+      query.mockReset();
+      query.mockResolvedValueOnce([[{ total: 1 }]]);
+      query.mockResolvedValueOnce([[{ id: 2, username: 'g', roles: 'gestor', recibe_avisos: 1, de_mando: 1, administracion_chat: 1 }]]);
+      const res = mockRes();
+      await listUsers(mockReq({ query: {}, user: { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']) } }), res, mockNext());
+      const sql = query.mock.calls[1][0];
+      expect(sql).toMatch(/AS recibe_avisos/);
+      expect(sql).toMatch(/AS de_mando/);
+      expect(sql).toMatch(/AS administracion_chat/);
+      expect(sql).toContain("p_p.nombre = 'manage_trabajos'");
+      expect(sql).toContain("p_p.nombre = 'chat_administracion'");
+      expect(res._json.data[0]).toMatchObject({ recibe_avisos: 1, de_mando: 1, administracion_chat: 1 });
     });
   });
 
@@ -647,8 +761,8 @@ describe('users.controller', () => {
 
   // ── resetPassword ──────────────────────────────────────
   describe('resetPassword', () => {
-    const admin      = { id: 1, username: 'fjtamayo', roles: ['administrador'] };
-    const superAdmin = { id: 9, username: 'findelias', roles: ['superadmin'] };
+    const admin      = { id: 1, username: 'fjtamayo', roles: ['administrador'], permissions: permisosDe(['administrador']) };
+    const superAdmin = { id: 9, username: 'findelias', roles: ['superadmin'], permissions: permisosDe(['superadmin']) };
 
     /** Fila del usuario objetivo tal y como la devuelve el SELECT con GROUP_CONCAT. */
     const objetivo = (extra = {}) => ({

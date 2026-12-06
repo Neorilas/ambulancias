@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { permisosDe } from '../../helpers/permisosPorRol.js';
 
 // La App DE VERDAD, con sus rutas y su ProtectedRoute: lo que se prueba es que
 // la portada (utils/portada.js) y las guardias de App.jsx se entiendan. Si la
@@ -25,6 +26,8 @@ vi.mock('../../../context/AuthContext.jsx', () => ({
     salidaVoluntaria: false,
     hasRole: (r) => estado.roles.includes(r),
     isSuperAdmin: () => estado.roles.includes('superadmin'),
+    // Como el de verdad: el superadmin pasa siempre; el resto, por los permisos de su rol
+    hasPermission: (p) => estado.roles.includes('superadmin') || permisosDe(estado.roles).includes(p),
   }),
 }));
 vi.mock('../../../context/FeaturesContext.jsx', () => ({

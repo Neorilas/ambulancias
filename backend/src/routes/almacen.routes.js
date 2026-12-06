@@ -14,13 +14,13 @@
 const express = require('express');
 const ctrl    = require('../controllers/almacen.controller');
 const { authenticate } = require('../middleware/auth.middleware');
-const { ocultarSalvoRoles } = require('../middleware/roles.middleware');
-const { ROLES } = require('../config/constants');
+const { ocultarSinPermiso } = require('../middleware/roles.middleware');
+const { PERMISSIONS } = require('../config/constants');
 
 const router = express.Router();
 
 router.use(authenticate);
-router.use(ocultarSalvoRoles(ROLES.SUPERADMIN, ROLES.ADMINISTRADOR));
+router.use(ocultarSinPermiso(PERMISSIONS.GESTIONAR_ALMACEN));
 
 router.get('/productos', ctrl.listProductos);
 router.post('/productos', ctrl.createProducto);

@@ -136,17 +136,17 @@ tablas de abajo listan la ruta **sin** ese prefijo.
 | `/vehicles` | `vehicles.routes.js` | `vehicles.controller.js` | CRUD `/` `/:id` (GET `/` añade `incidencias_abiertas` + `incidencias_gravedad_max` y acepta `?incidencias=abiertas`, solo para admin/gestor/super — §8; GET `/:id` añade `asignaciones: {total, activa}`) · GET `/alertas` · GET `/tarjeta-transporte/proximas` · GET/POST `/:id/images` · GET `/:id/historial` · incidencias `/:id/incidencias` (+PATCH `/:vehicleId/incidencias/:incId`, POST `.../comentarios`) · revisiones `/:id/revisiones` (+PUT/DELETE `/:vehicleId/revisiones/:revId`) |
 | `/asignaciones` | `asignaciones.routes.js` | `asignaciones.controller.js` | GET `/` (`?trabajo_id=N` o `sin`, v33) · GET `/alarmas` (alarma sonora, `MANAGE_TRABAJOS`; va antes de `/:id`) · GET `/catalogo-material` y GET `/revision-material/productos` (v50: la lista de equipos a revisar; las dos van antes de `/:id`) · GET/PUT/DELETE `/:id` · POST `/` · POST `/:id/activar` · POST `/:id/llegada` · POST `/:id/revision-material` (revisión de material de inicio, v50) · POST `/:id/fin-servicio` · POST `/:id/jornadas/:jornadaId/inicio` y `/fin` (jornadas por día, v39, §6.1) · POST `/:id/finalizar` · POST `/:id/incidencias` · POST `/:id/evidencias` |
 | `/trabajos` | `trabajos.routes.js` | `trabajos.controller.js` | GET `/mis-trabajos` (una tarjeta por trabajo con `mi_asignacion`, v33; `?finalizados=1` añade los cerrados al final, §6.2) · GET `/calendario` (gestión ve todos) · GET `/mi-calendario` (lo suyo del mes, también para gestión; «Mis trabajos» → Calendario, §8) · GET `/` · CRUD `/:id` (el POST lleva `coordinador_user_id` y `asignaciones[]`, v33) · POST `/:id/cerrar` (v33: su coordinador o gestión, D3) · POST `/:id/volver-a-programado` (deshace una activación por error, `MANAGE_TRABAJOS`, §6.2) (las rutas del modelo v25 —`/vehiculos/:vehicleId/activar|finalize`, `/evidencias`, `/activar`, `/finalize`— se retiraron: §6.2) |
-| `/admin` | `admin.routes.js` | `admin.controller.js` | GET `/stats` · GET `/audit` · GET `/audit/users` · GET `/errors` (`?origen=servidor|cliente`, devuelve `stack_trace`) · POST `/impersonar/:id` (§6.3) · GET `/backups` y POST `/backups/:nombre/descarga` (`backups.controller.js`: dumps de la BD, `docs/BACKUPS.md` §9; la descarga pide la contraseña con `backupLimiter`, 5 fallos cada 15 min (los aciertos no cuentan), y avisa por push a todos los superadmin) (solo superadmin) |
+| `/admin` | `admin.routes.js` | `admin.controller.js` | GET `/stats` · GET `/roles-permisos` (qué permisos tiene cada rol, solo lectura; §6.4) · GET `/audit` · GET `/audit/users` · GET `/errors` (`?origen=servidor|cliente`, devuelve `stack_trace`) · POST `/impersonar/:id` (§6.3) · GET `/backups` y POST `/backups/:nombre/descarga` (`backups.controller.js`: dumps de la BD, `docs/BACKUPS.md` §9; la descarga pide la contraseña con `backupLimiter`, 5 fallos cada 15 min (los aciertos no cuentan), y avisa por push a todos los superadmin) (solo superadmin) |
 | `/features` | `features.routes.js` | `features.controller.js` | GET `/active` (todos) · GET `/` y PUT `/:key` (superadmin) |
 | `/push` | `push.routes.js` | `push.controller.js` | GET `/vapid-public-key` · POST `/estado` (el GET con `?endpoint=` se retiró el 2026-10-12: el endpoint en la query acababa en el log de peticiones, y en PRO no se usaba desde el 22-sep) · POST/DELETE `/subscribe` · POST `/test`. Cualquier autenticado (hasta 2026-09-25 exigía `MANAGE_TRABAJOS`); cada endpoint solo toca las suscripciones del propio usuario. **Todo `/push` da 403 impersonando** (§6.3) |
-| `/almacen` | `almacen.routes.js` | `almacen.controller.js` | GET/POST `/productos` · GET/PUT `/productos/:id` · PUT `/lotes/:id` (corregir caducidad) · POST `/lotes/:id/recuento` · POST `/productos/:id/recuento` (todos los lotes de una vez) · GET/POST `/movimientos`. **Solo administrador y superadmin, y oculto para el resto (gestor incluido): 404 como una ruta inexistente** (`ocultarSalvoRoles`), como Facturas. §2.10 |
-| `/reposicion` | `reposicion.routes.js` | `reposicion.controller.js` | GET `/?estado=pendiente|repuesto` · GET `/pendientes` (`{ pendientes }`, contador del menú: gasto + faltas) · GET `/faltas?estado=pendiente|repuesto` · POST/DELETE `/faltas/:id/repuesto` (v51, `:id` = id de la **revisión**; van antes de `/:id/repuesto`) · POST `/:id/repuesto` · DELETE `/:id/repuesto` (deshacer; `:id` = asignación). **Administrador, gestor y superadmin; oculto para el resto** (404, `ocultarSalvoRoles`; clase `oculta_gestion` en `autorizacion-rutas.test.js`). §2.11 |
-| `/chat` | `chat.routes.js` | `chat.controller.js` → `chat.service` | GET `/conversaciones?vista=administracion|trabajos|archivados` · GET `/no-leidos` (`{ total }`, contador del menú) · POST `/trabajos/:trabajoId/conversacion` · POST `/administracion/conversacion` (empleado) · POST `/administracion/:userId/conversacion` (Administración, `requireRole`) · GET/POST `/conversaciones/:id/mensajes` (`?antes=`/`?despues=`; POST con `chatLimiter`, 409 cerrado, 403 impersonando) · GET `/conversaciones/:id/participantes` (`{ participantes }`, v10.1.0) · POST `/conversaciones/:id/leido` (204) · POST `/difusiones` (Administración, `chatLimiter`). Todas con `requireFeature('menu_chat')`. Sin acceso: **404**, no 403. §2.12 |
+| `/almacen` | `almacen.routes.js` | `almacen.controller.js` | GET/POST `/productos` · GET/PUT `/productos/:id` · PUT `/lotes/:id` (corregir caducidad) · POST `/lotes/:id/recuento` · POST `/productos/:id/recuento` (todos los lotes de una vez) · GET/POST `/movimientos`. **Permiso `gestionar_almacen` (administrador y superadmin), y oculto para el resto (gestor incluido): 404 como una ruta inexistente** (`ocultarSinPermiso`), como Facturas. §2.10, §6.4 |
+| `/reposicion` | `reposicion.routes.js` | `reposicion.controller.js` | GET `/?estado=pendiente|repuesto` · GET `/pendientes` (`{ pendientes }`, contador del menú: gasto + faltas) · GET `/faltas?estado=pendiente|repuesto` · POST/DELETE `/faltas/:id/repuesto` (v51, `:id` = id de la **revisión**; van antes de `/:id/repuesto`) · POST `/:id/repuesto` · DELETE `/:id/repuesto` (deshacer; `:id` = asignación). **Permiso `reponer_material` (administrador, gestor, superadmin); oculto para el resto** (404, `ocultarSinPermiso`; clase `oculta_gestion` en `autorizacion-rutas.test.js`). §2.11 |
+| `/chat` | `chat.routes.js` | `chat.controller.js` → `chat.service` | GET `/conversaciones?vista=administracion|trabajos|archivados` · GET `/no-leidos` (`{ total }`, contador del menú) · POST `/trabajos/:trabajoId/conversacion` · POST `/administracion/conversacion` (empleado) · POST `/administracion/:userId/conversacion` (Administración, `requirePermission(chat_administracion)`) · GET/POST `/conversaciones/:id/mensajes` (`?antes=`/`?despues=`; POST con `chatLimiter`, 409 cerrado, 403 impersonando) · GET `/conversaciones/:id/participantes` (`{ participantes }`, v10.1.0) · POST `/conversaciones/:id/leido` (204) · POST `/difusiones` (Administración, `requirePermission(chat_administracion)`, `chatLimiter`). Todas con `requireFeature('menu_chat')`. Sin acceso: **404**, no 403. §2.12 |
 | `/csp-report` | `index.js` (directo) | `csp.controller.js` | POST público: informes de la CSP del frontend (`report-uri` del `.htaccess`). Solo log (`CSP: <directiva> ha bloqueado …`; la CSP es obligatoria desde 2026-10-12, §9), sin BD, URLs sin query, cada violación una vez por hora |
 | `/errores-cliente` | `index.js` (directo) | `erroresCliente.controller.js` | POST con sesión (`authenticate` + `erroresClienteLimiter`, 4/min por usuario, cuerpo ≤ 256 KB → 413, medido sobre el cuerpo **ya parseado** (`topeErroresCliente`): mirar `content-length` se esquivaba con `Transfer-Encoding: chunked`; un `express.json` en la ruta no valdría, el global de 10 MB ya ha parseado). **Tope diario: `TOPE_DIARIO` = 200 filas por usuario en 24 h**, contadas en `error_logs`; lo que pasa se descarta con 202 (un 429/503 haría que la app reintentase sin fin). Sin él, una cuenta metía ~1,3 GB al día y la tabla entra entera en cada backup. Stack recortado a 4000: lote de hasta 20 errores de la app → `error_logs` con `origen = 'cliente'`, el usuario, el user-agent y `ocurrido_at` (reloj del móvil, solo si cae en los últimos 7 días). URL sin query también en el servidor. Lo inválido se descarta (202); si había algo válido y la BD no guardó nada, **503** para que la app conserve la cola |
-| `/flota` | `flota.routes.js` | `flota.controller.js` | GET `/ubicaciones` (mapa de flota). **Superadmin siempre; administradores solo con el flag `menu_flota`** (§2.6) |
-| `/informes` | `informes.routes.js` | `informes.controller.js` | GET `/mensual?mes=YYYY-MM` (el mes + resumen del anterior y del mismo mes del año pasado) y GET `/tecnico/:userId?mes=YYYY-MM` (los servicios de un técnico con sus horas y lo que no cuadra). **Solo administrador y superadmin, por rol**: lleva el desglose nominal por técnico. El flag `menu_informes` es solo de menú (§2.7) |
-| `/facturas` | `facturas.routes.js` | `facturas.controller.js` | GET `/` (todas, sin el PDF, con su vehículo y revisión si son de mantenimiento; `?vehicle_id=N` solo las de ese vehículo) · POST `/leer` (multipart `fichero`: paso 1 de la subida, lee el PDF y devuelve los datos **sin guardar**; `uploadLimiter` + `subirPdf`) · POST `/` (multipart `fichero` + `proveedor`, `numero`, `fecha_emision`, `importe?`, `notas?`, `vehicle_id?`, `revision_id?` —factura de mantenimiento, §2.8—; `uploadLimiter` + `subirPdf`) · GET `/:id/descarga` · DELETE `/:id` · GET `/buzon` (estado del buzón) · POST `/buzon/revisar` (revisa ya; 409 si no está configurado). **Solo administrador y superadmin, y oculta para el resto: 404 como una ruta inexistente** (`ocultarSalvoRoles`, antes de multer). El flag `menu_facturas` solo se le da a administración (§2.8) |
+| `/flota` | `flota.routes.js` | `flota.controller.js` | GET `/ubicaciones` (mapa de flota). **Permiso `ver_mapa_flota` (superadmin siempre; administradores solo con el flag `menu_flota`)** (§2.6) |
+| `/informes` | `informes.routes.js` | `informes.controller.js` | GET `/mensual?mes=YYYY-MM` (el mes + resumen del anterior y del mismo mes del año pasado) y GET `/tecnico/:userId?mes=YYYY-MM` (los servicios de un técnico con sus horas y lo que no cuadra). **Permiso `ver_informes` (administrador y superadmin)**: lleva el desglose nominal por técnico. El flag `menu_informes` es solo de menú (§2.7) |
+| `/facturas` | `facturas.routes.js` | `facturas.controller.js` | GET `/` (todas, sin el PDF, con su vehículo y revisión si son de mantenimiento; `?vehicle_id=N` solo las de ese vehículo) · POST `/leer` (multipart `fichero`: paso 1 de la subida, lee el PDF y devuelve los datos **sin guardar**; `uploadLimiter` + `subirPdf`) · POST `/` (multipart `fichero` + `proveedor`, `numero`, `fecha_emision`, `importe?`, `notas?`, `vehicle_id?`, `revision_id?` —factura de mantenimiento, §2.8—; `uploadLimiter` + `subirPdf`) · GET `/:id/descarga` · DELETE `/:id` · GET `/buzon` (estado del buzón) · POST `/buzon/revisar` (revisa ya; 409 si no está configurado). **Permiso `ver_facturas` (administrador y superadmin), y oculta para el resto: 404 como una ruta inexistente** (`ocultarSinPermiso`, antes de multer). El flag `menu_facturas` solo se le da a administración (§2.8) |
 
 Funciones internas útiles. **Los controladores solo traducen HTTP; lo que
 se comparte está en `services/`** (y ningún servicio importa un
@@ -187,7 +187,7 @@ de los listados, tres parámetros). El estado derivado vive en
 | Fichero | Aporta | Notas |
 |---|---|---|
 | `auth.middleware.js` | `authenticate` | Verifica JWT y **consulta permisos en BD en cada request** (no van en el token). Con `imp` en el token (impersonación, §6.3) comprueba que ese id sigue siendo superadmin activo, pone `req.user.impersonadoPor` y corre el resto de la petición dentro de `contextoPeticion` |
-| `roles.middleware.js` | `ocultarSalvoRoles` (404 de ruta inexistente en vez de 403, para secciones ocultas; §2.8), `requireRole`, `requirePermission`, `requireSuperAdmin`, `requireAdmin`, `requireAdminOrGestor`, `requireAnyRole`, `hasRole`, `hasPermission`, `isSuperAdmin/isAdmin/isOperacional` | superadmin bypassa todo; 403 se audita como `access_denied` |
+| `roles.middleware.js` | `ocultarSinPermiso(perm)` (404 de ruta inexistente en vez de 403, para secciones ocultas; §2.8), `requirePermission`, `requireSuperAdmin` (por rol: la excepción), `hasPermission`, `isSuperAdmin`, `tieneRolDeCampo` (permiso `trabajo_de_campo`), `tieneMando`, `isOperacional`. **Ya no hay comprobaciones por nombre de rol** (§6.4) | superadmin bypassa todo; 403 se audita como `access_denied`; puro (sin BD) |
 | `ownership.middleware.js` | `tieneElVehiculoAsignado`, `requireVehicleUploadAccess`, `requireAsignacionEvidenciaAccess` | Quién puede subir fotos a qué. Solo cuentan los **responsables**: nunca el personal de una asignación ni el equipo de un trabajo. Van antes de `processAndSave`: un 403 no deja la foto huérfana en disco |
 | `upload.middleware.js` | Multer (memoria) + Sharp. `subirPdf(campo)` es el gemelo de `subirImagen` para las facturas (§2.8): sin Sharp y **sin `fileFilter`**, el PDF lo valida el controlador por su cabecera | Límites en `constants.UPLOAD`. **multer 2.x** desde 2026-10-04: la 1.4.5-lts tenía caídas del proceso con un multipart roto, y `npm audit` no las veía porque una versión prerelease no casa con el rango de los avisos (test `integration/subida-multipart.test.js`). Las rutas usan `subirImagen(campo)`, no `multerUpload.single`: convierte en **400** lo que no es `MulterError` (multipart mal formado, cuerpo cortado, petición abortada), que salía de busboy como `Error` genérico y acababa en 500 y en `error_logs` como fallo del servidor — una vía para llenar la tabla saltándose el tope de `/errores-cliente`. Detrás va siempre `reabrirContexto` (§6.3) |
 | `rateLimiter.middleware.js` | `apiLimiter`, login, `uploadLimiter`, `pushLimiter`, `cspReportLimiter`, `erroresClienteLimiter` | Límite **por usuario**, no por IP. `cspReportLimiter` es por IP, con cupo propio y **antes** de `apiLimiter`: los informes CSP llegan sin token y no pueden gastar el cupo anónimo de la IP (dejaría sin login a los técnicos de esa red) |
@@ -203,6 +203,7 @@ de los listados, tres parámetros). El estado derivado vive en
 |---|---|
 | `config/constants.js` | `ROLES`, estados/tipos de trabajo, `IMAGEN_TIPOS*` (inicio/fin/general), `UPLOAD`, `PAGINATION`, `LOCKOUT`, `MAX_TRAMOS` (tope del horario por días). **Espejo de** `frontend/src/utils/constants.js`, y la copia la vigila `scripts/espejos.test.mjs` (§8 «Una regla que comparten backend y frontend»). Tiene que seguir siendo **puro** (sin `require` de BD, logger ni paquetes): el test lo carga sin `npm ci` |
 | `config/database.js` | Pool mysql2, `query`, transacciones; sesión en UTC |
+| `services/permisos.service.js` | `permisosDeUsuario`, fragmentos SQL `sqlTienePermiso/sqlRolDeMando/sqlDeMando`, `idsConPermiso`, `otrosSuperadminsActivos`, `rolesYPermisos` (§6.4) |
 | `config/migrations.js` | Runner al arrancar. **Cada cambio de esquema se registra aquí** (§5) |
 | `utils/contextoPeticion.utils.js` | `AsyncLocalStorage` de la petición. Hoy solo lleva `impersonadoPor`, que lee `logAudit` (`services/auditoria.service`, §6.3) |
 | `utils/fecha.utils.js` | Contrato de fechas: UTC en BD, hora española de cara al usuario. Nunca `NOW()`/`CURDATE()`. También sella `vehicle_images.created_at` al subir y al **rehacer** una foto |
@@ -408,7 +409,7 @@ saber antes de construirlo:
 **Sección «Recorrido» del servicio (2026-10-19).** En `AsignacionDetalle`,
 `components/flota/RecorridoServicio.jsx` + `MapaRecorrido.jsx` →
 `flota.service.getRecorrido` → `GET /flota/recorrido/:asignacionId`
-(`flota.controller.getRecorrido`, mismo `requireRole` + `menu_flota` que el
+(`flota.controller.getRecorrido`, mismo permiso `ver_mapa_flota` + `menu_flota` que el
 mapa; en el frontend, la misma condición `puedeVerMapa` que `VehicleHistory`).
 Solo en activas y finalizadas. Ventana = `inicio_real_at` (o `fecha_inicio`)
 → `finalizado_at` (o ahora si sigue en curso), **como mucho los últimos 7
@@ -712,7 +713,7 @@ administrador y superadmin.
 **Oculta para el resto (decisión del usuario, 2026-10-04: «no pueden ver ni la
 ruta»).** No basta con negar el acceso: el resto de la plantilla no debe saber
 que existe. Por eso, en tres sitios:
-- **API:** `ocultarSalvoRoles` (`roles.middleware.js`) en vez de `requireRole`.
+- **API:** `ocultarSinPermiso` (`roles.middleware.js`) en vez de `requirePermission`.
   Al que no es administración le da **el mismo 404 que una ruta inventada**
   (`Ruta no encontrada: GET /api/v1/facturas`), no un 403 con «Requiere rol».
   Se audita igual (`access_denied`, `entity_type: ruta_oculta`). Un token
@@ -958,7 +959,7 @@ Movimientos) que usaba la empresa desde junio de 2026.
 
 **Quién: solo administración, y oculto para el resto** (decisión del usuario,
 2026-11-18: «solo ha de ser visible por los administradores»). Mismo patrón que
-Facturas (§2.8), en los tres sitios: `ocultarSalvoRoles` en
+Facturas (§2.8), en los tres sitios: `ocultarSinPermiso` en
 `almacen.routes.js`, `menu_almacen` en `FLAGS_OCULTOS`, y `lazy()` +
 `globIgnores` (`Almacen-*.js`). El gestor recibe 404 y no ve el flag
 (comprobado en local).
@@ -1333,7 +1334,7 @@ de cada empleado con «Administración» (interlocutor genérico) y la
 el chat individual de cada uno. Plan y decisiones: `docs/planes/chat.md`
 (fuera de git).
 
-**Quién es Administración:** `ROLES_ADMINISTRACION_CHAT` = administrador,
+**Quién es Administración:** el permiso `chat_administracion` (§6.4) = administrador,
 gestor y superadmin (espejo en el front). Quien lo es **no tiene** chat
 individual propio (es Administración), aunque además sea técnico. El
 empleado ve siempre «Administración» como autor; entre administradores se ve
@@ -1523,10 +1524,10 @@ e `images-cache` al cerrar sesión (`AuthContext.logout` y `clearAuth` de
 
 ### 3.2 Rutas (`App.jsx`) → página
 
-| Ruta | Página | Roles | Feature flag |
+| Ruta | Página | Quién entra (el rol es orientativo: la guardia es un **permiso**, §6.4) | Feature flag |
 |---|---|---|---|
 | `/login` | `pages/Login.jsx` | público | — |
-| `/` (y el `*`, que desde 2026-10-17 es un `Navigate` a `/`: decidía fuera de la guardia y, sin sesión, mandaba al login recordando una pantalla que no se había pedido) | `PortadaInicio` en `App.jsx`, regla en `utils/portada.js` (`rutaPortada`). **Administración (administrador o superadmin, aunque lleve además `tecnico`) → `/trabajos`** (2026-10-17, lo pidió el usuario: entraban en «Mis trabajos», que es lo del técnico); el gestor no, sigue como el técnico. El resto: `/mis-trabajos` si `menu_mis_trabajos` está encendido **de verdad** (lista `features`, no `isFeatureEnabled`, que al superadmin le dice que sí a todo y le cambiaría la portada antes que a nadie), si no `/mis-asignaciones` si `menu_mis_asignaciones` está encendido, y si tampoco, **`/perfil`**, que no lleva flag (2026-10-17). D7 del trabajo padre. **Trampa:** `rutaPortada` solo puede devolver pantallas que `ProtectedRoute` deje pasar a ese usuario (para `/trabajos` y `/mis-asignaciones`, `isFeatureEnabled`, el mismo criterio que la guardia): mandar a otra lo rebota a `/` y de vuelta, en bucle. Pasaba hasta v4.1.1 con `/mis-asignaciones`, que era el destino fijo del final y lleva flag (apagado en PRO): con `menu_mis_trabajos` también apagado, o con la lista vacía porque falló `GET /features/active`. **Si falló esa carga** (`errorCarga` de `FeaturesContext`), la portada no redirige: enseña «No se pudo cargar la configuración» con «Reintentar» (`reload`); con la lista vacía todo parece apagado y no se distingue de «apagado de verdad». Lo prueba `__tests__/component/pages/Portada.test.jsx`, que monta la App real (rutas y `ProtectedRoute` de verdad, contextos simulados) por rol × flags × ruta de entrada y corta a los 30 `replaceState` para que un bucle falle en vez de colgarse: **quien añada una ruta candidata a portada, que la añada ahí**. `ProtectedRoute` también rebota aquí, y el login sin destino también (`DESTINO_POR_DEFECTO = '/'`) | | |
+| `/` (y el `*`, que desde 2026-10-17 es un `Navigate` a `/`: decidía fuera de la guardia y, sin sesión, mandaba al login recordando una pantalla que no se había pedido) | `PortadaInicio` en `App.jsx`, regla en `utils/portada.js` (`rutaPortada`). **Administración (permiso `inicio_en_trabajos`, hoy administrador o superadmin, aunque lleve además `tecnico`) → `/trabajos`** (2026-10-17, lo pidió el usuario: entraban en «Mis trabajos», que es lo del técnico); el gestor no, sigue como el técnico. El resto: `/mis-trabajos` si `menu_mis_trabajos` está encendido **de verdad** (lista `features`, no `isFeatureEnabled`, que al superadmin le dice que sí a todo y le cambiaría la portada antes que a nadie), si no `/mis-asignaciones` si `menu_mis_asignaciones` está encendido, y si tampoco, **`/perfil`**, que no lleva flag (2026-10-17). D7 del trabajo padre. **Trampa:** `rutaPortada` solo puede devolver pantallas que `ProtectedRoute` deje pasar a ese usuario (para `/trabajos` y `/mis-asignaciones`, `isFeatureEnabled`, el mismo criterio que la guardia): mandar a otra lo rebota a `/` y de vuelta, en bucle. Pasaba hasta v4.1.1 con `/mis-asignaciones`, que era el destino fijo del final y lleva flag (apagado en PRO): con `menu_mis_trabajos` también apagado, o con la lista vacía porque falló `GET /features/active`. **Si falló esa carga** (`errorCarga` de `FeaturesContext`), la portada no redirige: enseña «No se pudo cargar la configuración» con «Reintentar» (`reload`); con la lista vacía todo parece apagado y no se distingue de «apagado de verdad». Lo prueba `__tests__/component/pages/Portada.test.jsx`, que monta la App real (rutas y `ProtectedRoute` de verdad, contextos simulados) por rol × flags × ruta de entrada y corta a los 30 `replaceState` para que un bucle falle en vez de colgarse: **quien añada una ruta candidata a portada, que la añada ahí**. `ProtectedRoute` también rebota aquí, y el login sin destino también (`DESTINO_POR_DEFECTO = '/'`) | | |
 | `/mis-asignaciones` | `asignaciones/MisAsignaciones.jsx` (el detalle se abre en `?ver=<id>` con push: el atrás del móvil lo cierra; §8 «La navegación hacia atrás») | cualquiera | `menu_mis_asignaciones` |
 | `/asignaciones` | `asignaciones/AsignacionList.jsx` (`?id=<n>` abre ese detalle, que es un panel del listado y no una página —pinchar una fila lo pone con push, y el atrás del móvil lo cierra—; la columna «Nº» enseña `#id`, el mismo número que el detalle, los avisos y la ficha del vehículo — sustituyó a «Km inicio» el 2026-10-03, que casi siempre salía «—» por lo mismo que en §2.7). Página y estado también van en la URL (`?page`, `?estado`; §8 «La navegación hacia atrás») | admin, gestor, super | `menu_asignaciones` |
 | `/vehiculos` | `vehicles/VehicleList.jsx`: página, búsqueda y «Solo con incidencias» en la URL (`?page`, `?q`, `?incidencias=abiertas`; §8 «La navegación hacia atrás») | admin, gestor, super | `menu_vehiculos` |
@@ -1537,15 +1538,15 @@ e `images-cache` al cerrar sesión (`AuthContext.logout` y `clearAuth` de
 | `/flota` | `flota/MapaFlota.jsx`: filtro, búsqueda y la elegida en la URL (`?filtro`, `?q`, `?vehiculo`) | **super siempre; admin con el flag** | `menu_flota` (apagada; §2.6) |
 | `/informes` | `informes/Informes.jsx`: mes y pestaña de técnicos en la URL (`?mes`, `?tecnico`); el detalle de un técnico es un panel (`DetalleTecnico.jsx`, `?detalle=<id>` con `usePanelEnUrl`) | admin, super | `menu_informes` (encendida, v28; §2.7) |
 | `/facturas` | `facturas/Facturas.jsx` | admin, super | `menu_facturas` (encendida, v32; §2.8) |
-| `/admin` | `AdminPanel.jsx` (pestañas Funcionalidades, Resumen, Auditoría, Errores, Backups; en Resumen, las cards «Errores totales» y «Errores hoy» abren la pestaña Errores sin filtros, `StatCard` con `onClick`) | solo super | — |
+| `/admin` | `AdminPanel.jsx` (pestañas Funcionalidades, Resumen, Auditoría, Errores, Backups, Roles y permisos —`components/admin/TabRolesPermisos.jsx`, §6.4—; en Resumen, las cards «Errores totales» y «Errores hoy» abren la pestaña Errores sin filtros, `StatCard` con `onClick`) | solo super | — |
 | `/dashboard` | `Dashboard.jsx` | admin, gestor, super | `menu_dashboard` (off de serie; **on en PRO**, §7) |
 | `/mis-trabajos` | `MisTrabajos.jsx`: la portada del técnico (v33, D7). Tarjetas por trabajo (hoy arriba, próximos debajo y **finalizados al final**, del más reciente al más antiguo, 2026-10-11: pide `misTrab` con `finalizados: 1`, de 50 en 50 con «Ver más») con «Tu ambulancia» y su estado, «Coordinas este trabajo» o «Estás en el equipo de este trabajo» (`en_equipo`); **un único botón, «Ver trabajo»**: la tarjeta no ejecuta nada. **«Lista | Calendario»** (2026-10-11): el calendario es `components/calendar/CalendarioPersonal.jsx` (`GET /trabajos/mi-calendario`), lo suyo del mes **también ya cerrado**; vista y día van en la URL (`?vista=calendario&dia=yyyy-MM-dd`, con `replace`) para que «‹» desde la ficha vuelva al mismo día, y la vista elegida se recuerda en el dispositivo (`vistaMisTrabajos` de `sessionStorage.js`, se borra al cerrar sesión). En calendario no se pide `misTrab`. Mes del ancho de un móvil y, desde `lg`, el día a la derecha, como `CalendarioTrab` | **cualquiera** (el backend filtra) | `menu_mis_trabajos` (off de serie; **on en PRO** desde 2026-10-10, §7) |
 | `/trabajos` | `trabajos/TrabajoList.jsx`: ordenado por fecha (en curso, luego del más próximo al más lejano, cerrados al final; `ORDEN_LISTADO_TRABAJOS`, §8) y con las fechas como dato destacado de cada tarjeta, con jerarquía título > fecha > resto (2026-10-10: título 16 px negrita; fecha 13 px `font-medium` `neutral-800` en mono; resto 12 px gris. Un primer intento a 15 px en negrita pesaba tanto como el título, porque la mono es más ancha). Bajo el identificador, **solo** quién coordina y qué ambulancias van (2026-10-17, lo pidió el usuario: «Carla Ruiz · UVI-04 y UVI-03»), a 13 px en `neutral-900`; los recuentos «N ambulancia(s) · N persona(s)» y la etiqueta «Coordina» se quitaron. Los nombres los manda `listTrabajos` en `vehiculos_nombres` (asignaciones vivas, `COALESCE(alias, matrícula)`) separados por `|` porque un alias puede llevar coma; `ambulanciasDeFila` (`utils/trabajos.js`) quita repetidas —la misma ambulancia en dos turnos— y las une con «y». Sin coordinador ni ambulancias, la línea no se pinta. Tras crear, a la ficha nueva con `recienCreado`. Vista, página, filtros y el mes y el día del calendario van en la URL (`?vista=calendario&mes=yyyy-MM&dia=yyyy-MM-dd`, `?page`, `?search`, `?estado`, `?tipo`; 2026-10-11): «‹» desde la ficha vuelve a la misma página filtrada o al mismo día del calendario —antes volvía a «Lista», página 1—, y el `/trabajos?estado=activo` del Dashboard filtra de verdad, que antes se ignoraba. La vista «Calendario» es `components/calendar/CalendarioTrab.jsx` (`GET /trabajos/calendario`), **controlado**: el mes y el día se los pasa `TrabajoList`; la cuadrícula va limitada a `max-w-md` y desde `lg` los trabajos del día pinchado salen en una columna a su derecha. Las celdas son `aspect-square` y, a todo el ancho del contenido (`max-w-7xl`), en el PC el mes salía de casi 1000 px de alto (2026-10-11): quien toque las celdas o quite el tope tiene que saber que el alto crece con el ancho | admin, gestor, super | `menu_trabajos` (off de serie; **on en PRO** desde 2026-10-10, §7) |
 | `/trabajos/:id` | `trabajos/TrabajoDetail.jsx` (v33): ficha, aviso de pendiente de cierre con «Cerrar trabajo» (`puede_cerrar`), bloque «Tu ambulancia» con el siguiente paso (`siguientePaso`) y una tarjeta por ambulancia; ambos abren `AsignacionDetalle` (con `desdeTrabajo`, en `?ver=<id>` con push: el atrás del móvil lo cierra y deja en el trabajo), que es donde se opera. `?asignacion=<id>` **resalta** esa ambulancia y la lleva a la vista, no la abre (D10: que se vea en qué trabajo está). Gestión: «Editar» y «+ Añadir ambulancia» (`AsignacionForm` con `trabajo`). Tarjeta «Equipo del trabajo»; sin ambulancias, «Aún no lleva ninguna ambulancia», y quien está en el equipo sin ambulancia lo ve explicado (`solo-equipo`). Si `puede_cerrar` fuera de pendiente de cierre (trabajo empezado sin ambulancias en marcha), tarjeta con «Cerrar trabajo». «‹» es `useVolver`: abierta desde un aviso push o un enlace no hay pantalla anterior y va a `/trabajos` (gestión) o a la portada; antes no hacía nada. | **cualquiera** (el backend da 403 o recorta) | `menu_trabajos` **o** `menu_mis_trabajos` |
 | `/chat` | `chat/Chat.jsx`: lista + conversación; la abierta en `?c=<id>` (`usePanelEnUrl`, el atrás del móvil vuelve a la lista) y la pestaña de Administración en `?vista=` (`useEstadoEnUrl`). Piezas en `components/chat/` (`ListaConversaciones`, `Conversacion`, `Participantes`, `CajaMensaje`, `DifusionForm`), lógica pura en `utils/chat.js`. Botón «Chat» también en la cabecera de `TrabajoDetail` (no en la ficha de un trabajo sin ambulancias) | cualquiera | `menu_chat` (**on de serie**, v53; §2.12) |
 
-Guardia: `components/common/ProtectedRoute.jsx` (`allowedRoles`,
-`requiredFeature`, que acepta una lista: vale con uno encendido). **Espera a
+Guardia: `components/common/ProtectedRoute.jsx` (`requiredPermission`,
+`soloSuperadmin`, `requiredFeature`, que acepta una lista: vale con uno encendido). **Espera a
 que carguen los flags** antes de decidir: antes decidía con la lista vacía y
 echaba a la portada a cualquiera que no fuera superadmin al recargar o
 abrir un enlace a una pantalla con flag. El «cargando» de `FeaturesContext` se
@@ -1721,7 +1722,7 @@ reloj del móvil adelantado, como mucho se refresca una vez de más por foto.
 
 | Fichero | Contenido |
 |---|---|
-| `utils/constants.js` | `ROLES`, `PERMISSIONS`, estados/colores/etiquetas, definición de cada tipo de foto (`IMAGEN_TIPOS_INICIO/FIN/GENERAL`, labels, instrucciones). También `ROLES_DE_CAMPO`/`ROLES_DE_MANDO` + `esOperacional(roles)` (lo llama `isOperacional` de `AuthContext`), `MAX_TRAMOS` (lo reexporta `utils/jornadas.js`) y `FLOTA_ESTADOS` (lo reexporta `utils/flota.js` como `ESTADOS`). **Espejo de** `backend/src/config/constants.js` (y de `roles.middleware`/`flota.utils`), vigilado por `scripts/espejos.test.mjs`. **Sin imports**: el test lo carga con Node a pelo en la CI del backend, sin `frontend/node_modules`. `TIPO_LABELS` es la única fuente del texto de cada tipo de trabajo: las `<option>` de `TrabajoForm` y del filtro de `TrabajoList` salen de `TRABAJO_TIPOS` + `TIPO_LABELS`, en ese orden |
+| `utils/constants.js` | `ROLES`, `PERMISSIONS`, estados/colores/etiquetas, definición de cada tipo de foto (`IMAGEN_TIPOS_INICIO/FIN/GENERAL`, labels, instrucciones). También `PERMISOS_SIN_MANDO` + `esOperacional(user)` (permisos + superadmin por rol; lo llama `isOperacional` de `AuthContext`), `MAX_TRAMOS` (lo reexporta `utils/jornadas.js`) y `FLOTA_ESTADOS` (lo reexporta `utils/flota.js` como `ESTADOS`). **Espejo de** `backend/src/config/constants.js` (y de `roles.middleware`/`flota.utils`), vigilado por `scripts/espejos.test.mjs`. **Sin imports**: el test lo carga con Node a pelo en la CI del backend, sin `frontend/node_modules`. `TIPO_LABELS` es la única fuente del texto de cada tipo de trabajo: las `<option>` de `TrabajoForm` y del filtro de `TrabajoList` salen de `TRABAJO_TIPOS` + `TIPO_LABELS`, en ese orden |
 | `utils/dateUtils.js` | Formato/zonas: `formatDateTime`, `formatDateTimeShort`, `formatHora`, `toUtcIso`, `toInputDatetime`, `diaEnEspana`, `formatFechaSola`… |
 | `utils/vehicleAlerts.js` | Umbrales 60/45/30/15 días (y `km500`/`km1000`/`km2000` del mantenimiento por km, §2.9; `lejana` = más de 60 días, solo si `/alertas` pide un horizonte mayor: `withThresholds(alertas, horizonte)` — hasta 2026-10-12 el selector «90 días / 6 meses / 1 año» pedía más al backend y la tabla lo tiraba todo; `?umbral=lejana` con horizonte 60 vuelve a «todos», porque su casilla no se pinta), ITV/ITS,
  descartes en `localStorage`. **Poda** (`pruneDismissals`) solo la tarjeta flotante, y solo tras una carga buena (`cargadas`): con la lista vacía del primer render borraba todos los descartes en cada arranque; y nunca los de `lejana`, que ella no ve. `thresholdFor` **exige un número**: en JS `null <= 15` es cierto, así que un `dias_restantes` nulo pintaba una alerta fantasma de «quedan 15 días» sobre un documento sin fecha. `withThresholds` filtra esas entradas |
@@ -2215,7 +2216,7 @@ los usuarios que ya estaban borrados antes del fix.
 
 **Migraciones escritas pero sin aplicar (`PENDIENTES_DE_TANDA` en `migrations.js`).** Desde 2026-12-06, **`v54_retirar_v25` está en el fichero pero fuera de `MIGRATIONS`**: la retirada del v25 va en dos tandas. Tanda 1, el código que ya no usa v25 (las tablas siguen en la BD, vacías y sin uso, y volver al commit anterior es un redeploy normal). Tanda 2, días después: quitarla de `PENDIENTES_DE_TANDA`, repetir antes en PRO el `COUNT` de lo que borra y desplegar. Motivo: con la v54 aplicada, el backend anterior da 500 en todo lo que aún leía esas tablas (y durante el deploy convive unos segundos con ella), y no hay vuelta atrás sin recrearlas a mano. Mientras tanto: ninguna migración nueva depende de la v54 (puede llevar un número mayor: el runner mira el nombre en `schema_migrations`, no el orden), y nada de código nuevo usa lo v25. `runMigrations(lista)` acepta otra lista solo para los tests (`TODAS_LAS_MIGRACIONES`).
 
-Última migración: **v53_chat** (tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
+Última migración: **v55_permisos_bd** (permisos en BD, §6.4; la v54 sigue escrita pero sin aplicar hasta la tanda 2; antes v53_chat, tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
 y no existe en el código.)
 
@@ -2224,27 +2225,23 @@ y no existe en el código.)
 ## 6. Roles y permisos
 
 Roles: `superadmin > administrador > gestor > tecnico / enfermero / medico /
-tes_conductor` (tabla `user_roles`, N:M). Permisos en BD (`permissions`, `role_permissions`):
-`manage_vehicles, manage_users, manage_trabajos, view_all_trabajos,
-manage_incidencias` (`access_admin` se borró en la v40: no lo comprobaba nadie).
-En la práctica los cinco van juntos a administrador y gestor, y
-`view_all_trabajos` nunca cambia el resultado: quien lo tiene ya tiene
-`manage_trabajos`. Backend: `requirePermission(...)` /
-`requireRole`. Frontend: `hasPermission(...)` y `allowedRoles` en
-`ProtectedRoute`. El usuario normal queda acotado a **Mis Asignaciones**.
-
-**Administración en el chat (v53):** administrador, gestor y superadmin
-(`ROLES_ADMINISTRACION_CHAT`, back y front). No tienen chat individual propio;
-ven todos los chats de trabajo y los individuales, y difunden. §2.12.
+tes_conductor` (tabla `user_roles`, N:M). **Quién puede hacer qué sale de los
+permisos de la BD** (`permissions`, `role_permissions`), no de nombres de rol en
+el código; la única excepción es el **superadmin**, que se salta todo por
+código. Backend: `requirePermission(...)`, `ocultarSinPermiso(...)`;
+frontend: `hasPermission(...)` y `requiredPermission` en `ProtectedRoute`. El
+catálogo, el reparto y las trampas, en **§6.4**. El usuario normal queda
+acotado a **Mis Asignaciones**.
 
 **Quién gestiona usuarios (2026-09-26).** Admin y superadmin, todo (el rol
 `superadmin` solo lo da, quita o edita otro superadmin). El **gestor** crea y
 edita usuarios **solo por debajo de su rol**: ni puede dar `gestor`,
 `administrador` ni `superadmin`, ni tocar a quien ya los tiene; a sí mismo solo
 puede guardarse la ficha sin cambiar sus roles. «Por debajo» = no es rol de
-mando **y no tiene ningún permiso en `role_permissions`**, para que un rol
-creado a mano al que un día se le den permisos no pueda repartirlo un gestor.
-Resetear contraseñas, activar/desactivar y borrar siguen siendo de admin. Todo
+mando (superadmin o algún permiso fuera de `PERMISOS_SIN_MANDO`: §6.4), para
+que un rol creado a mano al que un día se le den permisos de gestión no pueda
+repartirlo un gestor. Resetear contraseñas, activar/desactivar y borrar son de
+quien tiene `administrar_usuarios` (§6.4). Todo
 en `users.controller` (`motivoRolProhibido` + `motivoGestor`). **Los roles que llegan se normalizan antes de comprobar nada** (`normalizarRoles`: minúsculas, sin espacios, sin repetir): la tabla compara sin distinguir mayúsculas y las listas del código no, así que «Administrador» o «Superadmin» esquivaban las reglas; `GET
 /users/roles` ya solo le devuelve al gestor los roles que puede dar, y
 `UserList`/`UserForm` esconden lo que no puede hacer (el backend es quien manda).
@@ -2262,18 +2259,14 @@ y sin `ROL_LABELS` no podría filtrar por administrador.
 **Los roles no son excluyentes.** Un administrador o un gestor pueden llevar
 además `tecnico` porque también salen de servicio. Por eso `isOperacional()`
 (back y front) significa «personal de campo **sin mando**» y devuelve `false`
-en cuanto hay un rol de gestión: es el predicado que *recorta* lo que se ve
+en cuanto hay mando (§6.4): es el predicado que *recorta* lo que se ve
 (flota y trabajos), y ese recorte dejaba al administrador sin un solo vehículo
-que asignar. Para preguntar por el rol a secas, `hasRole(user, ROLES.TECNICO)`.
+que asignar. Para preguntar «¿sale con la ambulancia?» a secas,
+`tieneRolDeCampo` (permiso `trabajo_de_campo`).
 
 **Un rol se puede crear desde la app (`POST /users/roles`), pero eso solo
-escribe la fila.** Para el código ese rol no lleva vehículo: no entra en
-`tieneRolDeCampo` y su portador se come un 403 al subir la evidencia de su
-propia asignación (`ownership.middleware`). Un rol **de campo** de verdad se
-da de alta por migración —así se llama igual en local, PRE y producción— y se
-añade a `ROLES` (back y front), a `tieneRolDeCampo` y al `isOperacional` del
-frontend. Así nació `tes_conductor` (v22), sin ningún permiso: como
-tecnico/enfermero/medico, queda acotado a **Mis Asignaciones**.
+escribe la fila: sin permisos no gana nada** (ni acceso, ni «de campo»). Para
+darle permisos, SQL a mano o una migración (§6.4); no hay UI para editarlos.
 
 En pantalla el nombre de BD no se pinta tal cual: `ROL_LABELS`/`labelRol()`
 (`frontend/utils/constants.js`) lo traducen («TES Conductor»), con respaldo al
@@ -2574,7 +2567,7 @@ No bloquea nada ni avisa a nadie: es una marca para revisar.
   `AsignacionList`, badge rojo «A revisar: fin evento» / «A revisar: sin fin
   evento» y chip «A revisar» junto a los de estado, que **se suma** al estado
   elegido (va en la URL, `revisar`). El chip no se esconde por rol: la pantalla
-  ya solo la abren admin, gestor y superadmin (`allowedRoles`).
+  ya solo la abren quienes tienen `manage_trabajos` (`requiredPermission`).
 - **Mismos cortes en ficha y listado**: «N min o menos» en milisegundos y
   `finalizado_at <= fin_servicio_at + INTERVAL N MINUTE` (15 min y 20 s ya no
   es); el corte de fecha con `>=` en los dos. El coordinador se mira con
@@ -2942,7 +2935,7 @@ confirmar, ya con las fotos subidas. Bajarlo a propósito (corregir una lectura
 mal anotada) solo se puede desde la ficha del vehículo — `VehicleForm` o el
 Resumen de `VehicleHistory` — que **sí** dejan escribir cualquier valor porque
 las edita quien ya tiene `manage_trabajos` (admin/gestor/superadmin, por
-`requireAdminOrGestor` en `vehicles.routes`); ambos avisan con un
+`manage_incidencias`/`manage_vehicles` en `vehicles.routes`); ambos avisan con un
 `ConfirmDialog` antes de guardar si el valor escrito es menor que el actual,
 para que bajarlo sea una decisión y no un despiste. El guard
 `kilometros_actuales < ?` que ya llevaba el `UPDATE` de vehículo (§ arriba)
@@ -3620,6 +3613,133 @@ incluidos; a otro superadmin y a uno mismo, no.
   de echar al login) o por «Cerrar sesión», que cierra la sesión **del
   superadmin** tras restaurarla.
 
+### 6.4 Permisos en BD (v55, 2026-12)
+
+**La regla.** El acceso se decide con permisos de la BD, nunca con nombres de
+rol. `backend/src/middleware/roles.middleware.js`: `requirePermission(p)`
+(403), `ocultarSinPermiso(p)` (el mismo 404 que una ruta inexistente, para
+secciones ocultas), `hasPermission(user, p)`; en el frontend, `hasPermission`
+de `AuthContext`, `requiredPermission` de `ProtectedRoute`. **Excepción única:
+el superadmin** pasa por código (`isSuperAdmin`, `requireSuperAdmin`,
+`soloSuperadmin`), tenga o no las filas; las tiene igualmente para que `/admin`
+lo pinte entero. Decisión del usuario (2026-12): un superadmin **sin** rol
+administrador gana por eso 15 rutas de vehículos, incidencias, revisiones y
+trabajos que antes le daban 403 (`requireAdminOrGestor`/`requireAdmin` no lo
+incluían). No «arreglarlo».
+
+**Catálogo y reparto** (`REPARTO_V55` y `PERMISOS_V55` en `config/migrations.js`,
+exportados; el test `migrations.test.js` los compara con
+`__tests__/helpers/permisosPorRol.js`, escrito a mano). Los 5 de v4 **conservan
+su nombre**: la v55 corre antes de cambiar el contenedor y el backend viejo y
+las PWA sin actualizar preguntan por ellos.
+
+| Permiso | Qué abre | Administrador | Gestor | Campo |
+|---|---|---|---|---|
+| `manage_vehicles` (v4) | Alta/edición de vehículos, ficha, historial, tarjeta de transporte, fotos a cualquier vehículo, ver flota | sí | sí | — |
+| `manage_users` (v4) | Usuarios: listar, ver, alta, edición, `GET /users/roles` | sí | sí | — |
+| `manage_trabajos` (v4) | Trabajos y asignaciones: alta/edición/borrado, alarmas, volver a programado, recibir el push de gestión | sí | sí | — |
+| `view_all_trabajos` (v4) | Ver todos los trabajos | sí | sí | — |
+| `manage_incidencias` (v4) | Incidencias y revisiones de vehículos, columna de incidencias del listado | sí | sí | — |
+| `administrar_usuarios` | Crear roles, resetear contraseñas, activar/desactivar, borrar usuarios, ver borrados, repartir cualquier rol salvo superadmin (sin esto, `manage_users` es «solo por debajo») | sí | — | — |
+| `borrar_registros` | Borrar vehículos y revisiones; botón de borrar trabajos en la lista (el backend deja borrar trabajos al gestor con `manage_trabajos`: asimetría de siempre, no se corrige) | sí | — | — |
+| `ver_alertas` | `/alertas`, `GET /vehicles/alertas`, aviso de caducidades y push de mantenimiento (`notificarAdministracion`) | sí | — | — |
+| `ver_informes` | `/informes` | sí | — | — |
+| `ver_facturas` | `/facturas` (oculta), facturas en la ficha, flag `menu_facturas` | sí | — | — |
+| `gestionar_almacen` | `/almacen` (oculto), flag `menu_almacen` | sí | — | — |
+| `ver_mapa_flota` | `/flota` y recorrido (además del flag `menu_flota`) | sí | — | — |
+| `inicio_en_trabajos` | La portada es «Trabajos» (preferencia, solo frontend; `rutaPortada` exige además `ver_panel_gestion`, la guardia de `/trabajos`, o habría bucle, §3.2) | sí | — | — |
+| `ver_panel_gestion` | Menú de gestión, `/dashboard`, `/trabajos` (solo frontend) | sí | sí | — |
+| `reponer_material` | `/reposicion` (oculta) | sí | sí | — |
+| `chat_administracion` | Ser «Administración» en el chat (§2.12): ver todos, abrir chat con un empleado, difundir; queda fuera de las difusiones y recibe los push del chat individual | sí | sí | — |
+| `revisar_fin_evento` | Ver la marca «A revisar» del fin del evento | sí | sí | — |
+| `trabajo_de_campo` | Personal que sale con la ambulancia: subir fotos al vehículo que lleva; con él y sin mando, la vista recortada | — | — | sí |
+
+Campo = tecnico, enfermero, medico, tes_conductor. El superadmin tiene todos
+menos `trabajo_de_campo` (a propósito: no sale con la ambulancia). Un rol
+creado desde la app, o un usuario sin rol, no tiene ninguno y **no gana nada**.
+
+**«Mando» = superadmin o algún permiso fuera de `PERMISOS_SIN_MANDO`**
+(`['trabajo_de_campo']`, en `config/constants.js` y su espejo del frontend).
+Sustituye a la antigua lista `ROLES_DE_MANDO` en `isOperacional`
+(`tieneMando`), `motivoGestor` y `listRoles` (SQL `sqlRolDeMando`).
+**Trampa:** `trabajo_de_campo` no cuenta como mando, o el gestor dejaría de
+poder repartir `tecnico` (para él «por debajo» = no es de mando).
+`tieneRolDeCampo` mira `user.permissions` a pelo, **sin `hasPermission`**: el
+bypass le daría «de campo» al superadmin.
+
+**Una sola consulta de permisos.** `services/permisos.service.js`
+(`permisosDeUsuario`), usada por `auth.middleware`, `auth.controller` e
+`impersonar`; SQL literal (el mock de `autorizacion-rutas.test.js` lo reconoce
+por `FROM role_permissions rp`). También los fragmentos SQL para clasificar a
+**otros** usuarios sin consultar permisos uno a uno: `sqlTienePermiso(col,
+permiso)` (incluye al superadmin por nombre, y lanza si el permiso no está en
+`PERMISSIONS`: interpola constantes, nunca entrada), `sqlRolDeMando`,
+`sqlDeMando`, `idsConPermiso` (push y chat: quién recibe un aviso = quien tiene
+el permiso), `otrosSuperadminsActivos` y `rolesYPermisos`.
+`roles.middleware.js` sigue siendo **puro** (lo carga `espejos.test.mjs` sin
+`npm ci`): no importa `permisos.service` ni la BD.
+
+**Sin caché de permisos**: dos consultas indexadas por petición (decenas de
+usuarios). Quitar un permiso o un rol surte efecto en la petición siguiente,
+impersonación incluida; una caché en memoria obligaría a invalidar entre
+contenedores (en el deploy conviven dos) para ganar ~1 ms.
+
+**Datos de otros usuarios en el frontend.** El frontend no conoce los permisos
+de los demás: `GET /users` devuelve `recibe_avisos` (= `manage_trabajos`),
+`de_mando` y `administracion_chat` (calculados en SQL) y `GET /users/roles`
+`de_mando` por rol. `UserList` (columna de avisos, `puedeEditar`),
+`UserForm` (`rolBloqueado`) y `destinatariosDifusion` del chat los usan; no hay
+listas de roles en el frontend.
+
+**Salvaguarda del último superadmin.** `PUT /users/:id` (quitarle el rol o
+desactivarlo) y `DELETE /users/:id` dan 409 si dejan la app sin ningún
+superadmin activo. Solo se consulta cuando el objetivo es superadmin, y
+**dos veces**: una rápida antes de nada y otra dentro de la transacción con
+`SELECT … FOR UPDATE` sobre los superadmin activos
+(`otrosSuperadminsActivos(id, conn)` → `UltimoSuperadminError` → 409). La
+segunda cierra la carrera de dos superadmin que se quitan el rol el uno al
+otro a la vez: sin el bloqueo los dos veían «queda otro» y la app se quedaba
+sin ninguno. Un superadmin inactivo que sea el único tampoco se puede borrar
+(aceptado).
+
+**Vista en `/admin` → «Roles y permisos»** (solo lectura): `GET
+/admin/roles-permisos` → `TabRolesPermisos.jsx`. Cambiar el reparto, por ahora,
+es SQL a mano o una migración: **cómo dar un permiso a un rol nuevo** =
+`INSERT IGNORE INTO role_permissions (role_id, permission_id) SELECT r.id, p.id
+FROM roles r, permissions p WHERE r.nombre = '<rol>' AND p.nombre = '<permiso>'`.
+La v55 reparte cada permiso **solo si aún no lo tiene ningún rol**, para no
+resucitar lo que alguien revoque a mano (la trampa de v4 y v10), y avisa en el
+log si administrador o gestor no tienen los 5 de v4.
+
+**Vigilancia.** `sinRolesEnCodigo.test.js` (backend y frontend) falla si fuera
+de `config/constants.js`, `config/migrations.js` (y `utils/constants.js`)
+aparece `ROLES.GESTOR`, `'administrador'`, etc. Las matrices
+`autorizacion-rutas.test.js` («nadie gana ni pierde»), `RutasPorPermiso.test.jsx`
+y `Sidebar.test.jsx` (perfil × ruta/entrada) fijan el reparto.
+
+**Trampas.**
+- **Orden del deploy:** el frontend nuevo pregunta por permisos que solo existen
+  tras la v55; subir backend primero o a la vez, no el frontend solo (un admin
+  vería un rato el menú del técnico hasta recargar).
+- **Sesiones abiertas antes del deploy:** el usuario guardado en el móvil trae
+  los permisos viejos hasta que contesta `/auth/me`. `AuthContext` expone
+  `revalidando` y `ProtectedRoute`, si falta el permiso mientras revalida,
+  enseña «cargando» en vez de rebotar a la portada (antes un admin que abría
+  `/informes` justo tras el deploy aterrizaba en «Mis trabajos»). Si `/auth/me`
+  falla (sin red), se decide con lo guardado.
+- **`trabajo_de_campo` no lo salta el superadmin** (`tieneRolDeCampo` y
+  `esOperacional` leen el permiso a pelo): por eso la vista «Roles y permisos»
+  pinta esa fila del superadmin según su fila real y no «Sí» por código.
+- **Los tests que encolan `query` por orden** se desplazan si se añade una
+  consulta: `rolesDeMando` hace una consulta por cada lista de roles no vacía,
+  y `otrosSuperadminsActivos`, solo con objetivo superadmin.
+- **`users.controller` no puede importar controladores** (test de arquitectura):
+  importa `services/permisos.service`.
+- Las PWA sin actualizar siguen funcionando: los 5 permisos viejos conservan
+  su nombre y `roles` sigue viajando en `/auth/me`.
+- **Impersonación:** los permisos son los del impersonado (`auth.middleware` los
+  lee de BD con el `sub` del token); el superadmin impersonando no es superadmin.
+
 
 ## 7. Feature flags
 
@@ -3691,7 +3811,7 @@ solo actúa en el navegador no es un control de acceso.
 | Una tarea programada (nueva o su intervalo) | `server.js`, siempre envuelta con `programable('<nombre>', fn)` de `services/tareasProgramadas.service.js` (sin solape + `GET_LOCK` + registro en `tareas_programadas`). Nunca un `setInterval` desnudo: con dos contenedores la pasada saldría doble (§2.1 «Tareas programadas») |
 | La pantalla en la que se entra en la app | Solo `rutaPortada` (`utils/portada.js`), que usa `PortadaInicio` (`App.jsx`). A ella llegan `/`, el `*`, los rebotes de `ProtectedRoute` y el login sin destino (`DESTINO_POR_DEFECTO` de `utils/destinoLogin.js`). No mandar a una ruta que `ProtectedRoute` rechace para ese usuario: bucle (§3.2); el último destino es `/perfil`, sin flag, y si falló la carga de flags la portada enseña el error. Una ruta nueva candidata a portada se añade también a `__tests__/component/pages/Portada.test.jsx`. La impersonación («Ver como») va aparte, a `/dashboard` (`recargarComoOtraIdentidad`) |
 | Colores grises o un fondo de panel | Si debe seguir el tema oscuro: variables de `index.css` (`:root` y `html[data-tema="oscuro"]`) + escalas de `tailwind.config.js`; paneles con `bg-superficie`. Reiniciar `npm run dev` tras tocar la config (§3.4 «Tema oscuro») |
-| Las facturas (un campo, quién las ve, el popup de subida) | Backend: `facturas.controller` (`COLUMNAS` + `DESDE`, nunca `SELECT *`) y `facturas.routes` (`ocultarSalvoRoles`). Frontend: `components/facturas/SubirFactura.jsx` lo usan **dos sitios**, la pantalla `Facturas` (proveedores) y la ficha del vehículo (`TabRevisiones`, mantenimiento, cargado con `lazy()`); lo compartido en `utils/facturas.js`. Quién las ve en la ficha va por rol (`veFacturas` en `VehicleHistory`), igual que el backend. Un chunk nuevo solo de administración, a `globIgnores` de `vite.config.js` (§2.8) |
+| Las facturas (un campo, quién las ve, el popup de subida) | Backend: `facturas.controller` (`COLUMNAS` + `DESDE`, nunca `SELECT *`) y `facturas.routes` (`ocultarSinPermiso`). Frontend: `components/facturas/SubirFactura.jsx` lo usan **dos sitios**, la pantalla `Facturas` (proveedores) y la ficha del vehículo (`TabRevisiones`, mantenimiento, cargado con `lazy()`); lo compartido en `utils/facturas.js`. Quién las ve en la ficha va por permiso (`veFacturas` en `VehicleHistory`, `ver_facturas`), igual que el backend. Un chunk nuevo solo de administración, a `globIgnores` de `vite.config.js` (§2.8) |
 | La revisión de material (v50: lista, qué bloquea, dónde se ve) | `revision_material_productos` (migración nueva para cambiar la lista) → `services/revisionMaterial.service.js` (`normalizarRevision`, `exigeRevision`, `revisionInicioPendiente`) → `asignaciones.controller` (`registrarRevisionInicio`, `productosRevision`, guardas en `registrarLlegada`/`iniciarJornada`/`finalizarAsignacion`, candado de `updateAsignacion`, `getAsignacionCompleta`, `listAsignaciones` → `material_faltas`) + `trabajos.controller` (`leerAsignacionesDelTrabajo`, `listTrabajos` → `asignaciones_falta_material`) + `vehicles.controller.listVehicles` (`material_faltan`) + las tres marcas cuentan solo `repuesto_at IS NULL` (v51) y se quitan en `reposicion.controller` (`listFaltas`, `cambiarMarcaFalta`, contador) → bloque «Falta en la revisión» de `Reposicion.jsx` + `ResumenRevisionMaterial` (repuesto/pendiente) + `avisosAsignacion.avisarFaltaMaterial` → `components/asignaciones/RevisionMaterial.jsx` + `utils/revisionMaterial.js` → `InicioAsignacion` (`seccionesInicio`), `FinalizacionAsignacion` (paso `revision`), `AsignacionDetalle` → `pasosAsignacion`/`textoEstadoAmbulancia`/`siguientePaso` → `AsignacionList`/`TrabajoList`/`VehicleList` (marca «Falta material») → `ACTION_LABEL` de `AdminPanel`. Tipos excluidos: `TIPOS_TRABAJO_SIN_REVISION_MATERIAL` (§6.1) |
 | Un tipo de foto obligatoria | `backend/config/constants.js` **y** `frontend/utils/constants.js`; `CameraCapture`; `asignaciones.controller` (`getProgreso`, `finalizarAsignacion`); posiblemente ENUM `vehicle_images.tipo_imagen` (migración); `PERFIL_POR_TIPO` (`calidadFoto.js`) si necesita otro criterio de luz y `TIPOS_CON_ENCUADRE` (`encuadreVehiculo.js`) si es una vista exterior de la ambulancia (lo vigila `scripts/espejos.test.mjs`) |
 | Una regla que comparten backend y frontend (una constante, un umbral, una validación copiada) | Las dos copias: backend `config/constants.js` (o su `utils/*.utils.js`) **y** frontend `utils/constants.js` (o su `utils/*.js`) → **un caso en `scripts/espejos.test.mjs`** que importe las dos y las compare (datos con `deepEqual`; funciones con una batería de casos). Se corre con `node --test scripts/espejos.test.mjs` desde la raíz y en CI en los dos workflows (job `comprobar` del backend y `build` del frontend): si una copia se mueve sola, no se despliega ninguno de los dos. **Trampa:** el test va sin `npm ci`, así que solo puede importar módulos puros. En el backend, nada que acabe en `config/database`, `logger.utils` o un paquete (los controladores y casi todos los servicios quedan fuera); en el frontend, nada que importe `dateUtils.js` (date-fns) o React. Si la regla vive ahí, su dato se lleva a los `constants.js` y el módulo lo reexporta (como `MAX_TRAMOS` y `FLOTA_ESTADOS`), o la función pura a un util sin dependencias. Una diferencia que se quiera mantener se escribe en el test como «diferencia conocida», con el porqué. **Fuera del test hoy:** `finEventoPrevisto` y `rolEnAsignacion` (el lado backend está en `asignaciones.controller`), y el comportamiento de `errorHorario` frente a `leerHorario` (solo se compara `MAX_TRAMOS`) |
@@ -3717,14 +3837,14 @@ solo actúa en el navegador no es un control de acceso.
 | Un campo de trabajo | migración → `trabajos.controller` (`createTrabajo`/`updateTrabajo`; `getTrabajoCompleto` lo trae con `t.*`) → `trabajos.routes` (`validarCamposTrabajo`) → `utils/trabajos.js` (`formularioInicial`, `payloadTrabajo`) → `TrabajoForm`/`TrabajoDetail` → ¿lo ve el equipo? (`vistaParaUsuario` recorta por ambulancia, no por campo del trabajo) → ¿lo necesita la cabecera de la asignación? (`trabajoAparte` en `asignaciones.controller`, que lo trae por `LEFT JOIN`) |
 | Quién está en un trabajo sin ir en una ambulancia | `trabajo_usuarios` (el equipo del trabajo) → `trabajos.controller` (`createTrabajo`/`updateTrabajo` con `usuarios`, `FILTRO_PROPIOS`, `vistaParaUsuario`, `misTrab.en_equipo`) + `avisarEquipoTrabajo` → `TrabajoForm` (`ListaMiembros`), `TrabajoDetail` («Equipo del trabajo», `solo-equipo`), `MisTrabajos`; los `destacados` de `ListaMiembros` en `TrabajoForm` y `AsignacionForm` (§6.2) |
 | Quién ve el chat de un trabajo (o recibe su push) | `FILTRO_CHAT` de `services/miembrosTrabajo.service.js` (NO `FILTRO_PROPIOS`: el técnico lo pierde al acabar SU asignación) → `chat.service.accesoConversacion`/`listar`/`noLeidos`, la consulta de `chat.service.participantes` (la regla desplegada) y `idsMiembrosTrabajo` → `avisosChat`. Si cambia quién está en un trabajo (`FILTRO_PROPIOS`), mirar si el chat debe seguirlo. Tests en `chat.service.test.js` y `miembrosTrabajo.service.test.js` |
-| El chat (estados, quién es Administración, borrado) | `ROLES_ADMINISTRACION_CHAT` y `CHAT_*` en `config/constants.js` **y** su espejo en `frontend/src/utils/constants.js` → `chat.service` (`ABIERTOS`/`CERRADOS`, `trabajoCerrado`) → `archivarYPurgar` (tarea `chat_archivo`) → `Chat.jsx`/`Conversacion.jsx`. Una tabla `chat_*` nueva queda fuera del backup sola (el script la busca por prefijo) (lo vigila `scripts/espejos.test.mjs`) |
+| El chat (estados, quién es Administración, borrado) | `CHAT_*` en `config/constants.js` **y** su espejo en `frontend/src/utils/constants.js` → `chat.service` (`ABIERTOS`/`CERRADOS`, `trabajoCerrado`) → `archivarYPurgar` (tarea `chat_archivo`) → `Chat.jsx`/`Conversacion.jsx`. Una tabla `chat_*` nueva queda fuera del backup sola (el script la busca por prefijo) (lo vigila `scripts/espejos.test.mjs`) |
 | Un campo de la ambulancia que ven los demás del trabajo | `ambulanciaAjena` en `trabajos.controller`: es una lista blanca, y lo que no esté ahí no lo ve nadie que no sea gestión, coordinador o de esa ambulancia (§6.2) |
 | Quién coordina un trabajo (uno o varios, v35) | `trabajo_coordinadores` + `coordinadores.service` (`ES_COORDINADOR`, `leerCoordinadores`, `guardarCoordinadores`) → `trabajos.controller` (`FILTRO_PROPIOS`, `getTrabajoCompleto`, `vistaParaUsuario`, `listTrabajos`, `miCalendario`, `misTrab`, `createTrabajo`, `updateTrabajo`, `cerrarTrabajo`) + `trabajos.routes` (`validarCoordinadores`) + `asignaciones.controller` (`getAsignacionCompleta`, `esCoordinador`) + `estadoTrabajo.avisarSiPendienteCierre` + `avisosAsignacion` → `utils/trabajos.js` (`coordinadoresDe`, `esCoordinadorDe`, formulario) → `TrabajoForm`, `TrabajoDetail`, `TrabajoList`, `AsignacionDetalle`. **Nunca comparar con `coordinador_user_id`**: es solo el principal (§6.2) |
 | Deshacer una activación por error (qué cuenta como «empezado», cuándo vuelve) | `haEmpezado` + `SQL_SIN_EMPEZAR` en `services/asignaciones.service` (las dos a la vez: JS para decidir, SQL para el `WHERE` de la carrera) → la usan `updateAsignacion` (vuelta al mover la hora o pedida) y `trabajos.controller` (`motivoNoVuelveAProgramado`, `ofrecerVolverAProgramado` → `volver_a_programado` de la ficha, `volverAProgramado`) → `textoHoraPasada` (el aviso de cuál y a qué hora) → `TrabajoDetail` (botón y aviso) + `AsignacionForm` (`activaSinEmpezar`, `vuelta_a_programada`) + `inicioYaPasado` en `dateUtils` (aviso antes de guardar) → `reprogramar_trabajo` en `ACTION_LABEL` de `AdminPanel` (§6.1, §6.2) |
 | Cerrar un trabajo (quién, cuándo) | `trabajos.controller.cerrarTrabajo` (+ `puede_cerrar` en `vistaParaUsuario`, que tiene que decir lo mismo; los dos aceptan a cualquier coordinador) → `POST /trabajos/:id/cerrar` (clasificada `controlador` en `autorizacion-rutas.test.js`) → aviso previo `avisarTrabajoPendienteCierre` → acción `close_trabajo` en `ACTION_LABEL` de `AdminPanel` (§6.2). Dónde se ofrece: `TrabajoDetail` y, al finalizar la última ambulancia, la pantalla final de `FinalizacionAsignacion` (lee `puede_cerrar` con `trabajosService.get`); si nadie lo cierra, recordatorio del cron (`vigilancia.revisarTrabajosSinCerrar`, `AVISO_CIERRE_TRABAJO_MINUTOS`, candado v47) |
 | El modelo v25 (ciclo por vehículo de un trabajo) | Retirado en v54: §6.2 «Retirado el modelo v25». Si aparece un `trabajo_vehiculos` en el código, es un resto |
 | Incidencias / comentarios | `vehicles.controller` (`createIncidencia`, `addIncidenciaComentario`, `updateIncidencia`) + `asignaciones.controller.crearIncidenciaDesdeAsignacion` → `ComentariosIncidencia`, `VehicleHistory`, `AsignacionDetalle` |
-| El aviso de incidencias del listado de vehículos | `vehicles.controller.listVehicles` (`veIncidencias`, `INCIDENCIAS_ABIERTAS` de `vehiculos.service`, `LEFT JOIN` agregado) → `VehicleList` (`IncidenciasAbiertas`, columna + filtro «Solo con incidencias») → enlace a `/vehiculos/:id?tab=incidencias` (`tabInicial` en `VehicleHistory`). Abierta = `estado <> 'resuelto'`; rojo si alguna es grave, ámbar si no. **Trampas:** (1) la gravedad máxima se saca con `MAX(gravedad + 0)` y `ELT`: `MAX()` sobre un ENUM compara el TEXTO en MySQL y daba `moderado` por encima de `grave`. (2) Solo se calcula para admin/gestor/superadmin (`veIncidencias`), **no** con `veFlota`: un técnico responsable lista su vehículo, y la ficha le niega las incidencias (`requireAdminOrGestor`). El filtro va en el `WHERE`, así que el total y la paginación ya salen filtrados |
+| El aviso de incidencias del listado de vehículos | `vehicles.controller.listVehicles` (`veIncidencias`, `INCIDENCIAS_ABIERTAS` de `vehiculos.service`, `LEFT JOIN` agregado) → `VehicleList` (`IncidenciasAbiertas`, columna + filtro «Solo con incidencias») → enlace a `/vehiculos/:id?tab=incidencias` (`tabInicial` en `VehicleHistory`). Abierta = `estado <> 'resuelto'`; rojo si alguna es grave, ámbar si no. **Trampas:** (1) la gravedad máxima se saca con `MAX(gravedad + 0)` y `ELT`: `MAX()` sobre un ENUM compara el TEXTO en MySQL y daba `moderado` por encima de `grave`. (2) Solo se calcula para quien tiene `manage_incidencias` (`veIncidencias`), **no** con `veFlota`: un técnico responsable lista su vehículo, y la ficha le niega las incidencias (`manage_incidencias`). El filtro va en el `WHERE`, así que el total y la paginación ya salen filtrados |
 | El aviso de asignación del listado de vehículos | `vehicles.controller.listVehicles` (`conAsignacion` = `veFlota`, `LEFT JOIN` agregado sobre `asignaciones_libres` `programada`/`activa`) → `asignacion_estado` (`activa` gana a `programada`) + `asignacion_proxima_inicio` (la programada más próxima) → `VehicleList` (`AsignacionFlag`: verde «En servicio», azul «Programada · dd/MM HH:mm»; libre no se pinta). Es una columna, no un filtro: el `COUNT` no la lleva. Gateado con `veFlota` y no con `veIncidencias` porque es el mismo dato que el resumen de asignaciones de la ficha (`getVehicle`), que usa ese criterio |
 | La tarjeta «Asignada/Libre» de la ficha | `VehicleHistory` (cabecera de tres tarjetas). En móvil cada una mide ~100 px: el padding lateral y la cifra encogen por debajo de `sm` (`px-2`, 16 px) o «Asignada» salía cortada. Si `puedeVerMapa`, la tarjeta es un enlace a `/flota?vehiculo=<id>` con «Ver mapa →» (texto corto a propósito: «Ver en el mapa» no cabía) |
 | Enlazar a una asignación desde otra pantalla | `utils/enlaceAsignacion.js` (`rutaAsignacion(asig, trabajosVisibles)`, `tituloAsignacion`, `enlazaAlTrabajo`) + `components/common/EnlaceAsignacion.jsx`. **Con trabajo (v33) y `menu_trabajos` encendido para quien mira, el enlace lleva al trabajo** (`/trabajos/:id?asignacion=N`, «Trabajo «X»»; decisión 8); si no —o sin trabajo—, a `/asignaciones?id=N` («Asignación #N»), que `AsignacionList` abre con un **efecto** (no solo en el estado inicial: la alarma se pulsa también estando ya en el listado) y quita de la URL al cerrar (si no, recargar lo reabre y repetir el mismo enlace no hace nada). Así un enlace nunca rebota mientras Trabajos esté apagado. Quién enlaza: cabecera de `VehicleHistory` (la activa de `getVehicle`, que trae `trabajo_id`/`trabajo_nombre`), `MapaFlota` (ficha lateral) + `MapaLeaflet` (globo, con la prop `trabajosVisibles`; `flota.controller` también trae el trabajo), `AlarmaSinIniciar` (`vigilancia.listarAlarmasSinIniciar` trae el trabajo). **Trampas:** (1) el enlace al listado depende de `menu_asignaciones` (prop `enlazar`), el del trabajo de `menu_trabajos`; apagado el que toca, se nombra sin enlazar (si no, `ProtectedRoute` rebota a otra pantalla). (2) El globo de Leaflet es DOM a mano, fuera de React: lleva un `<button>` que llama a `onAbrirAsignacion` **con la asignación entera** (vía ref) y navega con el router; un `<a href>` recargaría la app entera y sin el `basename` de `/app/`. (3) Hasta 2026-09-27 la alarma ya enlazaba a `?id=` pero el listado **no lo leía**: se llegaba a la lista sin abrir nada. (4) Una consulta nueva que alimente uno de estos enlaces necesita `trabajo_id` y `trabajo_nombre` |
@@ -3737,7 +3857,8 @@ solo actúa en el navegador no es un control de acceso.
 | El mantenimiento por km (intervalo, aviso, qué lo mueve) | `MANTENIMIENTO_INTERVALO_KM`/`MANTENIMIENTO_AVISO_KM` en backend `config/constants.js` **y** su espejo en `frontend/utils/constants.js` → `utils/mantenimiento.utils.js` → `vehicles.controller` (`createVehicle`, `updateVehicle`, `createRevision`/`updateRevision` con `aplicarProximoMantenimiento`, `listAlertasVehiculos`). **Un UPDATE nuevo que escriba `kilometros_actuales` tiene que llevar `SQL_FIJAR_PROXIMO_MANTENIMIENTO` detrás del km**, o un vehículo sin referencia se queda sin aviso. Frontend: `TabRevisiones` y Resumen de `VehicleHistory`, `VehicleForm`. §2.9 (lo vigila `scripts/espejos.test.mjs`) |
 
 | Permisos de un endpoint | `routes/*.routes.js` (middleware) + tabla `role_permissions` + `ownership.middleware` si depende de asignación + **clasificarlo en `ACCESO` de `backend/src/__tests__/integration/autorizacion-rutas.test.js`** (`denegada` / `propia` / `controlador` / `abierta`). Una ruta nueva sin clasificar tumba los tests, y con ellos el deploy del backend. `propia` exige que TODAS sus consultas lleven el id del usuario: es el test que habría pillado SEC-10. **Si es `denegada` y no es para gestor o más, va también en `NIVEL`** (`administrador` o `superadmin`): el test prueba que el escalón de abajo recibe 403 y que el que debe entrar no, y que un token de «Ver como» no abre nada de superadmin |
-| Un rol nuevo **de campo** (sale de servicio con la ambulancia) | Migración que lo da de alta + `ROLES` en `backend/config/constants.js` **y** `frontend/utils/constants.js` + `tieneRolDeCampo` (`roles.middleware.js`) + `ROLES_DE_CAMPO` de `frontend/utils/constants.js` (lo usa `esOperacional`, que llama `isOperacional` de `AuthContext.jsx`; lo vigila `scripts/espejos.test.mjs`) + `ROL_LABELS` y color en `RolBadge`. Crearlo solo desde `/usuarios` deja un rol que el código no reconoce: 403 al subir la evidencia de su propia asignación (§6) |
+| Quién puede hacer algo (un permiso) | Constante en `PERMISSIONS` de `config/constants.js` **y** `frontend/src/utils/constants.js` (lo vigila `espejos.test.mjs`) → migración que lo crea y lo reparte (`PERMISOS_V55`/`REPARTO_V55` en `migrations.js` o una nueva; añadir al helper `__tests__/helpers/permisosPorRol.js` de back **y** front) → la ruta (`requirePermission`/`ocultarSinPermiso`) y la guardia del frontend (`requiredPermission`, `hasPermission`) → clasificar la ruta en `autorizacion-rutas.test.js` y en `RutasPorPermiso.test.jsx`/`Sidebar.test.jsx`. Nunca un nombre de rol: lo vigila `sinRolesEnCodigo.test.js` (§6.4) |
+| Un rol nuevo **de campo** (sale de servicio con la ambulancia) | Migración que lo da de alta y le da el permiso `trabajo_de_campo` (`INSERT IGNORE INTO role_permissions`, como `REPARTO_V55`) + `ROLES` en `backend/config/constants.js` **y** `frontend/utils/constants.js` si el código lo nombra + `ROL_LABELS` y color en `RolBadge`. **Ya no hace falta tocar `tieneRolDeCampo` ni `esOperacional`**: miran el permiso (§6.4). Crearlo solo desde `/usuarios` deja un rol sin permisos: sin `trabajo_de_campo` se come un 403 al subir la evidencia de su propia asignación |
 | Quién puede gestionar el gestor | `motivoGestor` en `users.controller`: «por debajo de su rol» = sin rol de mando **ni rol con algún permiso**, y vale tanto para los roles que se le dan como para los que **ya tiene** el usuario (hasta 2026-10-04 los actuales solo se miraban «de mando», SEC-20). Un rol propio al que se le den permisos deja a sus usuarios fuera del alcance del gestor |
 | Menú / nueva pantalla | `App.jsx` (ruta + `requiredFeature`) + `Sidebar.jsx` + feature en `migrations.js` |
 | Fechas/horas | `fecha.utils.js` (back) y `dateUtils.js` (front); nunca `NOW()` en SQL. **Fechas de entrada por la API:** el frontend manda UTC sin zona (`toUtcIso`, `YYYY-MM-DDTHH:mm`), pero `isISO8601` acepta también una ISO con `Z` o `+02:00`, que MySQL rechaza en una DATETIME (500 «Incorrect datetime value»). Por eso los `fecha_inicio`/`fecha_fin` de `asignaciones.routes` y `trabajos.routes` pasan por `customSanitizer(fechaApiAMysql)`: con zona → UTC sin zona; sin zona → intacto. Un campo de fecha nuevo en una ruta necesita lo mismo. **Para comparar o pasar como parámetro, `instanteUtc`, nunca `new Date(texto)`**: el backend de producción corre con `TZ=Europe/Madrid` (`docker-compose.yml`) y `new Date('2026-09-25T08:00')` lo lee como hora española, 1-2 h desplazado. Pasaba en `buscarSolapes` (desde `createAsignacion`, con los textos del body) y en `updateTrabajo` al cambiar una sola fecha (texto del body contra `Date` de BD). Un `Date` de mysql2 no tiene el problema. Los tests fijan `process.env.TZ = 'Europe/Madrid'` para reproducirlo |
@@ -3747,8 +3868,8 @@ solo actúa en el navegador no es un control de acceso.
 | Impersonación (superadmin «Ver como») | `admin.controller.impersonar` + `jwt.utils.generateImpersonationToken` + `auth.middleware` (claim `imp`) + `auditoria.service.logAudit` (vía `contextoPeticion`) + `push.routes` (bloqueo) → `utils/impersonacion.js`, `AuthContext`, `api.js` (401), `FranjaImpersonacion`, `UserList` (botón), `Perfil`. Un sitio nuevo que audite **fuera** de la petición (un `res.on('finish')`, un cron lanzado desde ella) tiene que pasar `impersonadoPor` a mano, como `auditoria403`. Una ruta de subida: `subirImagen` + `reabrirContexto` detrás. La sesión vive en `impersonaciones` (v31): lo que cambie su duración o su cierre toca `impersonar`, `auth.middleware` y `finImpersonacion` a la vez. §6.3 |
 | La retención de asignaciones (qué se borra, cuándo) | `RETENCION_ASIGNACIONES_MESES` en `config/constants.js` **y** en el `environment` de `docker-compose.yml` (si no está ahí, el `.env` no llega al contenedor) → `services/retencion.service.js` → el total de la ficha en `vehicles.controller` (`getVehicle`: vivas + `asignaciones_purgadas`). **Una tabla nueva que cuelgue de `asignaciones_libres` hay que borrarla en `purgarUna`** si su FK no es CASCADE, o queda huérfana (le pasa a `vehicle_images`, que es SET NULL). `docs/BACKUPS.md` §8 |
 | El informe mensual (qué se mide, umbral, quién lo ve; con jornadas, `jornadasPorAsignacion`/`analizarJornadas` y `tramosEvento`) | `INICIO_TARDIO_MINUTOS` en backend `config/constants.js` → `services/informes.service.js` (`analizarServicio`, `calcularInforme`; si cambia la forma del JSON, subir `VERSION_INFORME`) → `controllers/informes.controller.js` → `routes/informes.routes.js` (rol) → `frontend/utils/informes.js` (`METRICAS`: denominador de cada tasa y si bajar es mejor) → `pages/informes/Informes.jsx`. El detalle de un técnico: `avisosServicio`/`detalleTecnico` del servicio (códigos y cortes) → `TEXTO_AVISO` de `utils/informes.js` (lo que dicen, igual en pantalla y PDF) → `DetalleTecnico.jsx` y `utils/pdfInformeTecnico.js`; una ruta nueva va también en `ACCESO`/`NIVEL` de `autorizacion-rutas.test.js`. §2.7 |
-| Las facturas (quién las ve, qué se acepta, cómo llegan) | `routes/facturas.routes.js` (`ocultarSalvoRoles`) + `FLAGS_OCULTOS` de `features.controller` + `lazy()` en `App.jsx` y `globIgnores` en `vite.config.js` (las tres cosas: está oculta, no solo prohibida) → `controllers/facturas.controller.js` (validación, `esPdf`, `COLUMNAS` sin el PDF, `nombreDescarga`) → lo que se lee del PDF en el paso 1: `services/lectorFacturas.service.js` (`datosDelTexto`, `ALIAS`; usa `importeValido`/`fechaValida` del controlador) → `facturas.service.js` → `pages/facturas/Facturas.jsx` (que repite `nombreDescarga` y la regla del importe). Acciones `create_factura`/`delete_factura` en `ACTION_LABEL` de `AdminPanel`. Lo que llega por correo: `services/buzonFacturas.service.js` (`datosDeFactura`, `FACTURAS_REMITENTES`) + variables `FACTURAS_*` en `docker-compose.yml` **y** el `.env` del servidor + cron en `server.js`; `import_factura` en `ACTION_LABEL` (§2.8) |
-| El almacén (quién lo ve, cómo se calcula el stock, la importación) | `routes/almacen.routes.js` (`ocultarSalvoRoles`) + `FLAGS_OCULTOS` de `features.controller` + `lazy()` en `App.jsx` y `Almacen-*.js` en `globIgnores` de `vite.config.js` + rutas `oculta` en `autorizacion-rutas.test.js` → `controllers/almacen.controller.js` (`STOCK_LOTES`/`COLUMNAS_PRODUCTO`: el stock es la suma de movimientos; `bloquearLote` para las salidas y el recuento) → `services/almacen.service.js` → `pages/almacen/Almacen.jsx` + `components/almacen/FormulariosAlmacen.jsx` + `utils/almacen.js` (avisos, filtros, `CADUCA_PRONTO_DIAS`). Importación: `services/importacionAlmacen.service.js` + `scripts/importar-almacen.js`. Acciones en `ACTION_LABEL` de `AdminPanel` (§2.10) |
+| Las facturas (quién las ve, qué se acepta, cómo llegan) | `routes/facturas.routes.js` (`ocultarSinPermiso`) + `FLAG_PERMISO` de `features.controller` + `lazy()` en `App.jsx` y `globIgnores` en `vite.config.js` (las tres cosas: está oculta, no solo prohibida) → `controllers/facturas.controller.js` (validación, `esPdf`, `COLUMNAS` sin el PDF, `nombreDescarga`) → lo que se lee del PDF en el paso 1: `services/lectorFacturas.service.js` (`datosDelTexto`, `ALIAS`; usa `importeValido`/`fechaValida` del controlador) → `facturas.service.js` → `pages/facturas/Facturas.jsx` (que repite `nombreDescarga` y la regla del importe). Acciones `create_factura`/`delete_factura` en `ACTION_LABEL` de `AdminPanel`. Lo que llega por correo: `services/buzonFacturas.service.js` (`datosDeFactura`, `FACTURAS_REMITENTES`) + variables `FACTURAS_*` en `docker-compose.yml` **y** el `.env` del servidor + cron en `server.js`; `import_factura` en `ACTION_LABEL` (§2.8) |
+| El almacén (quién lo ve, cómo se calcula el stock, la importación) | `routes/almacen.routes.js` (`ocultarSinPermiso`) + `FLAG_PERMISO` de `features.controller` + `lazy()` en `App.jsx` y `Almacen-*.js` en `globIgnores` de `vite.config.js` + rutas `oculta` en `autorizacion-rutas.test.js` → `controllers/almacen.controller.js` (`STOCK_LOTES`/`COLUMNAS_PRODUCTO`: el stock es la suma de movimientos; `bloquearLote` para las salidas y el recuento) → `services/almacen.service.js` → `pages/almacen/Almacen.jsx` + `components/almacen/FormulariosAlmacen.jsx` + `utils/almacen.js` (avisos, filtros, `CADUCA_PRONTO_DIAS`). Importación: `services/importacionAlmacen.service.js` + `scripts/importar-almacen.js`. Acciones en `ACTION_LABEL` de `AdminPanel` (§2.10) |
 | Qué cuenta como «gasto de material» (pantalla Reposición) | `backend/src/utils/gastoMaterial.js` (`huboGastoMaterial`) → `finalizarAsignacion` guarda `gasto_material` → `reposicion.controller` (lista, contador) → `Reposicion.jsx` y contador de `Sidebar.jsx`. Añadir el texto real al test `gastoMaterial.test.js`. Los cierres ya guardados no se reclasifican solos (§2.11) |
 | El material gastado al cerrar una asignación | `components/asignaciones/MaterialGastado.jsx` + `utils/materialGastado.js` (buscador, `textoMaterial` del resumen) → `asignacionesService.finalizar` (`material_usado` + `material_items`) y `catalogoMaterial` → `finalizarAsignacion` + `catalogoMaterial` de `asignaciones.controller` → `services/materialGastado.service.js` (validación, texto montado en el servidor) → tabla `asignacion_material` (v45). El formato del texto está en los dos lados. No toca `material_movimientos` (§2.10 «Consumo en el cierre») |
 | Qué se purga en la retención | `CONDICION_PURGA` de `retencion.service.js`: la usan a la vez la búsqueda de candidatas y la de meses a archivar. Tocar una y no la otra deja meses purgados sin archivar. Desde v33 excluye las cerradas de un trabajo **sin cerrar** (se quedaría pendiente de cierre para siempre, sin ambulancias que cerrar), y `purgarUna` se lleva el trabajo cerrado o borrado con su última ambulancia (`DELETE … NOT EXISTS`, tras borrar la asignación). El informe mensual no cambia: cuenta por asignación y las de un trabajo entran solas (`docs/BACKUPS.md` §8) |

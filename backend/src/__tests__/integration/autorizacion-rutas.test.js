@@ -39,6 +39,7 @@ const request = require('supertest');
 const { query, transaction } = require('../../config/database');
 const { generateAccessToken, generateImpersonationToken } = require('../../utils/jwt.utils');
 const router = require('../../routes');
+const { permisosDe } = require('../helpers/permisosPorRol');
 
 const ACCESO = {
   // ── Públicas / cualquier sesión ─────────────────────────────
@@ -117,6 +118,7 @@ const ACCESO = {
   'PUT /asignaciones/:id':             ['denegada'],
   'DELETE /asignaciones/:id':          ['denegada'],
   'GET /admin/stats':                  ['denegada'],
+  'GET /admin/roles-permisos':         ['denegada'],
   'GET /admin/audit/users':            ['denegada'],
   'GET /admin/audit':                  ['denegada'],
   'GET /admin/errors':                 ['denegada'],
@@ -168,6 +170,7 @@ const ACCESO = {
 // Rol mínimo de las rutas `denegada` que no son de gestión (gestor o más).
 const NIVEL = {
   'GET /admin/stats':                      'superadmin',
+  'GET /admin/roles-permisos':             'superadmin',
   'GET /admin/audit/users':                'superadmin',
   'GET /admin/audit':                      'superadmin',
   'GET /admin/errors':                     'superadmin',
@@ -189,8 +192,6 @@ const NIVEL = {
 };
 const nivelDe = (ruta) => NIVEL[ruta] || 'gestion';
 
-// Permisos de gestión que dan v4 a administrador y gestor
-const PERMISOS_GESTION = ['manage_vehicles', 'manage_users', 'manage_trabajos', 'view_all_trabajos', 'manage_incidencias'];
 
 const USUARIO_ID = 900;
 const BARRA_INVERTIDA = String.fromCharCode(92);
@@ -284,7 +285,7 @@ describe('autorización de todas las rutas', () => {
   describe.each([
     ['sin rol', '', []],
     ['técnico sin permisos', 'tecnico', []],
-    ['gestor', 'gestor', PERMISOS_GESTION],
+    ['gestor', 'gestor', permisosDe(['gestor'])],
   ])('ocultas para %s', (_nombre, roles, permisos) => {
     beforeEach(() => { rolesActuales = roles; permisosActuales = permisos; flotaEncendida = false; bdVacia(); });
 
@@ -308,7 +309,7 @@ describe('autorización de todas las rutas', () => {
   });
 
   describe.each([['sin rol', ''], ['técnico sin permisos', 'tecnico']])('ocultas de gestión para %s', (_nombre, roles) => {
-    beforeEach(() => { rolesActuales = roles; permisosActuales = []; flotaEncendida = false; bdVacia(); });
+    beforeEach(() => { rolesActuales = roles; permisosActuales = permisosDe(roles.split(',')); flotaEncendida = false; bdVacia(); });
     it.each(ocultasGestion)('%s → el mismo 404 que una ruta que no existe', async (ruta) => {
       const [metodo, patron] = ruta.split(' ');
       const res = await llamar(ruta);
@@ -321,7 +322,7 @@ describe('autorización de todas las rutas', () => {
   });
 
   describe.each([['gestor', 'gestor'], ['administrador', 'administrador'], ['superadmin', 'superadmin']])('ocultas de gestión para %s', (_n, roles) => {
-    beforeEach(() => { rolesActuales = roles; permisosActuales = PERMISOS_GESTION; flotaEncendida = false; bdVacia(); });
+    beforeEach(() => { rolesActuales = roles; permisosActuales = permisosDe([roles]); flotaEncendida = false; bdVacia(); });
     it.each(ocultasGestion)('%s → entra', async (ruta) => {
       const res = await llamar(ruta);
       expect([401, 403]).not.toContain(res.status);
@@ -330,7 +331,7 @@ describe('autorización de todas las rutas', () => {
   });
 
   describe.each([['administrador', 'administrador'], ['superadmin', 'superadmin']])('ocultas para %s', (_n, roles) => {
-    beforeEach(() => { rolesActuales = roles; permisosActuales = PERMISOS_GESTION; flotaEncendida = false; bdVacia(); });
+    beforeEach(() => { rolesActuales = roles; permisosActuales = permisosDe([roles]); flotaEncendida = false; bdVacia(); });
     // «Entra» = ni 401/403 ni el 404 de ruta oculta (un 404 de «Factura no
     // encontrado», con la BD vacía, sí es haber entrado).
     it.each(ocultas)('%s → entra', async (ruta) => {
@@ -341,7 +342,7 @@ describe('autorización de todas las rutas', () => {
   });
 
   describe.each([['sin rol', ''], ['técnico sin permisos', 'tecnico']])('%s', (_nombre, roles) => {
-    beforeEach(() => { rolesActuales = roles; permisosActuales = []; flotaEncendida = false; bdVacia(); });
+    beforeEach(() => { rolesActuales = roles; permisosActuales = permisosDe(roles.split(',')); flotaEncendida = false; bdVacia(); });
 
     const denegadas = RUTAS.filter((r) => ACCESO[r]?.[0] === 'denegada');
     it.each(denegadas)('%s → 403', async (ruta) => {
@@ -352,6 +353,7 @@ describe('autorización de todas las rutas', () => {
     const propias = RUTAS.filter((r) => ACCESO[r]?.[0] === 'propia');
     it.each(propias)('%s → solo lo suyo', async (ruta) => {
       const res = await llamar(ruta);
+      if (res.status !== 200) console.log('DBG', ruta, JSON.stringify(res.body));
       expect(res.status).toBe(200);
       const deDatos = query.mock.calls.filter(([sql]) => !ES_CONSULTA_DE_SESION.test(sql));
       expect(deDatos.length).toBeGreaterThan(0);
@@ -374,7 +376,7 @@ describe('autorización de todas las rutas', () => {
 
   describe('gestor', () => {
     beforeEach(() => {
-      rolesActuales = 'gestor'; permisosActuales = PERMISOS_GESTION; flotaEncendida = true; bdVacia();
+      rolesActuales = 'gestor'; permisosActuales = permisosDe(['gestor']); flotaEncendida = true; bdVacia();
     });
 
     it.each(deNivel('administrador', 'superadmin'))('%s → 403', async (ruta) => {
@@ -388,7 +390,7 @@ describe('autorización de todas las rutas', () => {
 
   describe('administrador', () => {
     beforeEach(() => {
-      rolesActuales = 'administrador'; permisosActuales = PERMISOS_GESTION; flotaEncendida = true; bdVacia();
+      rolesActuales = 'administrador'; permisosActuales = permisosDe(['administrador']); flotaEncendida = true; bdVacia();
     });
 
     it.each(deNivel('superadmin'))('%s → 403', async (ruta) => {
@@ -407,7 +409,7 @@ describe('autorización de todas las rutas', () => {
 
   describe('superadmin', () => {
     beforeEach(() => {
-      rolesActuales = 'superadmin'; permisosActuales = PERMISOS_GESTION; flotaEncendida = false; bdVacia();
+      rolesActuales = 'superadmin'; permisosActuales = permisosDe(['superadmin']); flotaEncendida = false; bdVacia();
     });
 
     // Sentido positivo de lo de superadmin: una ruta de gestión puesta por
@@ -421,11 +423,82 @@ describe('autorización de todas las rutas', () => {
   describe('«Ver como»: token de superadmin impersonando a un administrador', () => {
     const tokenImp = () => generateImpersonationToken({ id: USUARIO_ID, username: 'prueba', roles: ['administrador'] }, 1);
     beforeEach(() => {
-      rolesActuales = 'administrador'; permisosActuales = PERMISOS_GESTION; flotaEncendida = false; bdVacia();
+      rolesActuales = 'administrador'; permisosActuales = permisosDe(['administrador']); flotaEncendida = false; bdVacia();
     });
 
     it.each(deNivel('superadmin'))('%s → 403', async (ruta) => {
       expect((await llamar(ruta, tokenImp())).status).toBe(403);
+    });
+  });
+});
+
+// ── Matriz rol × ruta: nadie gana ni pierde acceso con la v55 ─────────────
+// Se escribió contra el código de ANTES (roles por nombre) y tiene que seguir
+// pasando con los permisos de BD. Único cambio de expectativas permitido: el
+// superadmin sin rol administrador.
+describe('matriz rol × ruta: nadie gana ni pierde (v55)', () => {
+  const PERFILES = ['', 'tecnico', 'enfermero', 'medico', 'tes_conductor', 'rol_inventado', 'gestor',
+    'gestor,tecnico', 'administrador', 'administrador,tecnico', 'administrador,superadmin', 'superadmin'];
+  const nombrePerfil = (p) => p || 'sin rol';
+  const clase = (r) => ACCESO[r]?.[0];
+  const RUTAS_MATRIZ = RUTAS.filter((r) => ['denegada', 'oculta', 'oculta_gestion'].includes(clase(r)));
+
+  // Rutas que, con el código anterior, daban 403 al superadmin sin rol administrador
+  // (requireAdminOrGestor / requireAdmin no lo incluían).
+  const HOY_SUPERADMIN_PURO_403 = [
+    'GET /vehicles/tarjeta-transporte/proximas', 'GET /vehicles/:id/historial', 'POST /vehicles/',
+    'PUT /vehicles/:id', 'DELETE /vehicles/:id', 'GET /vehicles/:id/incidencias',
+    'POST /vehicles/:id/incidencias', 'PATCH /vehicles/:vehicleId/incidencias/:incId',
+    'GET /vehicles/:id/revisiones', 'POST /vehicles/:id/revisiones',
+    'PUT /vehicles/:vehicleId/revisiones/:revId', 'DELETE /vehicles/:vehicleId/revisiones/:revId',
+    'POST /trabajos/', 'PUT /trabajos/:id', 'DELETE /trabajos/:id',
+  ];
+
+  it('la lista de excepciones del superadmin puro tiene 15 rutas y todas existen', () => {
+    expect(HOY_SUPERADMIN_PURO_403).toHaveLength(15);
+    expect(HOY_SUPERADMIN_PURO_403.filter((r) => !RUTAS.includes(r))).toEqual([]);
+  });
+
+  /** true = entra; false = 403 (denegada) o 404 de ruta inexistente (ocultas). */
+  function esperado(perfil, ruta) {
+    const roles = perfil.split(',');
+    const sup = roles.includes('superadmin');
+    const adm = roles.includes('administrador');
+    const ges = roles.includes('gestor');
+    const c = clase(ruta);
+    if (c === 'oculta') return adm || sup;
+    if (c === 'oculta_gestion') return adm || ges || sup;
+    const nivel = nivelDe(ruta);
+    if (nivel === 'superadmin') return sup;
+    // Gana a propósito: el superadmin se salta todo por código (decisión 2026-12).
+    // Antes (requireAdminOrGestor / requireAdmin) estas 15 rutas le daban 403.
+    if (nivel === 'administrador') return adm || sup;
+    return adm || ges || sup;
+  }
+
+  describe('un rol creado desde la app, sin permisos', () => {
+    beforeEach(() => { rolesActuales = 'rol_inventado'; permisosActuales = []; flotaEncendida = true; bdVacia(); });
+
+    it.each(RUTAS_MATRIZ)('un rol sin permisos no ve nada de gestión: %s', async (ruta) => {
+      const res = await llamar(ruta);
+      if (clase(ruta) === 'denegada') {
+        expect(res.status).toBe(403);
+      } else {
+        expect(res.status).toBe(404);
+        expect(res.body.message).toMatch(/^Ruta no encontrada/);
+      }
+    });
+  });
+
+  describe.each(PERFILES)('perfil «%s»', (perfil) => {
+    beforeEach(() => {
+      rolesActuales = perfil; permisosActuales = permisosDe(perfil.split(',')); flotaEncendida = true; bdVacia();
+    });
+
+    it.each(RUTAS_MATRIZ)('%s', async (ruta) => {
+      const res = await llamar(ruta);
+      const entro = ![401, 403].includes(res.status) && !/^Ruta no encontrada/.test(res.body?.message || '');
+      expect({ ruta, entro }).toEqual({ ruta, entro: esperado(perfil, ruta) });
     });
   });
 });

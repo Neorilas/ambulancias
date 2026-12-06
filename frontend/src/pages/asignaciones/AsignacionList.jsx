@@ -74,7 +74,7 @@ export default function AsignacionList() {
   // `?revisar=fin_evento`: las marcadas para revisión porque el fin del evento
   // se pulsó pegado al cierre o no se pulsó (backend, `revisar_fin_evento`).
   // Es para administradores, gestores y superadmin, los mismos que abren esta
-  // pantalla (`allowedRoles` en App.jsx); el backend vuelve a mirar el rol.
+  // pantalla (`requiredPermission` en App.jsx); el backend vuelve a mirar el permiso.
   const revisarFinEvento = url.revisar === 'fin_evento';
 
   const load = useCallback(async () => {

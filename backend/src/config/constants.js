@@ -176,9 +176,7 @@ module.exports = {
   },
 
   // ---- Chat (MAPA_CODIGO.md, Chat) ----
-  // «Administración» en el chat: estos roles contestan en su nombre y ven todos
-  // los chats. Espejo en frontend/src/utils/constants.js.
-  ROLES_ADMINISTRACION_CHAT: ['administrador', 'superadmin', 'gestor'],
+  // «Administración» en el chat = el permiso `chat_administracion` (PERMISSIONS)
   CHAT_TEXTO_MAX:         2000,
   CHAT_PAGINA:            50,
   // Minutos mínimos entre dos push del mismo chat al mismo usuario
@@ -196,5 +194,23 @@ module.exports = {
     MANAGE_TRABAJOS:    'manage_trabajos',
     VIEW_ALL_TRABAJOS:  'view_all_trabajos',
     MANAGE_INCIDENCIAS: 'manage_incidencias',
+    // v55: control de acceso por permiso de BD (MAPA_CODIGO.md §6.4)
+    ADMINISTRAR_USUARIOS: 'administrar_usuarios',
+    BORRAR_REGISTROS:     'borrar_registros',
+    VER_ALERTAS:          'ver_alertas',
+    VER_INFORMES:         'ver_informes',
+    VER_FACTURAS:         'ver_facturas',
+    GESTIONAR_ALMACEN:    'gestionar_almacen',
+    VER_MAPA_FLOTA:       'ver_mapa_flota',
+    INICIO_EN_TRABAJOS:   'inicio_en_trabajos',
+    VER_PANEL_GESTION:    'ver_panel_gestion',
+    REPONER_MATERIAL:     'reponer_material',
+    CHAT_ADMINISTRACION:  'chat_administracion',
+    REVISAR_FIN_EVENTO:   'revisar_fin_evento',
+    TRABAJO_DE_CAMPO:     'trabajo_de_campo',
   },
+
+  // Permisos que NO hacen «de mando» a quien los tiene: el personal de campo
+  // (trabajo_de_campo) no manda. Espejo en frontend/src/utils/constants.js.
+  PERMISOS_SIN_MANDO: ['trabajo_de_campo'],
 };

@@ -5,7 +5,7 @@
 
 'use strict';
 
-const { PERMISSIONS, ROLES, MANTENIMIENTO_INTERVALO_KM } = require('../config/constants');
+const { PERMISSIONS, MANTENIMIENTO_INTERVALO_KM } = require('../config/constants');
 const { hasPermission } = require('../middleware/roles.middleware');
 const { query } = require('../config/database');
 
@@ -37,12 +37,10 @@ const veFlota = (user) =>
 
 /**
  * Quién ve las incidencias en el listado: los mismos que pueden abrirlas
- * (`GET /:id/incidencias` va con `requireAdminOrGestor`) más el superadmin.
- * No es `veFlota`: lo ven solo administrador, gestor y superadmin.
+ * (`GET /:id/incidencias` va con `manage_incidencias`; el superadmin pasa por
+ * código). No es `veFlota`.
  */
-const veIncidencias = (user) =>
-  [ROLES.ADMINISTRADOR, ROLES.GESTOR, ROLES.SUPERADMIN]
-    .some(rol => (user?.roles || []).includes(rol));
+const veIncidencias = (user) => hasPermission(user, PERMISSIONS.MANAGE_INCIDENCIAS);
 
 // Abierta = todo lo que no está resuelto (pendiente o en revisión).
 const INCIDENCIAS_ABIERTAS = `

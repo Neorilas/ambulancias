@@ -2,10 +2,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
+import { permisosDe } from '../../helpers/permisosPorRol.js';
 
 const yo = vi.hoisted(() => ({ roles: ['tecnico'] }));
 vi.mock('../../../context/AuthContext.jsx', () => ({
-  useAuth: () => ({ user: { id: 5, roles: yo.roles } }),
+  useAuth: () => ({
+    user: { id: 5, roles: yo.roles, permissions: permisosDe(yo.roles) },
+    hasPermission: (p) => yo.roles.includes('superadmin') || permisosDe(yo.roles).includes(p),
+  }),
 }));
 vi.mock('../../../services/chat.service.js', () => ({
   chatService: {
@@ -174,8 +178,8 @@ describe('Chat', () => {
     yo.roles = ['superadmin'];
     chatService.listar.mockResolvedValue([]);
     usersService.list.mockResolvedValue({ data: [
-      { id: 1, activo: true, roles: [] }, { id: 2, activo: true, roles: ['tecnico'] },
-      { id: 3, activo: true, roles: ['gestor'] }, { id: 4, activo: false, roles: [] },
+      { id: 1, activo: true, roles: [], administracion_chat: 0 }, { id: 2, activo: true, roles: ['tecnico'], administracion_chat: 0 },
+      { id: 3, activo: true, roles: ['gestor'], administracion_chat: 1 }, { id: 4, activo: false, roles: [], administracion_chat: 0 },
     ] });
     chatService.difundir.mockResolvedValue(2);
     const user = userEvent.setup();

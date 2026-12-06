@@ -9,8 +9,9 @@ const { query, transaction }          = require('../config/database');
 const { hashPassword, validatePasswordStrength, generatePassword } = require('../utils/password.utils');
 const { success, created, error, notFound, forbidden, paginated, validationError } =
   require('../utils/response.utils');
-const { ROLES, PAGINATION }           = require('../config/constants');
-const { isAdmin, isSuperAdmin }       = require('../middleware/roles.middleware');
+const { ROLES, PAGINATION, PERMISSIONS } = require('../config/constants');
+const { hasPermission, isSuperAdmin } = require('../middleware/roles.middleware');
+const permisos                        = require('../services/permisos.service');
 const { logAudit }                    = require('../services/auditoria.service');
 const { ahora }                       = require('../utils/fecha.utils');
 
@@ -20,13 +21,12 @@ const { ahora }                       = require('../utils/fecha.utils');
 // El rol `superadmin` está por encima de todo (`hasPermission()` le hace
 // bypass de permisos y le abre el panel /admin), así que solo un superadmin
 // puede concederlo, retirarlo o editar a quien ya lo tiene. Un gestor, como
-// hasta ahora, tampoco llega a los administradores.
+// hasta ahora, tampoco llega a los administradores (eso lo cubre
+// `motivoGestor`: el administrador es de mando).
 // Devuelve el mensaje del 403 a devolver, o null si la operación es legítima.
 // ============================================================
 function motivoRolProhibido(caller, targetRoles = [], newRoles) {
   const superadmin = isSuperAdmin(caller);
-  const gestor     = (caller.roles || []).includes(ROLES.GESTOR)
-                     && !isAdmin(caller) && !superadmin;
 
   if (!superadmin) {
     if (targetRoles.includes(ROLES.SUPERADMIN)) {
@@ -37,15 +37,6 @@ function motivoRolProhibido(caller, targetRoles = [], newRoles) {
     }
   }
 
-  if (gestor) {
-    if (targetRoles.includes(ROLES.ADMINISTRADOR)) {
-      return 'No tienes permiso para modificar un administrador';
-    }
-    if (newRoles?.includes(ROLES.ADMINISTRADOR)) {
-      return 'No tienes permiso para asignar el rol de administrador';
-    }
-  }
-
   return null;
 }
 
@@ -53,21 +44,22 @@ function motivoRolProhibido(caller, targetRoles = [], newRoles) {
 // El gestor gestiona usuarios, pero SIEMPRE por debajo de su rol (2026-09-26)
 //
 // Puede crear y editar usuarios que no tengan ningún rol de mando, y solo
-// puede repartir roles que estén por debajo del suyo. «Por debajo» es: no es un
-// rol de mando y no tiene ningún permiso en role_permissions. Lo segundo es a
-// propósito: un rol creado a mano (POST /users/roles) al que un día se le den
-// permisos dejaría de poder repartirlo un gestor sin tocar este código.
+// puede repartir roles que estén por debajo del suyo. «Por debajo» es: no es de
+// mando (superadmin o algún permiso fuera de PERMISOS_SIN_MANDO: el de campo,
+// `trabajo_de_campo`, no cuenta, o el gestor no podría dar `tecnico`). Así un
+// rol creado a mano (POST /users/roles) al que un día se le den permisos de
+// gestión deja de poder repartirlo un gestor sin tocar este código.
 //
 // A sí mismo solo puede guardarse la ficha sin cambiar sus roles.
 // ============================================================
-const ROLES_DE_MANDO = [ROLES.SUPERADMIN, ROLES.ADMINISTRADOR, ROLES.GESTOR];
+const MSG_ULTIMO_SUPERADMIN = 'No se puede dejar la aplicación sin ningún superadministrador activo';
 const MSG_POR_DEBAJO = 'Solo puedes gestionar usuarios por debajo de tu rol';
 
 /**
  * Nombres de rol tal como están en la tabla `roles`: minúsculas, sin espacios
  * y sin repetir. La tabla compara sin distinguir mayúsculas (collation _ci),
  * pero las listas de este fichero no: sin esto, 'Administrador' o 'gestor '
- * pasaban por delante de ROLES_DE_MANDO y de la regla del superadmin.
+ * pasaban por delante de la regla del superadmin y de la de mando.
  */
 const normalizarRoles = (roles) => (Array.isArray(roles)
   ? [...new Set(roles.map(r => String(r).trim().toLowerCase()))]
@@ -76,17 +68,18 @@ const normalizarRoles = (roles) => (Array.isArray(roles)
 const mismoConjunto = (a, b) =>
   new Set(a).size === new Set(b).size && a.every(r => b.includes(r));
 
-const esSoloGestor = (u) =>
-  (u?.roles || []).includes(ROLES.GESTOR) && !isAdmin(u) && !isSuperAdmin(u);
+// A este controlador solo llega quien tiene `manage_users`: sin
+// `administrar_usuarios` es «solo por debajo» (el gestor).
+const esSoloGestor = (u) => !hasPermission(u, PERMISSIONS.ADMINISTRAR_USUARIOS);
 
-/** De estos nombres de rol, los que tienen algún permiso. */
-async function rolesConPermisos(nombres) {
+/** De estos nombres de rol, los de mando (superadmin o algún permiso fuera de PERMISOS_SIN_MANDO). */
+async function rolesDeMando(nombres) {
   if (!nombres.length) return [];
   const [rows] = await query(
-    `SELECT DISTINCT r.nombre
+    `SELECT r.nombre
        FROM roles r
-       JOIN role_permissions rp ON rp.role_id = r.id
-      WHERE r.nombre IN (${nombres.map(() => '?').join(',')})`,
+      WHERE r.nombre IN (${nombres.map(() => '?').join(',')})
+        AND ${permisos.sqlRolDeMando('r.id', 'r.nombre')}`,
     nombres
   );
   return rows.map(r => r.nombre);
@@ -101,21 +94,18 @@ async function motivoGestor(caller, { targetId = null, targetRoles = [], newRole
 
   const sinCambioDeRoles = newRoles === undefined || mismoConjunto(newRoles, targetRoles);
 
-  // Los roles que YA tiene el usuario cuentan igual que los nuevos: de mando
-  // o con algún permiso es estar a su nivel. Antes solo se miraba «de mando»,
-  // y un rol propio con permisos (p. ej. un «coordinador» con
-  // manage_trabajos) dejaba al gestor editar o quitar ese rol (SEC-20).
-  const aSuNivel = targetRoles.some(r => ROLES_DE_MANDO.includes(r))
-    || (await rolesConPermisos(targetRoles)).length > 0;
+  // Los roles que YA tiene el usuario cuentan igual que los nuevos: ser de
+  // mando es estar a su nivel. Un rol propio con permisos de gestión (p. ej.
+  // un «coordinador» con manage_trabajos) deja al gestor sin poder editarlo
+  // ni quitarle ese rol (SEC-20).
+  const aSuNivel = (await rolesDeMando(targetRoles)).length > 0;
   if (aSuNivel) {
     const esSuFicha = targetId !== null && targetId === caller.id;
     if (!(esSuFicha && sinCambioDeRoles)) return MSG_POR_DEBAJO;
   }
 
   const nuevos = (newRoles || []).filter(r => !targetRoles.includes(r));
-  const deMando = nuevos.filter(r => ROLES_DE_MANDO.includes(r));
-  const conPermisos = await rolesConPermisos(nuevos.filter(r => !deMando.includes(r)));
-  const prohibidos = [...deMando, ...conPermisos];
+  const prohibidos = await rolesDeMando(nuevos);
   if (prohibidos.length) {
     return `No puedes asignar ${prohibidos.join(', ')}: está a tu nivel o por encima`;
   }
@@ -166,7 +156,7 @@ async function listUsers(req, res, next) {
     // se filtra por un solo rol, el primero.
     const roleRaw = Array.isArray(req.query.role) ? req.query.role[0] : req.query.role;
     const roleFilter = roleRaw ? String(roleRaw) : null;
-    const showDeleted = isAdmin(req.user) && req.query.deleted === 'true';
+    const showDeleted = hasPermission(req.user, PERMISSIONS.ADMINISTRAR_USUARIOS) && req.query.deleted === 'true';
 
     let whereClauses = showDeleted ? [] : ['u.deleted_at IS NULL'];
     const params = [];
@@ -199,7 +189,12 @@ async function listUsers(req, res, next) {
               -- y no como JOIN porque el GROUP BY de los roles multiplicaría
               -- las filas y el recuento saldría inflado.
               (SELECT COUNT(*) FROM push_subscriptions ps WHERE ps.user_id = u.id)
-                AS dispositivos_push
+                AS dispositivos_push,
+              -- Datos de OTROS usuarios que el frontend no puede calcular (no
+              -- conoce sus permisos): se calculan aquí, en SQL, sin parámetros.
+              ${permisos.sqlTienePermiso('u.id', PERMISSIONS.MANAGE_TRABAJOS)} AS recibe_avisos,
+              ${permisos.sqlDeMando('u.id')} AS de_mando,
+              ${permisos.sqlTienePermiso('u.id', PERMISSIONS.CHAT_ADMINISTRACION)} AS administracion_chat
        FROM users u
        LEFT JOIN user_roles ur ON u.id = ur.user_id
        LEFT JOIN roles r ON ur.role_id = r.id
@@ -359,10 +354,24 @@ async function updateUser(req, res, next) {
       || await motivoGestor(caller, { targetId, targetRoles, newRoles });
     if (rolProhibido) return forbidden(res, rolProhibido);
 
-    // `activo` y `password` los toca un administrador (o un superadmin)
-    const puedeCamposSensibles = isAdmin(caller) || isSuperAdmin(caller);
+    // `activo` y `password` los toca quien puede administrar usuarios
+    const puedeCamposSensibles = hasPermission(caller, PERMISSIONS.ADMINISTRAR_USUARIOS);
+
+    // Salvaguarda: la app no se queda sin ningún superadmin activo. Solo se
+    // consulta cuando el objetivo es superadmin y pierde el rol o se desactiva.
+    const pierdeSuper = targetRoles.includes(ROLES.SUPERADMIN) && (
+      (newRoles !== undefined && !newRoles.includes(ROLES.SUPERADMIN))
+      || (activo !== undefined && !activo && puedeCamposSensibles));
+    if (pierdeSuper && await permisos.otrosSuperadminsActivos(targetId) === 0) {
+      return error(res, MSG_ULTIMO_SUPERADMIN, 409);
+    }
 
     await transaction(async (conn) => {
+      // Segunda comprobación, con bloqueo: cierra la carrera de dos
+      // superadmin que se quitan el rol el uno al otro a la vez.
+      if (pierdeSuper && await permisos.otrosSuperadminsActivos(targetId, conn) === 0) {
+        throw new permisos.UltimoSuperadminError();
+      }
       // Actualizar campos básicos (solo los que lleguen)
       const updates = [];
       const vals    = [];
@@ -435,6 +444,7 @@ async function updateUser(req, res, next) {
     return success(res, result_updated, 'Usuario actualizado');
 
   } catch (err) {
+    if (err instanceof permisos.UltimoSuperadminError) return error(res, MSG_ULTIMO_SUPERADMIN, 409);
     next(err);
   }
 }
@@ -536,8 +546,15 @@ async function deleteUser(req, res, next) {
     if (targetRoles.includes(ROLES.SUPERADMIN) && !isSuperAdmin(req.user)) {
       return forbidden(res, 'Solo un superadministrador puede eliminar a otro superadministrador');
     }
+    if (targetRoles.includes(ROLES.SUPERADMIN) && await permisos.otrosSuperadminsActivos(targetId) === 0) {
+      return error(res, MSG_ULTIMO_SUPERADMIN, 409);
+    }
 
     await transaction(async (conn) => {
+      if (targetRoles.includes(ROLES.SUPERADMIN)
+          && await permisos.otrosSuperadminsActivos(targetId, conn) === 0) {
+        throw new permisos.UltimoSuperadminError();
+      }
       // Soft delete — sufijamos username, dni y email para liberar los UNIQUE
       // KEYs de MySQL (uq_email incluido) y permitir que se cree un nuevo
       // usuario con los mismos datos si fuera necesario. email es NULL-able,
@@ -567,6 +584,7 @@ async function deleteUser(req, res, next) {
     });
     return success(res, null, 'Usuario eliminado (soft delete)');
   } catch (err) {
+    if (err instanceof permisos.UltimoSuperadminError) return error(res, MSG_ULTIMO_SUPERADMIN, 409);
     next(err);
   }
 }
@@ -578,15 +596,15 @@ async function listRoles(req, res, next) {
   try {
     const [rows] = await query(
       `SELECT r.id, r.nombre, r.descripcion,
-              EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = r.id) AS con_permisos
+              ${permisos.sqlRolDeMando('r.id', 'r.nombre')} AS de_mando
          FROM roles r
         ORDER BY r.nombre`
     );
     // Al gestor solo se le ofrecen los roles que puede repartir (motivoGestor).
     const visibles = esSoloGestor(req.user)
-      ? rows.filter(r => !ROLES_DE_MANDO.includes(r.nombre) && !Number(r.con_permisos))
+      ? rows.filter(r => !Number(r.de_mando))
       : rows;
-    return success(res, visibles.map(({ con_permisos, ...r }) => r));
+    return success(res, visibles.map(r => ({ ...r, de_mando: Boolean(Number(r.de_mando)) })));
   } catch (err) {
     next(err);
   }

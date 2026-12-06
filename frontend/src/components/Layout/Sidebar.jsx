@@ -7,7 +7,7 @@ import { reposicionService, EVENTO_REPOSICION } from '../../services/reposicion.
 import { textoContador } from '../../utils/reposicion.js';
 import { chatService, EVENTO_CHAT } from '../../services/chat.service.js';
 import { contadorChat } from '../../utils/chat.js';
-import { CHAT_CONTADOR_MS } from '../../utils/constants.js';
+import { CHAT_CONTADOR_MS, PERMISSIONS } from '../../utils/constants.js';
 
 // Cada cuánto se vuelve a preguntar por el material pendiente de reponer,
 // además de en cada cambio de pantalla y al marcar «Repuesto».
@@ -102,18 +102,17 @@ function NavItem({ to, label, end = false, onClick, contador, unidad = ['pendien
 }
 
 export default function Sidebar({ isOpen, onClose }) {
-  const { canManageUsers, canManageVehicles, canManageTrabajos, isAdmin, isSuperAdmin, canAccessGestion } = useAuth();
+  const { hasPermission, isSuperAdmin, canManageUsers, canManageVehicles, canManageTrabajos } = useAuth();
   const { isFeatureEnabled } = useFeatures();
 
   const closeOnMobile = () => {
     if (window.innerWidth < 1024) onClose?.();
   };
 
-  // Usuarios sin acceso de gestión (todo lo que no sea admin/superadmin/gestor)
-  // solo pueden ver su lista de vehículos asignados.
-  const privileged = canAccessGestion();
-  // Administradores y gestores (y superadmin): canAccessGestion es justo eso
-  const veReposicion = privileged && isFeatureEnabled('menu_reposicion');
+  // Quien no tiene acceso de gestión (permiso `ver_panel_gestion`) solo ve su
+  // menú de personal. §6.4 del mapa.
+  const privileged = hasPermission(PERMISSIONS.VER_PANEL_GESTION);
+  const veReposicion = hasPermission(PERMISSIONS.REPONER_MATERIAL) && isFeatureEnabled('menu_reposicion');
   const pendientesReposicion = usePendientesReposicion(veReposicion);
   const veChat = isFeatureEnabled('menu_chat');
   const noLeidosChat = useNoLeidosChat(veChat);
@@ -151,17 +150,17 @@ export default function Sidebar({ isOpen, onClose }) {
             // esta condición se lee como «yo siempre, los admins si está
             // abierto» (ver App.jsx).
             { to: '/flota',        label: 'Mapa de flota',
-              show: isFeatureEnabled('menu_flota') && (isSuperAdmin() || isAdmin()) },
+              show: isFeatureEnabled('menu_flota') && hasPermission(PERMISSIONS.VER_MAPA_FLOTA) },
           ],
         },
         {
           label: 'Administración',
           items: [
             { to: '/usuarios', label: 'Usuarios',   show: isFeatureEnabled('menu_usuarios') && canManageUsers() },
-            { to: '/alertas',  label: 'Alertas',    show: isFeatureEnabled('menu_alertas') && (isAdmin() || isSuperAdmin()) },
-            { to: '/informes', label: 'Informes',   show: isFeatureEnabled('menu_informes') && (isAdmin() || isSuperAdmin()) },
-            { to: '/facturas', label: 'Facturas',   show: isFeatureEnabled('menu_facturas') && (isAdmin() || isSuperAdmin()) },
-            { to: '/almacen',  label: 'Almacén',    show: isFeatureEnabled('menu_almacen') && (isAdmin() || isSuperAdmin()) },
+            { to: '/alertas',  label: 'Alertas',    show: isFeatureEnabled('menu_alertas') && hasPermission(PERMISSIONS.VER_ALERTAS) },
+            { to: '/informes', label: 'Informes',   show: isFeatureEnabled('menu_informes') && hasPermission(PERMISSIONS.VER_INFORMES) },
+            { to: '/facturas', label: 'Facturas',   show: isFeatureEnabled('menu_facturas') && hasPermission(PERMISSIONS.VER_FACTURAS) },
+            { to: '/almacen',  label: 'Almacén',    show: isFeatureEnabled('menu_almacen') && hasPermission(PERMISSIONS.GESTIONAR_ALMACEN) },
             { to: '/reposicion', label: 'Reposición', show: veReposicion,
               contador: textoContador(pendientesReposicion) },
             { to: '/admin',    label: 'Superadmin', show: isSuperAdmin() },

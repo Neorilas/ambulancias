@@ -21,9 +21,9 @@
 const express = require('express');
 const ctrl    = require('../controllers/flota.controller');
 const { authenticate }    = require('../middleware/auth.middleware');
-const { requireRole }     = require('../middleware/roles.middleware');
+const { requirePermission } = require('../middleware/roles.middleware');
 const { requireFeature }  = require('../middleware/features.middleware');
-const { ROLES }           = require('../config/constants');
+const { PERMISSIONS }     = require('../config/constants');
 const { param }           = require('express-validator');
 const { handleValidation } = require('../middleware/validate.middleware');
 
@@ -33,7 +33,7 @@ router.use(authenticate);
 // Primero el rol (quién podría), después el flag (si está abierto). El
 // superadmin pasa las dos: `requireFeature` le hace el mismo bypass que
 // `hasPermission`.
-router.use(requireRole(ROLES.SUPERADMIN, ROLES.ADMINISTRADOR));
+router.use(requirePermission(PERMISSIONS.VER_MAPA_FLOTA));
 router.use(requireFeature('menu_flota'));
 
 // GET /flota/ubicaciones

@@ -26,12 +26,13 @@ function Wrapper({ children }) {
 }
 
 function TestConsumer() {
-  const { user, isAuthenticated, login, logout, hasRole, hasPermission, isOperacional } = useAuth();
+  const { user, isAuthenticated, login, logout, hasPermission, isOperacional, revalidando } = useAuth();
   return (
     <div>
       <span data-testid="auth">{isAuthenticated ? 'yes' : 'no'}</span>
       <span data-testid="user">{user?.username || 'none'}</span>
-      <span data-testid="hasAdmin">{hasRole('administrador') ? 'yes' : 'no'}</span>
+      <span data-testid="hasAdmin">{hasPermission('manage_users') ? 'yes' : 'no'}</span>
+      <span data-testid="revalidando">{revalidando ? 'yes' : 'no'}</span>
       <span data-testid="isOp">{isOperacional() ? 'yes' : 'no'}</span>
       <button onClick={() => login('admin', 'pass')}>login</button>
       <button onClick={() => logout()}>logout</button>
@@ -86,8 +87,8 @@ describe('AuthContext', () => {
 
   it('isOperacional returns true for tecnico', async () => {
     localStorage.setItem(PREFIJO + 'accessToken', 'at');
-    localStorage.setItem(PREFIJO + 'user', JSON.stringify({ id: 5, username: 'tec', roles: ['tecnico'], permissions: [] }));
-    authService.me.mockResolvedValueOnce({ id: 5, username: 'tec', roles: ['tecnico'], permissions: [] });
+    localStorage.setItem(PREFIJO + 'user', JSON.stringify({ id: 5, username: 'tec', roles: ['tecnico'], permissions: ['trabajo_de_campo'] }));
+    authService.me.mockResolvedValueOnce({ id: 5, username: 'tec', roles: ['tecnico'], permissions: ['trabajo_de_campo'] });
 
     render(<Wrapper><TestConsumer /></Wrapper>);
     await waitFor(() => expect(screen.getByTestId('isOp').textContent).toBe('yes'));
@@ -100,5 +101,28 @@ describe('AuthContext', () => {
 
     render(<Wrapper><TestConsumer /></Wrapper>);
     await waitFor(() => expect(screen.getByTestId('user').textContent).toBe('admin'));
+  });
+
+  it('revalidando mientras /auth/me no contesta (también si falla), con los permisos frescos al acabar', async () => {
+    localStorage.setItem(PREFIJO + 'accessToken', 'at');
+    localStorage.setItem(PREFIJO + 'user', JSON.stringify({ id: 1, username: 'admin', roles: ['administrador'], permissions: [] }));
+    let contestar;
+    authService.me.mockReturnValueOnce(new Promise((r) => { contestar = r; }));
+
+    render(<Wrapper><TestConsumer /></Wrapper>);
+    await waitFor(() => expect(screen.getByTestId('revalidando').textContent).toBe('yes'));
+    expect(screen.getByTestId('hasAdmin').textContent).toBe('no');
+    contestar({ id: 1, username: 'admin', roles: ['administrador'], permissions: ['manage_users'] });
+    await waitFor(() => expect(screen.getByTestId('revalidando').textContent).toBe('no'));
+    expect(screen.getByTestId('hasAdmin').textContent).toBe('yes');
+  });
+
+  it('si /auth/me falla deja de revalidar con lo guardado', async () => {
+    localStorage.setItem(PREFIJO + 'accessToken', 'at');
+    localStorage.setItem(PREFIJO + 'user', JSON.stringify({ id: 1, username: 'admin', roles: ['administrador'], permissions: [] }));
+    authService.me.mockRejectedValueOnce(new Error('sin red'));
+    render(<Wrapper><TestConsumer /></Wrapper>);
+    await waitFor(() => expect(screen.getByTestId('revalidando').textContent).toBe('no'));
+    expect(screen.getByTestId('user').textContent).toBe('admin');
   });
 });

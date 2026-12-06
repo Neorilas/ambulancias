@@ -87,6 +87,7 @@ describe('subida con multipart malformado (SEC-15)', () => {
       if (/GROUP_CONCAT[\s\S]*FROM users u/.test(sql)) {
         return [[{ id: 7, username: 'prueba', nombre: 'P', apellidos: 'P', activo: 1, deleted_at: null, roles: 'administrador' }]];
       }
+      if (/FROM role_permissions rp/.test(sql)) return [[{ nombre: 'ver_facturas' }]];
       return [[]];
     });
     const res = await request(app)

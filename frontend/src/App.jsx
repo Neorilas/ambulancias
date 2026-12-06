@@ -21,7 +21,7 @@ import Informes                 from './pages/informes/Informes.jsx';
 import MisAsignaciones          from './pages/asignaciones/MisAsignaciones.jsx';
 import Perfil                   from './pages/Perfil.jsx';
 import Chat                     from './pages/chat/Chat.jsx';
-import { ROLES, PERMISSIONS }   from './utils/constants.js';
+import { PERMISSIONS }          from './utils/constants.js';
 import { rutaPortada }          from './utils/portada.js';
 import SWUpdater                from './components/common/SWUpdater.jsx';
 import AvisoAppDesactualizada   from './components/common/AvisoAppDesactualizada.jsx';
@@ -45,7 +45,7 @@ const Reposicion = lazy(() => import('./pages/reposicion/Reposicion.jsx'));
  * también los rebotes de cualquier pantalla con flag.
  */
 function PortadaInicio() {
-  const { hasRole } = useAuth();
+  const { hasPermission } = useAuth();
   const { features, isFeatureEnabled, loading, errorCarga, reload } = useFeatures();
   if (loading) return <PageLoading />;
   if (errorCarga) {
@@ -57,7 +57,7 @@ function PortadaInicio() {
       </div>
     );
   }
-  return <Navigate to={rutaPortada({ hasRole, isFeatureEnabled, features })} replace />;
+  return <Navigate to={rutaPortada({ hasPermission, isFeatureEnabled, features })} replace />;
 }
 
 export default function App() {
@@ -84,7 +84,7 @@ export default function App() {
               <Route
                 path="/dashboard"
                 element={
-                  <ProtectedRoute allowedRoles={[ROLES.ADMINISTRADOR, ROLES.SUPERADMIN, ROLES.GESTOR]} requiredFeature="menu_dashboard">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_PANEL_GESTION} requiredFeature="menu_dashboard">
                     <Dashboard />
                   </ProtectedRoute>
                 }
@@ -103,7 +103,7 @@ export default function App() {
               <Route
                 path="/trabajos"
                 element={
-                  <ProtectedRoute allowedRoles={[ROLES.ADMINISTRADOR, ROLES.SUPERADMIN, ROLES.GESTOR]} requiredFeature="menu_trabajos">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_PANEL_GESTION} requiredFeature="menu_trabajos">
                     <TrabajoList />
                   </ProtectedRoute>
                 }
@@ -123,7 +123,7 @@ export default function App() {
               <Route
                 path="/vehiculos"
                 element={
-                  <ProtectedRoute allowedRoles={[ROLES.ADMINISTRADOR, ROLES.SUPERADMIN, ROLES.GESTOR]} requiredFeature="menu_vehiculos">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.MANAGE_VEHICLES} requiredFeature="menu_vehiculos">
                     <VehicleList />
                   </ProtectedRoute>
                 }
@@ -132,7 +132,7 @@ export default function App() {
               <Route
                 path="/vehiculos/:id"
                 element={
-                  <ProtectedRoute allowedRoles={[ROLES.ADMINISTRADOR, ROLES.SUPERADMIN, ROLES.GESTOR]} requiredFeature="menu_vehiculos">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.MANAGE_VEHICLES} requiredFeature="menu_vehiculos">
                     <VehicleHistory />
                   </ProtectedRoute>
                 }
@@ -140,7 +140,7 @@ export default function App() {
               <Route
                 path="/vehiculos/:id/historial"
                 element={
-                  <ProtectedRoute allowedRoles={[ROLES.ADMINISTRADOR, ROLES.SUPERADMIN, ROLES.GESTOR]} requiredFeature="menu_vehiculos">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.MANAGE_VEHICLES} requiredFeature="menu_vehiculos">
                     <VehicleHistory />
                   </ProtectedRoute>
                 }
@@ -149,7 +149,7 @@ export default function App() {
               <Route
                 path="/usuarios"
                 element={
-                  <ProtectedRoute allowedRoles={[ROLES.ADMINISTRADOR, ROLES.SUPERADMIN, ROLES.GESTOR]} requiredFeature="menu_usuarios">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.MANAGE_USERS} requiredFeature="menu_usuarios">
                     <UserList />
                   </ProtectedRoute>
                 }
@@ -158,7 +158,7 @@ export default function App() {
               <Route
                 path="/asignaciones"
                 element={
-                  <ProtectedRoute allowedRoles={[ROLES.ADMINISTRADOR, ROLES.SUPERADMIN, ROLES.GESTOR]} requiredFeature="menu_asignaciones">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.MANAGE_TRABAJOS} requiredFeature="menu_asignaciones">
                     <AsignacionList />
                   </ProtectedRoute>
                 }
@@ -198,7 +198,7 @@ export default function App() {
               <Route
                 path="/alertas"
                 element={
-                  <ProtectedRoute allowedRoles={[ROLES.ADMINISTRADOR, ROLES.SUPERADMIN]} requiredFeature="menu_alertas">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_ALERTAS} requiredFeature="menu_alertas">
                     <AlertsPage />
                   </ProtectedRoute>
                 }
@@ -210,7 +210,7 @@ export default function App() {
               <Route
                 path="/informes"
                 element={
-                  <ProtectedRoute allowedRoles={[ROLES.ADMINISTRADOR, ROLES.SUPERADMIN]} requiredFeature="menu_informes">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_INFORMES} requiredFeature="menu_informes">
                     <Informes />
                   </ProtectedRoute>
                 }
@@ -224,7 +224,7 @@ export default function App() {
               <Route
                 path="/facturas"
                 element={
-                  <ProtectedRoute allowedRoles={[ROLES.ADMINISTRADOR, ROLES.SUPERADMIN]} requiredFeature="menu_facturas">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_FACTURAS} requiredFeature="menu_facturas">
                     <Suspense fallback={<PageLoading />}><Facturas /></Suspense>
                   </ProtectedRoute>
                 }
@@ -236,7 +236,7 @@ export default function App() {
               <Route
                 path="/almacen"
                 element={
-                  <ProtectedRoute allowedRoles={[ROLES.ADMINISTRADOR, ROLES.SUPERADMIN]} requiredFeature="menu_almacen">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.GESTIONAR_ALMACEN} requiredFeature="menu_almacen">
                     <Suspense fallback={<PageLoading />}><Almacen /></Suspense>
                   </ProtectedRoute>
                 }
@@ -248,7 +248,7 @@ export default function App() {
               <Route
                 path="/reposicion"
                 element={
-                  <ProtectedRoute allowedRoles={[ROLES.ADMINISTRADOR, ROLES.GESTOR, ROLES.SUPERADMIN]} requiredFeature="menu_reposicion">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.REPONER_MATERIAL} requiredFeature="menu_reposicion">
                     <Suspense fallback={<PageLoading />}><Reposicion /></Suspense>
                   </ProtectedRoute>
                 }
@@ -264,13 +264,13 @@ export default function App() {
                   Gestores no, aunque sí vean /vehiculos: esto enseña dónde
                   está cada vehículo en tiempo casi real y, con él, la persona
                   que lo conduce. Quien manda es el backend
-                  (routes/flota.routes.js, que comprueba rol Y flag); la
+                  (routes/flota.routes.js, que comprueba permiso Y flag); la
                   guardia de aquí es comodidad, no seguridad. */}
               <Route
                 path="/flota"
                 element={
                   <ProtectedRoute
-                    allowedRoles={[ROLES.SUPERADMIN, ROLES.ADMINISTRADOR]}
+                    requiredPermission={PERMISSIONS.VER_MAPA_FLOTA}
                     requiredFeature="menu_flota"
                   >
                     <MapaFlota />
@@ -282,7 +282,7 @@ export default function App() {
               <Route
                 path="/admin"
                 element={
-                  <ProtectedRoute allowedRoles={[ROLES.SUPERADMIN]}>
+                  <ProtectedRoute soloSuperadmin>
                     <AdminPanel />
                   </ProtectedRoute>
                 }

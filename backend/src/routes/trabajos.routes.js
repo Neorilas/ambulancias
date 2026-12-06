@@ -9,7 +9,7 @@ const { fechaApiAMysql } = require('../utils/fecha.utils');
 const { body, param, query: qv } = require('express-validator');
 const ctrl    = require('../controllers/trabajos.controller');
 const { authenticate } = require('../middleware/auth.middleware');
-const { requireAdminOrGestor, requirePermission } = require('../middleware/roles.middleware');
+const { requirePermission } = require('../middleware/roles.middleware');
 const { handleValidation }         = require('../middleware/validate.middleware');
 const { TRABAJO_TIPOS, PERMISSIONS } = require('../config/constants');
 const { limpiarMilesKm } = require('../utils/km.utils');
@@ -115,7 +115,7 @@ router.get('/:id',
 
 // POST /trabajos  (admin o gestor)
 router.post('/',
-  requireAdminOrGestor,
+  requirePermission(PERMISSIONS.MANAGE_TRABAJOS),
   [
     body('nombre').trim().notEmpty().withMessage('Nombre requerido').isLength({ max: 255 }),
     body('tipo').notEmpty().isIn(Object.values(TRABAJO_TIPOS)).withMessage(`tipo inválido. Valores válidos: ${Object.values(TRABAJO_TIPOS).join(', ')}`),
@@ -137,7 +137,7 @@ router.post('/',
 
 // PUT /trabajos/:id  (admin o gestor)
 router.put('/:id',
-  requireAdminOrGestor,
+  requirePermission(PERMISSIONS.MANAGE_TRABAJOS),
   [
     param('id').isInt({ min: 1 }),
     body('nombre').optional().trim().notEmpty().withMessage('Nombre requerido').isLength({ max: 255 }),
@@ -156,7 +156,7 @@ router.put('/:id',
 
 // DELETE /trabajos/:id  (admin o gestor)
 router.delete('/:id',
-  requireAdminOrGestor,
+  requirePermission(PERMISSIONS.MANAGE_TRABAJOS),
   [param('id').isInt({ min: 1 })],
   handleValidation,
   ctrl.deleteTrabajo

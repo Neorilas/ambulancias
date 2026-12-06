@@ -15,10 +15,10 @@ const { body, param, query } = require('express-validator');
 const ctrl = require('../controllers/chat.controller');
 const { authenticate } = require('../middleware/auth.middleware');
 const { requireFeature } = require('../middleware/features.middleware');
-const { requireRole } = require('../middleware/roles.middleware');
+const { requirePermission } = require('../middleware/roles.middleware');
 const { handleValidation } = require('../middleware/validate.middleware');
 const { chatLimiter } = require('../middleware/rateLimiter.middleware');
-const { ROLES_ADMINISTRACION_CHAT, CHAT_TEXTO_MAX } = require('../config/constants');
+const { PERMISSIONS, CHAT_TEXTO_MAX } = require('../config/constants');
 
 const router = express.Router();
 
@@ -36,7 +36,7 @@ router.get('/no-leidos', ctrl.noLeidos);
 router.post('/trabajos/:trabajoId/conversacion', [id('trabajoId')], handleValidation, ctrl.abrirTrabajo);
 router.post('/administracion/conversacion', ctrl.abrirAdministracion);
 router.post('/administracion/:userId/conversacion',
-  requireRole(...ROLES_ADMINISTRACION_CHAT), [id('userId')], handleValidation, ctrl.abrirAdministracion);
+  requirePermission(PERMISSIONS.CHAT_ADMINISTRACION), [id('userId')], handleValidation, ctrl.abrirAdministracion);
 
 router.get('/conversaciones/:id/mensajes',
   [id('id'), query('antes').optional().isInt({ min: 1 }), query('despues').optional().isInt({ min: 0 })],
@@ -46,7 +46,7 @@ router.post('/conversaciones/:id/mensajes', chatLimiter, [id('id'), texto], hand
 router.post('/conversaciones/:id/leido',
   [id('id'), body('hasta_id').optional().isInt({ min: 0 })], handleValidation, ctrl.leido);
 
-router.post('/difusiones', requireRole(...ROLES_ADMINISTRACION_CHAT), chatLimiter, [texto],
+router.post('/difusiones', requirePermission(PERMISSIONS.CHAT_ADMINISTRACION), chatLimiter, [texto],
   handleValidation, ctrl.difundir);
 
 module.exports = router;
