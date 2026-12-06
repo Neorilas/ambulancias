@@ -46,12 +46,17 @@ function useNoLeidosChat(activo) {
   useEffect(() => {
     if (!activo) { setN(0); return undefined; }
     let vivo = true;
+    let t = null;
     const pedir = () => {
-      if (document.visibilityState === 'hidden') return;
-      chatService.noLeidos().then(v => { if (vivo) setN(v); }).catch(() => {});
+      if (!vivo || document.visibilityState === 'hidden') return;
+      chatService.noLeidos().then(v => { if (vivo) setN(v); }).catch((err) => {
+        // 403 = flag apagado entre medias (se audita): deja de sondear hasta
+        // que cambie la ruta o los flags
+        if (err?.response?.status === 403) { vivo = false; clearInterval(t); }
+      });
     };
     pedir();
-    const t = setInterval(pedir, CHAT_CONTADOR_MS);
+    t = setInterval(pedir, CHAT_CONTADOR_MS);
     const alCambiar = (e) => setN(e.detail.total);
     window.addEventListener(EVENTO_CHAT, alCambiar);
     document.addEventListener('visibilitychange', pedir);

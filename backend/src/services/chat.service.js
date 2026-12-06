@@ -414,8 +414,11 @@ async function enviar(user, conversacionId, texto) {
     [conversacionId, user.id, como, limpio, t]);
   const id = ins.insertId;
   await query(
-    'UPDATE chat_conversaciones SET ultimo_mensaje_id = ?, ultimo_mensaje_at = ? WHERE id = ?',
-    [id, t, conversacionId]);
+    // Con dos envíos cruzados, el UPDATE del más viejo puede llegar el último:
+    // ultimo_mensaje_id nunca retrocede.
+    `UPDATE chat_conversaciones SET ultimo_mensaje_id = ?, ultimo_mensaje_at = ?
+      WHERE id = ? AND (ultimo_mensaje_id IS NULL OR ultimo_mensaje_id < ?)`,
+    [id, t, conversacionId, id]);
   // Escribir es haber leído lo anterior
   await query(
     `INSERT INTO chat_lecturas (conversacion_id, user_id, ultimo_leido_id, push_at, updated_at)
@@ -524,7 +527,8 @@ async function difundir(user, texto) {
       [user.id, difusionId, limpio, t, ...roles]);
     await conn.query(
       `UPDATE chat_conversaciones c JOIN chat_mensajes m ON m.conversacion_id = c.id AND m.difusion_id = ?
-          SET c.ultimo_mensaje_id = m.id, c.ultimo_mensaje_at = ?`,
+          SET c.ultimo_mensaje_id = m.id, c.ultimo_mensaje_at = ?
+        WHERE c.ultimo_mensaje_id IS NULL OR c.ultimo_mensaje_id < m.id`,
       [difusionId, t]);
     await conn.query('UPDATE chat_difusiones SET destinatarios = ? WHERE id = ?', [msgs.affectedRows, difusionId]);
     return { difusionId, destinatarios: msgs.affectedRows };

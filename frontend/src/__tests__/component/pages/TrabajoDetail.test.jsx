@@ -143,7 +143,7 @@ describe('TrabajoDetail', () => {
       montar();
       await user.click(await screen.findByRole('button', { name: 'Chat' }));
       expect(chatService.abrirTrabajo).toHaveBeenCalledWith(1);
-      await waitFor(() => expect(screen.getByTestId('donde')).toHaveTextContent('/chat?c=77'));
+      await waitFor(() => expect(screen.getByTestId('donde')).toHaveTextContent(/^\/chat\?(vista=trabajos&)?c=77$/));
     });
 
     it('previsto: sin chat; cerrado: solo para Administración', async () => {

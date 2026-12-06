@@ -15,7 +15,7 @@ const CONV_ADM = { id: 6, tipo: 'administracion', trabajo_id: null, empleado_id:
 
 /**
  * BD de push_at por usuario: simula el UPDATE que reclama (push_at NULL o
- * anterior al límite) y el SELECT de quién ha quedado con push_at = t.
+ * anterior al límite), un UPDATE por usuario con su affectedRows.
  */
 function bdLecturas(estado = {}) {
   query.mockReset();
@@ -26,14 +26,10 @@ function bdLecturas(estado = {}) {
       return [{}];
     }
     if (/^\s*UPDATE chat_lecturas SET push_at/.test(sql)) {
-      const [t, , ...resto] = params;
-      const limite = resto.pop();
-      for (const uid of resto) if (estado[uid] == null || estado[uid] < limite) estado[uid] = t;
-      return [{}];
-    }
-    if (/SELECT user_id FROM chat_lecturas/.test(sql)) {
-      const t = params[params.length - 1];
-      return [Object.entries(estado).filter(([, v]) => v && +v === +t).map(([k]) => ({ user_id: Number(k) }))];
+      // Un UPDATE por usuario: [t, conv, uid, limite]; affectedRows dice si reclama
+      const [t, , uid, limite] = params;
+      if (estado[uid] == null || estado[uid] < limite) { estado[uid] = t; return [{ affectedRows: 1 }]; }
+      return [{ affectedRows: 0 }];
     }
     return [[]];
   });

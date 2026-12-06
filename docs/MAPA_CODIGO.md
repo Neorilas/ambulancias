@@ -281,7 +281,7 @@ compensan. Si al añadir un servicio nuevo la cobertura cae de golpe, mirar
 primero qué fichero entró, no qué test se rompió.
 
 
-**Chat (v53, §2.12).** Mensaje en un trabajo → a los miembros por `FILTRO_CHAT` menos el autor; empleado → Administración: a cada usuario activo con rol de Administración; Administración → el empleado; difusión → a todos los destinatarios (url `/chat`, sin `?c=`: cada uno tiene su conversación). Tag `chat-<conversacionId>` (`chat-dif-<id>` la difusión): en el teléfono cada chat ocupa una notificación que se sustituye. **Agrupación por usuario**: solo suena si no se le mandó otro en 5 min (`CHAT_PUSH_AGRUPAR_MIN`) o si ha leído desde entonces (`marcarLeido` pone `push_at = NULL`). La condición va en el `UPDATE chat_lecturas SET push_at = :t … AND (push_at IS NULL OR push_at < :t − 5 min)` que reclama, y se manda solo a los que quedan con `push_at = :t`. Nunca al autor ni impersonando.
+**Chat (v53, §2.12).** Mensaje en un trabajo → a los miembros por `FILTRO_CHAT` menos el autor; empleado → Administración: a cada usuario activo con rol de Administración; Administración → el empleado; difusión → a todos los destinatarios (url `/chat`, sin `?c=`: cada uno tiene su conversación). Tag `chat-<conversacionId>` (`chat-dif-<id>` la difusión): en el teléfono cada chat ocupa una notificación que se sustituye. **Agrupación por usuario**: solo suena si no se le mandó otro en 5 min (`CHAT_PUSH_AGRUPAR_MIN`) o si ha leído desde entonces (`marcarLeido` pone `push_at = NULL`). La condición va en el `UPDATE chat_lecturas SET push_at = :t … AND (push_at IS NULL OR push_at < :t − 5 min)` que reclama, **uno por usuario**, y se avisa a quien da `affectedRows = 1`. **Trampa:** la primera versión reclamaba a todos y luego hacía `SELECT … WHERE push_at = :t`; `push_at` es DATETIME sin decimales, MySQL redondea los milisegundos de `:t` y el SELECT no encontraba a nadie: no salía ningún push y el agrupado bloqueaba los siguientes. Los tests con `query` simulado no lo veían; se probó contra el MySQL local. Nunca al autor ni impersonando.
 
 ### 2.6 Mapa de flota (Cartrack)
 
@@ -1363,7 +1363,14 @@ pestaña visible, y en el acto con `AVISO_PUSH` del SW. El contador del menú
 (`useNoLeidosChat`) es **el único sondeo de fondo** (60 s, solo con el flag
 encendido). La lista de `/chat` **no** se sondea: se recarga al montar, al
 cambiar de pestaña, al volver a ser visible, con `AVISO_PUSH` y cuando
-`EVENTO_CHAT` trae un total distinto.
+`EVENTO_CHAT` trae un total distinto, y cuando la conversación abierta
+envía o recibe mensajes (`onNovedades`: si no, la vista previa de la lista se
+quedaba vieja). `cargar` descarta respuestas que no sean la última petición
+(cambiar de pestaña con una lista en camino pintaba la de otra pestaña). La
+conversación y el contador dejan de sondear con 401/403 (flag apagado: cada
+403 se audita). Desde la ficha, Administración entra con `?vista=trabajos`
+o `archivados`. `ultimo_mensaje_id` nunca retrocede (`AND ultimo_mensaje_id
+< ?` en el UPDATE): dos envíos cruzados lo dejaban apuntando al viejo.
 
 **Por qué 404 y no 403 sin acceso:** todo 403 se audita; un técnico al que
 quitan del trabajo con el chat abierto llenaría `audit_logs` sondeando cada

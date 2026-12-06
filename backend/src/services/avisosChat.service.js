@@ -54,18 +54,23 @@ async function reclamarAviso(conversacionId, userIds, t) {
      VALUES ${marcas}`,
     userIds.flatMap(id => [conversacionId, id, t]));
 
-  const enLista = userIds.map(() => '?').join(',');
   const limite = new Date(t.getTime() - CHAT_PUSH_AGRUPAR_MIN * 60 * 1000);
-  await query(
-    `UPDATE chat_lecturas SET push_at = ?
-      WHERE conversacion_id = ? AND user_id IN (${enLista})
-        AND (push_at IS NULL OR push_at < ?)`,
-    [t, conversacionId, ...userIds, limite]);
-  const [rows] = await query(
-    `SELECT user_id FROM chat_lecturas
-      WHERE conversacion_id = ? AND user_id IN (${enLista}) AND push_at = ?`,
-    [conversacionId, ...userIds, t]);
-  return rows.map(r => r.user_id);
+  // Un UPDATE por usuario y se decide con affectedRows: la condición que
+  // evita repetir va en el UPDATE que reclama (§2.5). No vale reclamar a todos
+  // y luego SELECT … push_at = t: la columna es DATETIME sin decimales, MySQL
+  // redondea los milisegundos de `t` y el SELECT no encontraba a nadie (el
+  // push no salía nunca y el agrupado bloqueaba los siguientes). Son pocos
+  // destinatarios (miembros de un trabajo o los de Administración).
+  const avisar = [];
+  for (const uid of userIds) {
+    const [r] = await query(
+      `UPDATE chat_lecturas SET push_at = ?
+        WHERE conversacion_id = ? AND user_id = ?
+          AND (push_at IS NULL OR push_at < ?)`,
+      [t, conversacionId, uid, limite]);
+    if (r && r.affectedRows > 0) avisar.push(uid);
+  }
+  return avisar;
 }
 
 /**

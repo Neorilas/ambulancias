@@ -228,7 +228,9 @@ export default function TrabajoDetail() {
     setAbriendoChat(true);
     try {
       const idChat = await chatService.abrirTrabajo(trabajo.id);
-      navigate(`/chat?c=${idChat}`);
+      // Administración abre la lista en su pestaña (Trabajos o Archivados)
+      const vistaChat = esAdministracion(user?.roles) ? `vista=${cerrado ? 'archivados' : 'trabajos'}&` : '';
+      navigate(`/chat?${vistaChat}c=${idChat}`);
     } catch (err) {
       notify.error(err.response?.status === 404
         ? 'No tienes acceso al chat de este trabajo'

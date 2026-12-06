@@ -44,12 +44,18 @@ export default function Chat() {
   const [error, setError] = useState(false);
   const [difusion, setDifusion] = useState(false);
 
+  // Solo vale la respuesta de la última petición: si se cambia de pestaña con
+  // una lista en camino, la lenta pisaría a la nueva.
+  const peticion = useRef(0);
   const cargar = useCallback(async () => {
+    const n = ++peticion.current;
     try {
-      setConversaciones(await chatService.listar(vista));
+      const lista = await chatService.listar(vista);
+      if (n !== peticion.current) return;
+      setConversaciones(lista);
       setError(false);
     } catch {
-      setError(true);
+      if (n === peticion.current) setError(true);
     }
   }, [vista]);
 
@@ -145,7 +151,7 @@ export default function Chat() {
 
         <section aria-label="Conversación" className={`${abiertaId ? 'block' : 'hidden lg:flex'} h-full min-h-0 lg:flex-col`}>
           {abiertaId ? (
-            <Conversacion key={abiertaId} id={abiertaId} onVolver={cerrarPanel} />
+            <Conversacion key={abiertaId} id={abiertaId} onVolver={cerrarPanel} onNovedades={cargar} />
           ) : (
             <div className="empty m-auto"><p className="empty-title">Elige una conversación</p></div>
           )}

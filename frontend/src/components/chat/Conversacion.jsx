@@ -14,7 +14,11 @@ import { formatDate, formatHora } from '../../utils/dateUtils.js';
  * con 404 (ya no tiene acceso) y con 409. Marca leído al abrir y cuando llegan
  * mensajes con la conversación a la vista.
  */
-export default function Conversacion({ id, onVolver }) {
+export default function Conversacion({ id, onVolver, onNovedades }) {
+  // La lista de la izquierda no se sondea: se avisa a la página cuando hay
+  // mensajes nuevos (enviados o recibidos) para que refresque la vista previa.
+  const avisarNovedades = useRef(onNovedades);
+  avisarNovedades.current = onNovedades;
   const { notify } = useNotification();
   const [mensajes, setMensajes] = useState([]);
   const [info, setInfo] = useState(null);
@@ -74,11 +78,14 @@ export default function Conversacion({ id, onVolver }) {
         r.mensajes = unirMensajes(r.mensajes, d.mensajes);
         setMensajes(r.mensajes);
         marcarLeido(r.mensajes);
+        avisarNovedades.current?.();
       }
     } catch (err) {
       const s = err.response?.status;
       if (s === 404) sinAcceso();
-      else if (s === 409) r.parado = true;
+      // 409 cerrado; 401/403 sin sesión o con el flag menu_chat apagado (cada
+      // 403 se audita: reintentar llenaría audit_logs cada 10 s)
+      else if (s === 409 || s === 401 || s === 403) r.parado = true;
       // lo demás (sin red, 5xx): el siguiente ciclo lo reintenta
     } finally {
       r.pidiendo = false;
@@ -131,6 +138,7 @@ export default function Conversacion({ id, onVolver }) {
       ref.current.mensajes = unirMensajes(ref.current.mensajes, [m]);
       setMensajes(ref.current.mensajes);
       ref.current.leidoHasta = Math.max(ref.current.leidoHasta, m.id);
+      avisarNovedades.current?.();
     } catch (err) {
       const s = err.response?.status;
       if (s === 404) sinAcceso();
