@@ -1,7 +1,28 @@
 # Bitácora
 
-## §2.6
+> La historia del proyecto: incidentes ya resueltos, decisiones tomadas con su
+> porqué, cosas descartadas y cómo se llegó a lo que hay. **Lo que sigue
+> aplicando al código de hoy no va aquí, va en [`MAPA_CODIGO.md`](MAPA_CODIGO.md)**;
+> la regla completa está en [`README.md`](README.md) → «Regla de documentación».
 
+Se ordena **por área**, con la misma numeración que el mapa (§2.6, §6.1…), y
+dentro de cada área por fecha. Cada entrada lleva un título `### AAAA-MM-DD —
+qué pasó` y, si el mapa conserva la trampa vigente, el mapa enlaza aquí con
+`→ [Bitácora](BITACORA.md#ancla)`.
+
+Para añadir una entrada: bajo la sección del área (créala si no existe, con su
+número del mapa), un `<a id="ancla-corta"></a>` y el título con la fecha. Se
+escribe cuando hay una decisión o un incidente, no con cada cambio: el
+«qué hay ahora» va al mapa.
+
+Repo público: nada de datos de PRO que no sean ya genéricos (ids de clientes,
+recuentos de usuarios, credenciales).
+
+---
+
+## §2.6 Mapa de flota (Cartrack)
+
+<a id="fase-0-sonda-de-cartrack"></a>
 ### ? — Fase 0: sonda de Cartrack
 
 **Fase 0: `scripts/sonda-cartrack.js`.** Llama a la API de verdad, imprime los
@@ -12,6 +33,7 @@ hay que correr si el mapa empieza a salir vacío o si Cartrack cambia algo:
     cd backend && node scripts/sonda-cartrack.js       # + --crudo vuelca la 1ª fila
 
 
+<a id="sonda-de-ruta-que-dio-la-api-de-eventos"></a>
 ### 2026-10-19 — Sonda de ruta: qué dio la API de eventos
 
 **Ruta de un servicio: la tiene Cartrack, no hace falta guardarla
@@ -42,6 +64,7 @@ saber antes de construirlo:
   eventos de otro vehículo. Mezclados, un día de 600 km sumaba 174.000.
 
 
+<a id="lo-anadido-por-la-revision-previa-a-subir"></a>
 ### 2026-10-20 — Lo añadido por la revisión previa a subir
 
 Lo que añadió la revisión antes de subir (2026-10-20):
@@ -50,14 +73,16 @@ Lo que añadió la revisión antes de subir (2026-10-20):
   clave por ventana redondeada al minuto que se puso aquí no bastaba: la
   sustituyó la caché por días.)
 
+<a id="medicion-de-la-cache-por-dias-contra-cartrack"></a>
 ### 2026-10-20 — Medición de la caché por días contra Cartrack
 
 - Medido contra Cartrack (UVI-3, 14→20-oct): en frío 9 llamadas y 13 s; el
   refresco pasado el minuto, **1 llamada** (la de hoy) y 0,2 s. El 17-oct sigue
   dando 596,9 km.
 
-## §2.7
+## §2.7 Informes para administración (2026-09-27)
 
+<a id="tres-iteraciones-del-informe-por-tecnico"></a>
 ### 2026-10-04 — Tres iteraciones del informe por técnico
 
 Tres iteraciones en el mismo día, para no repetirlas: (1) cambiar solo la cifra
@@ -73,6 +98,7 @@ pendiente de que el usuario lo confirme; cambiarlo es una línea en el bucle de
 `miembros` de `calcularInforme`. Un archivado v1 no trae los campos y se pinta
 «—».
 
+<a id="servicio-abierto-encima-del-informe"></a>
 ### 2026-10-11 — Servicio abierto encima del informe
 
 - **Cada servicio se abre ENCIMA del informe** (2026-10-11). Primero navegaba
@@ -98,6 +124,7 @@ pendiente de que el usuario lo confirme; cambiarlo es una línea en el bucle de
   pierde el scroll y no es así (medido con clics sobre filas visibles). El
   título de una suelta es «Asignación #N», también en el PDF.
 
+<a id="informe-sin-km-a-proposito"></a>
 ### 2026-09-27 — Informe sin km, a propósito
 
 - **Sin km, a propósito** (2026-09-27). La tabla de flota tenía una columna
@@ -108,8 +135,9 @@ pendiente de que el usuario lo confirme; cambiarlo es una línea en el bucle de
   `informe_mensual` sigue vacía en todos los entornos. Para volver a medirlo
   habría que obligar a anotar el cuentakilómetros al iniciar el servicio.
 
-## §2.8
+## §2.8 Facturas de proveedores y de mantenimiento (2026-10-04, 2026-10-12)
 
+<a id="por-que-no-se-sacan-facturas-de-la-api-de-google-ads"></a>
 ### 2026-10-04 — Por qué no se sacan facturas de la API de Google Ads
 
 **Por qué no se sacan de la API de Google Ads.** Se miró el 2026-10-04: la
@@ -132,6 +160,7 @@ buzón. Se encendería para un proveedor que sí adjunte el PDF (añadiéndolo a
 el `UNIQUE (proveedor, numero)`, para que la misma factura no entre dos veces,
 ni a mano ni por correo.
 
+<a id="lector-de-pdf-primera-version-no-leia-fecha-ni-importe"></a>
 ### 2026-10-04 — Lector de PDF: primera versión no leía fecha ni importe
 
 - **El texto se rehace por posición (`renglones`), no en el orden del PDF.**
@@ -147,6 +176,7 @@ ni a mano ni por correo.
   guardados a mano. El test de `renglones` usa sus coordenadas con datos
   inventados.
 
+<a id="query-volcaba-el-pdf-entero-al-log-en-un-duplicado"></a>
 ### ? — query() volcaba el PDF entero al log en un duplicado
 
 - **`query()` (`config/database.js`) escribía en el log TODOS los parámetros de
@@ -156,6 +186,7 @@ ni a mano ni por correo.
   recorta los textos de más de 500 caracteres. Vale para cualquier otro BLOB
   que se guarde en el futuro.
 
+<a id="carga-de-facturas-en-la-ficha-efecto-propio"></a>
 ### 2026-10-12 — Carga de facturas en la ficha: efecto propio
 
 - **Trampa:** la ficha carga las facturas en **su propio efecto**. Dentro del
@@ -163,8 +194,9 @@ ni a mano ni por correo.
   `veFacturas` al terminar de cargar la sesión volvía a pedir la ficha entera
   (lo pilló el test «guarda los cambios»).
 
-## §2.10
+## §2.10 Almacén de material (2026-11-18)
 
+<a id="inventario-por-ambulancia-hecho-y-descartado"></a>
 ### 2026-11-30 — Inventario por ambulancia: hecho y descartado
 
 - **Las ambulancias no tienen inventario** (usuario, 2026-11-18): una
@@ -178,6 +210,7 @@ ni a mano ni por correo.
   de un SHA se trae todos sus antecesores; para subir algo suelto, cherry-pick.
   Si algún día se retoma, el código está en `51f4246`.
 
+<a id="particularidades-de-la-hoja-del-appsheet-importada"></a>
 ### 2026-11-18 — Particularidades de la hoja del AppSheet importada
 
 - **`IDStock` no siempre es `producto-MM/DD/YYYY`**: más o menos la mitad
@@ -205,8 +238,9 @@ ni a mano ni por correo.
 - Las fechas de la hoja son hora española → UTC con `instanteEnEspana`.
 - Ensayado con la hoja real en local (2026-11-18): repetirlo no duplica nada.
 
-## §2.11
+## §2.11 Reposición del material gastado (2026-11-30, v48, v8.0.0)
 
+<a id="la-v48-clasifico-los-cierres-anteriores"></a>
 ### 2026-11-30 — La v48 clasificó los cierres anteriores
 
 - **La v48 clasificó los cierres que ya había** con el mismo criterio (JS en la
@@ -217,6 +251,7 @@ ni a mano ni por correo.
   esta pantalla». Si cambia el criterio del clasificador, los cierres viejos
   no se reclasifican solos (la migración solo toca `gasto_material IS NULL`).
 
+<a id="la-v51-sustituye-el-criterio-de-vehiculos-de-la-v50"></a>
 ### 2026-12-06 — La v51 sustituye el criterio de vehículos de la v50
 
 - **Sustituye el criterio de vehículos de la v50** («la última revisión tiene
@@ -226,8 +261,9 @@ ni a mano ni por correo.
   `asignaciones_falta_material` (trabajos): `AND rm.repuesto_at IS NULL`.
   Las asignaciones borradas (`deleted_at`) no cuentan en ningún sitio.
 
-## §2.9
+## §2.9 Mantenimiento cada 15.000 km (2026-10-12)
 
+<a id="al-desplegar-v37-la-referencia-salio-del-multiplo"></a>
 ### 2026-10-12 — Al desplegar v37 la referencia salió del múltiplo
 
 - **Al desplegar v37** la referencia sale del múltiplo de 15.000, sin saber
@@ -236,8 +272,9 @@ ni a mano ni por correo.
   las que no cuadren (campo del Resumen). `scripts/seed-local.js` repite el
   cálculo porque siembra después de las migraciones.
 
-## §3.3
+## §3.3 Página → servicios que usa → endpoint
 
+<a id="sesion-colgada-con-mala-cobertura-refresco-sin-timeout"></a>
 ### 2026-09-27 — Sesión colgada con mala cobertura (refresco sin timeout)
 
 **Trampa: con mala cobertura, la sesión se quedaba colgada** (incidente
@@ -247,6 +284,7 @@ así que **no hereda su `timeout: 30000`**. Por eso lleva el suyo,
 `isRefreshing` a `true` para siempre y todo lo demás se quedaba en
 `failedQueue`: la app no paraba de cargar y tampoco se podía cerrar sesión.
 
+<a id="tras-cerrar-sesion-no-se-recuerda-nada"></a>
 ### 2026-10-15 — Tras «Cerrar sesión» no se recuerda nada
 
 **Tras «Cerrar sesión» no se recuerda nada** (2026-10-15, lo encontró
@@ -266,6 +304,7 @@ antes que el `push`), y un test que imite a Navbar pasa sin el arreglo: el de
 último, como en el navegador. La sesión caducada (`?volver=`, recarga entera)
 y el enlace abierto sin sesión no cambian: la marca no sobrevive a recargar.
 
+<a id="fotos-no-caben-en-30-s-con-4g-flojo-asignacion-81"></a>
 ### 2026-10-03 — Fotos no caben en 30 s con 4G flojo (asignación 81)
 
 **Trampa: las fotos no caben en el timeout de 30 s con 4G flojo** (incidente
@@ -275,8 +314,9 @@ las fotos de una en una y después manda el cierre. La primera foto no llegó en
 asignación siguió abierta. Además, el «5 / 5» del resumen cuenta las fotos
 **hechas en el móvil**, no las que están en el servidor. Desde entonces, en
 
-## §3.5
+## §3.5 Revisión de las fotos de evidencia (calidad y encuadre)
 
+<a id="el-visor-con-zoom-4-3-y-sin-recortar-lados"></a>
 ### 2026-10-06 — El visor «con zoom»: 4:3 y sin recortar lados
 
 - **El visor «con zoom» (2026-10-06).** Los técnicos tenían que alejarse 3-4 m
@@ -309,6 +349,7 @@ asignación siguió abierta. Además, el «5 / 5» del resumen cuenta las fotos
   `compressImage`); los umbrales de encuadre son fracciones de la foto y no
   dependen del formato.
 
+<a id="calibracion-de-umbrales-con-254-fotos-reales-de-pro"></a>
 ### 2026-09-24 — Calibración de umbrales con 254 fotos reales de PRO
 
 - **Calibración.** Umbrales ajustados con escenas sintéticas, verificados con
@@ -331,8 +372,9 @@ asignación siguió abierta. Además, el «5 / 5» del resumen cuenta las fotos
   En PRO muchas fotos son de pruebas (suelo, salón, teclado, negro); ahí los
   avisos aciertan. El análisis no se guarda en BD (de momento solo avisa).
 
-## §4
+## §4 Base de datos
 
+<a id="v40-limpieza-segura-de-la-revision-de-la-bd"></a>
 ### 2026-10-18 — v40: limpieza segura de la revisión de la BD
 
 **v40 (2026-10-18), la limpieza segura de la revisión de la BD — EN PRO
@@ -360,6 +402,7 @@ cruzarlas con el resto. Trampas:
   `test_rol_api` contra la API que le dijeran, **por defecto la de PRO**: si
   alguien lo recupera y lo lanza, el rol reaparece.
 
+<a id="email-de-usuario-borrado-no-se-liberaba-arreglo-y-v24"></a>
 ### ? — Email de usuario borrado no se liberaba (arreglo y v24)
 
 **`users.email` es `UNIQUE` (`uq_email`) y el borrado lógico se olvidaba de
@@ -371,8 +414,9 @@ email de uno ya eliminado chocaba contra su propia fila muerta (`ER_DUP_ENTRY`,
 también el email al borrar, y la migración **v24** repara con el mismo criterio
 los usuarios que ya estaban borrados antes del fix.
 
-## §6.1
+## §6.1 Quién hace qué en una asignación
 
+<a id="nombres-antiguos-de-los-botones-de-inicio-y-fin"></a>
 ### 2026-10-03 — Nombres antiguos de los botones de inicio y fin
 
 Antes se llamaban «Inicio de servicio», «Inicio/Fin real de servicio» y
@@ -385,6 +429,7 @@ acciones de auditoría siguen como estaban (`llegada`, `arrive_asignacion`,
 **Trabajos (feature oculta) no se tocó**: `TrabajoDetail` sigue diciendo
 «Inicio de servicio».
 
+<a id="prueba-local-de-jornadas-por-dia"></a>
 ### 2026-10-18 — Prueba local de jornadas por día
 
 - **Lo que vio la prueba local del 2026-10-18** (corregido): «Rellenar»
@@ -406,6 +451,7 @@ acciones de auditoría siguen como estaban (`llegada`, `arrive_asignacion`,
   en el informe (`minutosJornada`). La tarjeta dice «En jornada · n de m
   hechas», lo mismo que cuenta la barra.
 
+<a id="trampa-de-react-en-vehiclehistory-km"></a>
 ### ? — Trampa de React en VehicleHistory (km)
 
 **Trampa en `VehicleHistory`: confirmar la bajada de km desde «Guardar y
@@ -424,14 +470,16 @@ sentinel (`PENDIENTE_CONFIRMACION_KM`, no `false`) que sí viaja por el
 «Cambios sin guardar» (se ocultan mutuamente por condición, no se apilan) para
 que confirmar el km complete el cambio de pestaña que quedó a medias.
 
+<a id="verificacion-de-solo-personal-contra-mariadb"></a>
 ### 2026-11-07 — Verificación de solo personal contra MariaDB
 
 - Verificado de punta a punta contra MariaDB (2026-11-07): la migración (el
   MODIFY a NULL conserva la FK), el alta mixta, el coordinador que inicia y
   finaliza, el cron que la activa a su hora y la alarma de «sin iniciar».
 
-## §6.2
+## §6.2 Quién hace qué en un trabajo
 
+<a id="retirado-el-modelo-v25-de-trabajos-migracion-v54"></a>
 ### 2026-12-06 — Retirado el modelo v25 de trabajos (migración v54)
 
 **Retirado el modelo v25 (v54, 2026-12).** El ciclo por vehículo
@@ -468,6 +516,7 @@ PRO estaban a 0 filas (conteos comprobados el 2026-12-06). Porqués y trampas:
   (hay que sacar v54 de `MIGRATIONS` para esa tanda) y, pasados unos días,
   v54. Así, si hay que volver al backend anterior, las tablas siguen ahí.
 
+<a id="quien-ve-la-lista-de-isoperacional-a-permisos"></a>
 ### 2026-09-26 — Quién ve la lista: de isOperacional a permisos
 
 **Quién ve la lista cambió de criterio.** Antes el recorte colgaba de
@@ -480,8 +529,9 @@ ni `manage_trabajos` solo se ven los propios. **La flota igual (2026-09-26):**
 **Regla: un recorte de visibilidad se escribe como lista blanca de permisos,
 nunca como «si es operacional, recorta».**
 
-## §7
+## §7 Feature flags
 
+<a id="anulado-retirar-el-personal-de-asignaciones"></a>
 ### 2026-09-27 — Anulado retirar el personal de asignaciones
 
 **El `personal` de las asignaciones NO se retira (anulado el 2026-09-27).**
@@ -490,6 +540,7 @@ Con el trabajo padre (v33) pasa a ser el EQUIPO de la ambulancia: en BD sigue
 frontends viejos, D8) y en pantalla se llama «Equipo» desde la fase 4
 (`AsignacionForm`, `AsignacionDetalle`, `MisAsignaciones`, `AsignacionList`).
 
+<a id="encender-trabajos-como-acto-deliberado"></a>
 ### ? — Encender Trabajos como acto deliberado
 
 **Encender Trabajos es un acto deliberado**, igual que `menu_flota`: la
@@ -498,8 +549,9 @@ migración no toca los flags. Tras desplegar, un superadmin enciende
 de campo, que ahora sí aparece en su menú). Mientras estén apagados, el
 backend responde igual: los flags de Trabajos son de menú, no de acceso.
 
-## §9
+## §9 Entornos y despliegue
 
+<a id="imagen-del-backend-sin-compilador"></a>
 ### 2026-10-23 — Imagen del backend sin compilador
 
 **La imagen no lleva compilador (desde 2026-10-23): pasó de 1,23 GB a ~0,3–0,4.**
@@ -517,6 +569,7 @@ de PRO son de 100:101 y la carpeta de backups del host es del grupo 101; si
 el uid cambia, la app deja de poder guardar fotos. Para probar en ARM desde un
 PC: `docker build --platform linux/arm64 backend` (emulado, lento).
 
+<a id="csp-de-report-only-a-obligatoria"></a>
 ### 2026-10-12 — CSP: de Report-Only a obligatoria
 
 **El `.htaccess` de la PWA lleva las cabeceras de seguridad** (nosniff,
@@ -540,6 +593,7 @@ cabeceras de la app; hay que mirarlas en un Chrome real (DevTools → Network). 
 
 ## §11 Mantenimiento de este mapa
 
+<a id="historial-de-ultima-revision-del-mapa"></a>
 ### 2026-12-06 — Historial de «última revisión» del mapa
 
 Última revisión: **2026-12-06** (retirado el modelo v25: migración v54, §1, §2.1, §3, §4, §6.1, §6.2 y §8). Antes, **2026-11-08** (solo personal: sin la marca de «pegado» y textos sin base, §6.1). Antes, **2026-11-07** (asignaciones de solo personal sin ambulancia, v43: §4, §5, §6.1 y §8). Antes, **2026-10-12** (revisión de errores acumulados: §7 con el estado real de los flags en PRO, §9 CSP obligatoria y backups instalados, §2.2 sin el `GET /push/estado`, §10 planes que quedan, §3.1 y §8 Vite 7 para build y tests; antes, ese mismo día, facturas de mantenimiento §2.8 y mantenimiento por km §2.9). Antes, **2026-10-11** (Informes: «Por técnico» arriba, detalle de cada técnico con lo que no cuadra y PDF, y cada servicio se abre encima del informe: §2.2, §2.4, §2.7, §3.2, §3.3, §8). Antes, **2026-10-10** (listado de trabajos ordenado por fecha con las fechas destacadas, y «Añadir otro trabajo» tras un alta: §3.2, §3.3, §8). Antes, **2026-10-04** («Por técnico»: carga de trabajo en pestañas con total de horas: §2.4, §2.7; antes, 2026-09-27: fuera los km del informe mensual: §2.7; antes, informes para administración: §2.1, §2.2, §2.4, §2.7 nueva, §3.2, §3.3, §4, §5 —estaba en v26 y ya iba por v27—, §7 y §8).

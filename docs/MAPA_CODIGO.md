@@ -11,6 +11,12 @@ buscar en el repo y se actualiza **con cada cambio** que mueva, cree, borre o
 reconecte algo (ver §11). Si algo de aquí no coincide con el código, manda el
 código: corrige el mapa.
 
+Aquí va **lo que es hoy**, con sus trampas vigentes. La historia (incidentes
+resueltos, decisiones ya tomadas, lo descartado) está en
+[`BITACORA.md`](BITACORA.md), ordenada con esta misma numeración; donde una
+trampa viene de un incidente, el mapa la dice en una línea y enlaza la entrada
+con `→ [Bitácora](…)`.
+
 Última revisión completa: 2026-09-20.
 
 ---
@@ -370,6 +376,10 @@ mapa; pasados esos 10 minutos ya no es «la última posición», es historia. En
 navegador, el refresco de 30 s **se pausa con la pestaña oculta**: si no, un
 portátil con el mapa abierto de fondo gastaría cupo toda la noche para nadie.
 
+La sonda `scripts/sonda-cartrack.js` (`--crudo` vuelca la 1ª fila) es lo primero a correr si el mapa sale vacío o Cartrack cambia algo. → [Bitácora](BITACORA.md#fase-0-sonda-de-cartrack)
+
+Rutas de Cartrack: `/vehicles/events` admite ventana de 24 h y página de 1000; `vehicle_id` NO filtra, se filtra por `registration` crudo; `event_ts` trae zona sin minutos (completar a `+02:00`). → [Bitácora](BITACORA.md#sonda-de-ruta-que-dio-la-api-de-eventos)
+
 **Sección «Recorrido» del servicio (2026-10-19).** En `AsignacionDetalle`,
 `components/flota/RecorridoServicio.jsx` + `MapaRecorrido.jsx` →
 `flota.service.getRecorrido` → `GET /flota/recorrido/:asignacionId`
@@ -385,6 +395,8 @@ ovillo), descarta los que exigirían > 250 km/h y corta el tramo en huecos de
 > 5 min con salto de > 300 m. **Se carga al pulsar «Ver recorrido»**, no al
 abrir el panel, y en curso se refresca cada minuto con la pestaña visible.
 Respuesta de un día real: ~2.400 puntos pintados, ~47 KB. No se guarda nada.
+
+El recorrido usa single-flight (`recorridosEnVuelo`) para que peticiones lentas no se solapen con el refresco. → [Bitácora](BITACORA.md#lo-anadido-por-la-revision-previa-a-subir)
 
 **Caché por días (2026-10-20).** Con la caché por ventana, un servicio en curso
 de más de 7 días caducaba cada minuto y el refresco volvía a pedir los siete
@@ -494,6 +506,8 @@ pestañas de horas son escuetas, van de más carga a menos y llevan fila
   (`eventos_sin_fin`). Los dos botones son opcionales: si falta uno no suma.
 - «Puntualidad»: las columnas de siempre, solo de responsable.
 
+El backend manda minutos y se pinta «15 h 15 min»; lo abierto no se cuenta; el tiempo suma también servicios como personal, la puntualidad solo de responsable (decisión por confirmar). → [Bitácora](BITACORA.md#tres-iteraciones-del-informe-por-tecnico)
+
 **«Por técnico» va lo primero y se abre por técnico (2026-10-11).** Pedido
 del usuario: la tabla de técnicos sube al principio de la pantalla y su primera
 pestaña es «Horas de evento/servicio» (`PESTANAS_TECNICO[0]`, que es también la
@@ -516,6 +530,9 @@ el tramo y las horas de evento y de asignación, y **marca los que no cuadran**;
   él, y en un PDF nominal no se le carga al Equipo un retraso ajeno; visto en
   la revisión de /verifica). La cifra de arriba cuenta solo las filas en rojo
   («En rojo: horas que no valen»).
+
+Cada servicio se abre encima del informe (`AsignacionDetalle` en `?ver=<id>`, hermano del Modal por su `transform`); con `?ver` abierto nada cierra el panel del técnico; `Modal.jsx` respeta `body.overflow`. → [Bitácora](BITACORA.md#servicio-abierto-encima-del-informe)
+
 - **Solo se marca lo que ya debería estar hecho**: un servicio en curso (antes
   de su `fecha_fin` + el margen) no sale «sin finalizar» ni sin evento.
 - **Cortes por fecha de los botones**, mirando `inicio_real_at`: la falta de
@@ -616,6 +633,8 @@ vivo. Trampas:
 - La llegada al servicio existe desde el 25/09/2026 (v26): los meses anteriores
   la dan baja, y la pantalla lo avisa.
 
+El informe no lleva km: `km_inicio` casi nunca se teclea; medirlo exigiría anotar el cuentakilómetros al iniciar el servicio. → [Bitácora](BITACORA.md#informe-sin-km-a-proposito)
+
 ### 2.8 Facturas de proveedores y de mantenimiento (2026-10-04, 2026-10-12)
 
 Pantalla `/facturas` (`pages/facturas/Facturas.jsx`) ← `services/facturas.service.js`
@@ -644,6 +663,8 @@ que existe. Por eso, en tres sitios:
   rol, técnico **y gestor** (404 idéntico al de una ruta inventada) y con
   administrador y superadmin (entran). Una sección nueva que deba ocultarse se
   clasifica ahí y su flag va en `FLAGS_OCULTOS`.
+
+El buzón de facturas está apagado (FACTURAS_BUZON_ACTIVO=0 por defecto): Google no adjunta el PDF y su API no da facturas de pospago, así que se suben a mano. Lo preparado para un proveedor que sí adjunte: columna origen y UNIQUE (proveedor, numero). → [Bitácora](BITACORA.md#por-que-no-se-sacan-facturas-de-la-api-de-google-ads)
 
 **Buzón de facturas (2026-10-04): `services/buzonFacturas.service.js`.** El
 backend lee `facturas@vapss.net` (Hostalia) por IMAP y guarda solos los PDF
@@ -722,6 +743,9 @@ Trampas y porqués:
 - **Leer es una ayuda, no un requisito.** Si `/leer` falla por red o da 5xx,
   se pasa igual al paso 2, vacío, con el aviso. Solo un **400** (no es un PDF
   de verdad) se queda en el paso 1, porque `POST /facturas` lo rechazaría igual.
+
+El texto del PDF se rehace por posición (renglones), agrupando por altura con tolerancia y ordenando por x, porque las facturas de Google guardan la tabla por columnas. → [Bitácora](BITACORA.md#lector-de-pdf-primera-version-no-leia-fecha-ni-importe)
+
 - **Heurístico y conservador**: lo dudoso queda en null, porque un campo vacío
   salta a la vista y uno mal rellenado no. En concreto: la fecha solo con
   etiqueta («Fecha de factura/emisión/expedición», «Invoice date», un «Fecha:»
@@ -775,6 +799,9 @@ pequeñas (~100 KB al mes); el tope de subida es el de siempre, 10 MB
   equivocada. Subir (`create_factura`) y borrar (`delete_factura`) quedan en
   `audit_logs`; descargar no.
 - Sin edición: si un dato está mal, se borra y se vuelve a subir.
+
+query() no vuelca BLOB ni textos largos al log (paramsParaLog: Buffer como [Buffer N B], textos recortados a 500); vale para cualquier BLOB futuro. → [Bitácora](BITACORA.md#query-volcaba-el-pdf-entero-al-log-en-un-duplicado)
+
 - Tope del PDF: `PDF_MAX_BYTES` = el de las fotos, pero nunca más de 15 MB
   (MEDIUMBLOB son 16). Un multipart roto devuelve un mensaje de PDF, no de foto
   (`multipartRoto = 'pdf'`).
@@ -815,6 +842,9 @@ y aparecen además en `/facturas`, apartado **«Mantenimiento vehículos»**.
   de la plantilla no se lo baja al móvil. Lo que comparten la pantalla, el
   popup y la ficha (`fmtEuros`, `fmtTamano`, `nombreDescarga`,
   `TIPO_REVISION_LABELS`) está en `utils/facturas.js`.
+
+La ficha carga las facturas en su propio efecto, no en el de vehículo/incidencias/revisiones, para que el cambio de veFacturas no vuelva a pedir la ficha entera. → [Bitácora](BITACORA.md#carga-de-facturas-en-la-ficha-efecto-propio)
+
 - Desde la ficha no se borra ni se edita: se descarga. Borrar, en `/facturas`.
 - El apartado y los filtros de `/facturas` van en la URL (`?apartado=mantenimiento&vehiculo=<id>&anio=&proveedor=`,
   `useEstadoEnUrl`): desde la tabla se salta a la ficha del vehículo y «atrás»
@@ -864,6 +894,9 @@ ajuste). Porqués y trampas:
   vacíos van plegados y si no, no habría forma de contarlos). Bloquea el
   producto (`FOR UPDATE`) por los lotes nuevos; un lote de otro producto da 409.
   Una sola fila de auditoría `recuento_material_producto` con el detalle.
+
+Las ambulancias no tienen inventario: una salida solo dice a cuál fue (vehicle_id). Descartado de forma definitiva; para subir un commit suelto a master, cherry-pick, no merge de SHA. → [Bitácora](BITACORA.md#inventario-por-ambulancia-hecho-y-descartado)
+
 - **Consumo en el cierre de la asignación (v45, 2026-11-19).** El paso
   «Material utilizado» de `FinalizacionAsignacion` es
   `components/asignaciones/MaterialGastado.jsx` (lógica en
@@ -959,6 +992,8 @@ app no lo toca). En PRO se lanzaría dentro del contenedor del backend
 (`docker cp` de la carpeta y `docker exec … node scripts/importar-almacen.js`).
 Lo que tiene la hoja (visto el 2026-11-18) y cómo se trata:
 
+La importación casa lotes por producto y caducidad de las columnas (nunca por la clave IDStock), el destino con alias o matrícula de la flota (incluso borradas), el usuario por email normalizado, y las fechas pasan por instanteEnEspana. → [Bitácora](BITACORA.md#particularidades-de-la-hoja-del-appsheet-importada)
+
 ### 2.11 Reposición del material gastado (2026-11-30, v48, v8.0.0)
 
 Pantalla `/reposicion` (`pages/reposicion/Reposicion.jsx`, lógica pura en
@@ -1003,6 +1038,9 @@ Porqués y trampas:
   gestión y cada 2 min (`usePendientesReposicion` en `Sidebar.jsx`). Al
   marcar, la respuesta trae el recuento nuevo y el servicio lo emite por
   `window` (`EVENTO_REPOSICION`) para que el menú no espere.
+
+Lo cerrado antes del 2026-11-19 va como repuesto (material_repuesto_por NULL, «Anterior a esta pantalla»); si cambia el clasificador, los cierres viejos no se reclasifican solos. → [Bitácora](BITACORA.md#la-v48-clasifico-los-cierres-anteriores)
+
 - **Red del despliegue:** un cierre que haga el backend viejo entre la
   migración y el arranque del nuevo se guarda sin `gasto_material`. Por eso
   el contador y la lista de pendientes clasifican antes, al vuelo, cualquier
@@ -1042,6 +1080,9 @@ sin trabajo, `/asignaciones/:id`). Endpoints en §2.2.
 - **La marca solo toca la alerta, no la revisión:** esta sigue siendo
   evidencia. La ficha de la asignación enseña la revisión entera y añade
   «Repuesto por X el …» (verde) o «Pendiente de reponer» (ámbar) si hubo faltas.
+
+listVehicles.material_faltan, material_faltas y asignaciones_falta_material cuentan solo faltas sin reponer (rm.repuesto_at IS NULL); las asignaciones borradas no cuentan. → [Bitácora](BITACORA.md#la-v51-sustituye-el-criterio-de-vehiculos-de-la-v50)
+
 - Auditoría: `falta_material_repuesta` y `falta_material_repuesta_deshecha`
   (`entityType 'asignacion'`, `entityId` = asignación, `details` con vehículo,
   momento y `revision_id`; en `ACTION_LABEL` de `AdminPanel`). El push de la
@@ -1137,6 +1178,9 @@ referencia** del siguiente (cuenta desde ahí, no desde los múltiplos de 15.000
   nueva y no avisa con km 0.
 - Los km se pintan con `formatKm` (`utils/kmUtils.js`): `toLocaleString('es-ES')`
   no agrupa los de cuatro cifras («5650 km» al lado de «90.000 km»).
+
+La referencia inicial sale del múltiplo de 15.000 sin saber el último mantenimiento real; administración ajusta a mano lo que no cuadre. seed-local.js repite el cálculo. → [Bitácora](BITACORA.md#al-desplegar-v37-la-referencia-salio-del-multiplo)
+
 - Los km del mantenimiento llevan tope (`KM_MAX`, 9.999.999 en
   `vehicles.routes`): por encima del INT UNSIGNED, MySQL daba 500 en vez de 400.
 - Guardar una revisión recarga también el vehículo
@@ -1430,6 +1474,8 @@ estar en `allowedHeaders` del `cors` de `server.js`; si no, el preflight
 falla y el navegador bloquea **todas** las peticiones desde `app.vapss.net`
 (otro origen). Una cabecera nueva de la app, lo mismo.
 
+El refresco va con `axios.post` directo y no hereda el timeout de 30 s: lleva `REFRESH_TIMEOUT_MS`; sin él un refresco perdido dejaba `isRefreshing` a true y colgaba todo. → [Bitácora](BITACORA.md#sesion-colgada-con-mala-cobertura-refresco-sin-timeout)
+
 **Volver tras el login, con query y hash** (`utils/destinoLogin.js`,
 2026-10-15): un aviso push abre p. ej. `/vehiculos/2?tab=revisiones`; antes
 el login solo guardaba el `pathname` y dejaba la ficha en el Resumen. Se llega
@@ -1445,6 +1491,8 @@ vale, `/`, la portada, que decide por rol (`utils/portada.js`). Hasta el
 2026-10-17 era `/dashboard`: el administrador entraba en el Dashboard o en
 «Mis trabajos» según por dónde llegara al login (abrir la PWA pasa por
 `ProtectedRoute` con `from = /`; tras «Cerrar sesión», sin destino).
+
+`logout` pone `salidaVoluntaria` en el mismo render que `user = null` y `ProtectedRoute` manda a `/login` sin `state.from`. No basta `navigate` sin state en Navbar; la sesión caducada (`?volver=`) no cambia. → [Bitácora](BITACORA.md#tras-cerrar-sesion-no-se-recuerda-nada)
 
 Otras dos reglas de esa parte:
 - **Solo un rechazo real del servidor (4xx salvo 429) cierra la sesión.** Un
@@ -1468,6 +1516,8 @@ Un diagnóstico de este tipo se ve en el log del backend: morgan escribe `" - -"
 como estado cuando el cliente cerró la conexión antes de recibir la respuesta.
 Si no aparece ninguna petición del usuario, el problema está entre el móvil y
 Caddy.
+
+Las fotos suben de una en una antes del cierre; el «5 / 5» del resumen cuenta las hechas en el móvil, no las del servidor. → [Bitácora](BITACORA.md#fotos-no-caben-en-30-s-con-4g-flojo-asignacion-81)
 
 `utils/subidaFotos.js`:
 - `uploadEvidencia` (asignaciones y trabajos) lleva `SUBIDA_FOTO_TIMEOUT_MS`
@@ -1644,6 +1694,9 @@ mientras se revisa; si el técnico pulsa antes de que acabe, sigue sin aviso.
   `ImageCapture.takePhoto({ fillLightMode: 'flash' })` (destello real):
   solo Chrome Android, otra resolución y orientación distinta a lo que se ve
   en el visor. Test: `unit/hooks/useCameraStream.flash.test.jsx`.
+
+Regla del visor: nunca recorta los lados. Se pide 4:3; `object-cover` si la pantalla es más apaisada que la imagen, si no `object-contain`. La silueta se mide sobre la parte visible (`areaVideo`). → [Bitácora](BITACORA.md#el-visor-con-zoom-4-3-y-sin-recortar-lados)
+
 - **Gran angular en las exteriores (2026-10-20, v5.5.0).** Tras lo anterior
   siguieron diciendo que había que alejarse más de 3 m. Ya no era recorte:
   la app abría la lente principal (el «1×»), y con ella una ambulancia de lado
@@ -1690,6 +1743,9 @@ mientras se revisa; si el técnico pulsa antes de que acabe, sigue sin aviso.
 - **Qué sabe el detector y qué no.** Sabe si hay un coche/camión/autobús (una
   ambulancia sale como «truck» o «car») y su recuadro. No sabe si es ESTA
   ambulancia ni si es el lateral izquierdo o el derecho; no se intenta.
+
+Umbrales calibrados con fotos reales: oscura = nada iluminado (percentil 98); cortada solo por los lados (margen 1 % frente/detrás, 2 % laterales); lisa = sin bordes con luz. → [Bitácora](BITACORA.md#calibracion-de-umbrales-con-254-fotos-reales-de-pro)
+
 - **Empaquetado.** TensorFlow va en el chunk `deteccion` (`vite.config.js`),
   **excluido del precache** del PWA: si no, lo bajaría todo el que instala la
   app aunque nunca abra la cámara. Chunk y modelo los cachea `sw.js` para
@@ -1885,6 +1941,8 @@ idéntica a la local (23 tablas, 25 migraciones, 16 filas de `role_permissions`)
 y una segunda pasada no aplica nada. Repetido 2026-10-18 con la v40: 29 tablas,
 ninguna vista, una sola collation, 39 migraciones y 15 filas de `role_permissions`.
 
+La v40 borró las vistas, `access_admin` y `test_rol_api`, y pasó `app_features`/`schema_migrations` a `utf8mb4_unicode_ci`. Las vistas son de root: el errno 1227 se traga y en bases viejas siguen hasta un `DROP VIEW` como root. `migration_v4.sql` no se aplica a mano: resucitaría `access_admin`. → [Bitácora](BITACORA.md#v40-limpieza-segura-de-la-revision-de-la-bd)
+
 **Lo que quedó pendiente de la revisión (2026-10-17), por tener riesgo:**
 - (Hecho) Retirar el **modelo v25**: ver §6.2 «Retirado el modelo v25 (v54)».
 - El tipo de foto legacy `niveles_liquidos` (0 fotos en PRO): quitarlo del ENUM
@@ -1903,6 +1961,8 @@ ninguna vista, una sola collation, 39 migraciones y 15 filas de `role_permission
   pegadas desde fuera: se arregla con
   `CONVERT(CAST(CONVERT(col USING latin1) AS BINARY) USING utf8mb4)` sobre las
   filas afectadas.
+
+`deleteUser` sufija también el email con `__del_<id>` (como username y dni) por el `UNIQUE uq_email`; la v24 reparó los usuarios ya borrados. → [Bitácora](BITACORA.md#email-de-usuario-borrado-no-se-liberaba-arreglo-y-v24)
 
 ---
 
@@ -2106,6 +2166,8 @@ usuario, arriba); se añadió:
   con «Se puede iniciar desde…» debajo). Se quitó su «Activar», que marcaba el
   inicio desde el listado saltándose el asistente de fotos, y «Abrir jornada».
   El «Activar» de `AsignacionList` (gestión) sigue.
+
+Solo cambiaron los textos: columnas, rutas, funciones y acciones de auditoría conservan el nombre viejo (`llegada`, `arrive_asignacion`, `activate_asignacion`); en el código «llegada» = inicio evento/servicio. Trabajos sigue con «Inicio de servicio». → [Bitácora](BITACORA.md#nombres-antiguos-de-los-botones-de-inicio-y-fin)
 
 **«Inicio evento/servicio» (v26; se llamó «Llegada a evento/servicio» hasta el
 2026-10-03).** Entre el inicio (recoger la ambulancia y
@@ -2430,6 +2492,9 @@ tramo puede pasar de medianoche (máx. 24 h). Reglas de `jornadas.service`:
   arranca con sus jornadas actuales (fichadas incluidas) y volver a «igual»
   manda `horario_propio: false`. `TrabajoDetail` enseña el horario en la ficha
   y «Con horario por días propio» en la ambulancia que lo lleva.
+
+«Rellenar» recorta primer y último día a las horas del trabajo y conserva los días fuera de fechas; el editor valida en vivo; «Finalizar» con jornadas sin fichar pide confirmación; con la anterior abierta sale «Fin de jornada de la anterior». → [Bitácora](BITACORA.md#prueba-local-de-jornadas-por-dia)
+
 - **Cada día de las fechas sale en el editor (`HorarioJornadas`,
   2026-10-19).** Con horario, los días del rango sin tramo salen en la lista
   como «Sin horario» con «+ Poner horario este día», que copia los tramos
@@ -2630,6 +2695,8 @@ para que bajarlo sea una decisión y no un despiste. El guard
 sigue ahí como red de seguridad para la carrera entre la validación y el
 `UPDATE`, no como la regla en sí — ver el comentario en
 `asignaciones.controller.finalizarAsignacion`.
+
+En `VehicleHistory`, `guardar()` devuelve el sentinel `PENDIENTE_CONFIRMACION_KM` (no `false`) al esperar la confirmación del km; no leer `edicion.confirmKm` tras el `await`, es la foto del render anterior. → [Bitácora](BITACORA.md#trampa-de-react-en-vehiclehistory-km)
 
 **Ventana estrecha sin cerrar, a propósito:** el candado se evalúa contra el
 `asig` leído al principio de `updateAsignacion`, fuera de la transacción del
@@ -3178,12 +3245,16 @@ v25» al final de esta sección.
   En Android abre la app de Maps; en la PWA del iPhone se abre en la ventana
   de Safari de la app, con su «Abrir en la app».
 
+El modelo v25 (ciclo por vehículo de un trabajo) está retirado; un trabajo sin coordinador ni asignaciones es del modelo nuevo, y FILTRO_PROPIOS/FILTRO_CHAT toman 3 parámetros. → [Bitácora](BITACORA.md#retirado-el-modelo-v25-de-trabajos-migracion-v54)
+
 - **Lecciones que se conservan:** (1) el recorte de visibilidad de la flota se
   escribe como lista blanca de permisos (`veFlota`: `manage_vehicles`,
   `manage_trabajos` o `view_all_trabajos`), nunca «si es operacional, recorta»:
   un usuario sin ningún rol veía toda la flota. (2) El `finalizeTrabajo` antiguo
   cerraba el trabajo ENTERO comprobando fotos de un solo vehículo: el estado
   de un trabajo se deriva siempre de sus partes.
+
+Un recorte de visibilidad (trabajos, flota) se escribe como lista blanca de permisos (`view_all_trabajos`, `manage_trabajos`, `veFlota`), nunca «si es operacional, recorta»: un usuario sin rol veía todo. → [Bitácora](BITACORA.md#quien-ve-la-lista-de-isoperacional-a-permisos)
 
 Trampa de las fechas: el backend guarda `fecha_inicio`/`fecha_fin` tal cual
 llegan y MySQL rechaza (500) un ISO con milisegundos y `Z`. El frontend manda
@@ -3267,6 +3338,8 @@ Antes de dar por hecho el estado de un flag en PRO, leerlo de `app_features`
 (`SELECT feature_key, enabled, updated_at FROM app_features`): esta tabla se
 queda vieja en cuanto alguien pulsa un interruptor.
 
+El `personal` de las asignaciones es el EQUIPO de la ambulancia: en BD sigue `personal` (renombrar el ENUM obliga a aceptar ambos valores con frontends viejos) y en pantalla se llama «Equipo». → [Bitácora](BITACORA.md#anulado-retirar-el-personal-de-asignaciones)
+
 **Donde los flags de Trabajos estén apagados** (los de serie: local y una BD
 nueva; en PRO se encendieron el 2026-10-10) el frontend nuevo se comporta como el viejo para todos menos el superadmin: la
 portada sigue en `/mis-asignaciones` y `AsignacionList` conserva el botón de
@@ -3281,6 +3354,8 @@ apagados es el rótulo «Personal» → «Equipo» (D8).
 flag apagado no lo manda: daría 400 y administración no podría crear
 asignaciones. Por eso es la fase 8, posterior al encendido; y si se despliega,
 apagar el flag como marcha atrás tiene el mismo efecto.
+
+Los flags de Trabajos son de menú, no de acceso: apagados, el backend responde igual. La migración no los toca; los enciende un superadmin. → [Bitácora](BITACORA.md#encender-trabajos-como-acto-deliberado)
 
 **`menu_flota` es la excepción a todo lo anterior y conviene no copiarla sin
 pensar.** Los demás flags solo deciden si una pantalla aparece en el menú, y
@@ -3510,6 +3585,9 @@ Node se aplica relanzando el deploy, aunque el código no cambie.
 Cuando Node 22 caduque (30-abr-2027), subir a la siguiente LTS aquí y en
 `node-version` de los dos workflows. Los tests de fechas dan por hecho
 `TZ=Europe/Madrid` (lo pone la CI); fuera de ella, uno falla sin ella.
+
+La imagen no lleva compilador: `sharp` trae libvips precompilada y el Dockerfile hace `require('sharp')` para que el build falle si falta binario; el usuario va con uid 100/gid 101 fijos por los volúmenes. → [Bitácora](BITACORA.md#imagen-del-backend-sin-compilador)
+
 **`dependencias-obsoletas.mjs` existe porque `npm audit` no ve las prerelease:**
 multer 1.4.5-lts.2 pasó meses con avisos públicos y daba 0. El script lee el
 lockfile y pregunta al registro si npm marca obsoleta cada dependencia de
@@ -3527,6 +3605,9 @@ falla con «altnames»**, Hostalia ha cambiado de certificado: mirar el nuevo co
 y `sw.js` los últimos y no resube lo de `assets/` y `modelos/` que ya esté con
 el mismo tamaño (**un modelo nuevo, siempre en carpeta nueva**: en `modelos/` no hay hash). Su única dependencia, `basic-ftp`, va fijada con lockfile en esa carpeta y se instala con `npm ci --ignore-scripts`. `emergency-delete-mu-plugin.yml` (WordPress) ya solo corre a
 mano: antes se disparaba con cualquier push a master que lo tocara.
+
+La CSP del `.htaccess` es obligatoria: un origen externo nuevo se añade ahí antes de subir, los bloqueos salen en el log como «CSP: … ha bloqueado», y las cabeceras se comprueban en un Chrome real, no con curl. → [Bitácora](BITACORA.md#csp-de-report-only-a-obligatoria)
+
 **La app no se indexa en Google** (desde 2026-10-05; Search Console la veía
 como página normal de vapss.net): cabecera `X-Robots-Tag: noindex, nofollow`
 en ese `.htaccess`, que cubre también manifest, iconos y assets, y
@@ -3580,7 +3661,8 @@ Local: `docker-compose.local.yml` (MySQL en **3307**),
 
 | Doc | Para qué |
 |---|---|
-| `docs/MAPA_CODIGO.md` | Este fichero |
+| `docs/MAPA_CODIGO.md` | Este fichero: lo que hay hoy y sus trampas |
+| `docs/BITACORA.md` | La historia: incidentes, decisiones, lo descartado, por áreas con la numeración del mapa |
 | `docs/ESTADO_PROYECTO.md` | Alcance actual y problemas conocidos |
 | `docs/PLAN_*.md` | Planes. **Solo en local**: están en `.gitignore` desde 2026-09-27, para que `/a-pro` pueda subir con merge y no con cherry-pick. A 2026-10-12 quedan `PLAN_CARTRACK.md` y `PLAN_TRABAJO_PADRE.md`. Los de trabajo, seguridad y push ya no están en local; la última versión versionada se saca con `git show b8c03a0^:docs/PLAN_SEGURIDAD.md` (igual con los otros nombres) |
 | `docs/guia-uso/` | Guías de uso en HTML/PNG para el personal. **Solo en local** (`.gitignore` desde 2026-10-12): no son código y pesan |
@@ -3595,7 +3677,8 @@ Local: `docker-compose.local.yml` (MySQL en **3307**),
 
 La regla está en `docs/README.md` → «Regla de documentación»: **todo cambio de
 lógica o de funcionalidad se documenta aquí, en el mismo commit que lo
-introduce**. Se lee antes de tocar nada y se actualiza después.
+introduce**. Se lee antes de tocar nada y se actualiza después. Qué va aquí y
+qué a [`BITACORA.md`](BITACORA.md), en esa misma regla.
 
 Actualizar cuando se: añada/borre/mueva un fichero relevante; añada un endpoint,
 ruta de frontend, tabla, migración, feature flag, permiso o rol; cambie qué
@@ -3614,3 +3697,6 @@ Si el cambio da para más de un par de párrafos, va en su propio fichero de
 
 Al final de cada tarea, repasar las secciones afectadas y la fecha de
 «última revisión».
+
+Última revisión: **2026-12-06** (separada la historia a `docs/BITACORA.md`).
+Las revisiones anteriores, en la bitácora, §11.
