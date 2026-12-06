@@ -4,8 +4,6 @@ import App from './App.jsx';
 import './index.css';
 import { instalarReporteDeErrores } from './utils/reporteErrores.js';
 import { aplicarTema, leerTema } from './utils/tema.js';
-import { esDireccionAntigua } from './utils/direccionAntigua.js';
-import AvisoNuevaDireccion from './components/common/AvisoNuevaDireccion.jsx';
 
 // Errores de JS, de red y de proxy → panel Errores del superadmin. Antes de
 // montar React, para no perder un fallo del primer render.
@@ -25,10 +23,8 @@ window.addEventListener('beforeinstallprompt', (e) => {
   window.dispatchEvent(new Event('pwaPromptReady'));
 });
 
-// En vapss.net/app/ (dirección antigua) no se monta la app: solo el aviso que
-// manda a app.vapss.net. Ver utils/direccionAntigua.js.
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    {esDireccionAntigua() ? <AvisoNuevaDireccion /> : <App />}
+    <App />
   </React.StrictMode>
 );

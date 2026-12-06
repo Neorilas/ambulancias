@@ -5,8 +5,7 @@
  * Solo administradores y superadmin, por rol, y OCULTO para el resto como
  * Facturas (decisión del usuario, 2026-11-18: «solo ha de ser visible por los
  * administradores»): quien no lo es —también el gestor— recibe el mismo 404
- * que una ruta que no existe. El flag `menu_almacen` solo pone la pantalla en
- * el menú y tampoco se le enseña al resto (features.controller, FLAGS_OCULTOS).
+ * que una ruta que no existe.
  */
 
 'use strict';

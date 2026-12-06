@@ -8,8 +8,7 @@
  * su política de retención — que un rastro de dónde ha estado cada trabajador
  * no es un dato cualquiera.
  *
- * Acceso: **superadmin siempre; administradores solo con el flag
- * `menu_flota` encendido** desde el panel de superadmin. El control está en
+ * Acceso: **superadmin y administradores, por rol**. El control está en
  * `routes/flota.routes.js`, no aquí.
  */
 

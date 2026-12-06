@@ -37,6 +37,28 @@ rediseño), va en su propio fichero dentro de `docs/` y el mapa lo **enlaza**
 desde la sección que corresponda, para que siga habiendo un solo sitio por el
 que empezar a tirar del hilo.
 
+### Dónde va cada nota
+
+- **`docs/MAPA_CODIGO.md` — lo que hay hoy.** Rutas, servicios, tablas,
+  permisos, migraciones, flags, entornos, la tabla §8 y las **trampas
+  vigentes** (el porqué que sigue aplicando al código de hoy). Se actualiza
+  en el mismo commit que el cambio. Escrito en presente; sin «el 3-oct pasó…».
+- **[`docs/BITACORA.md`](BITACORA.md) — la historia.** Incidentes resueltos,
+  decisiones tomadas con su porqué, alternativas descartadas, features
+  retiradas, cómo se llegó a algo. Por áreas, con la numeración del mapa, y
+  cada entrada con fecha. Se escribe cuando hay una decisión o un incidente,
+  no con cada cambio.
+- **Las dos a la vez** cuando un incidente deja una trampa: la trampa en una
+  línea en el mapa, con `→ [Bitácora](BITACORA.md#ancla)`; el relato, en la
+  bitácora.
+- **`docs/planes/` — planes de una tarea en curso.** No se versionan; cuando la
+  tarea acaba, lo que siga valiendo pasa al mapa y la decisión a la bitácora.
+- **Memoria de Claude** — lo que no es del repo: estado entre sesiones (qué
+  está en PRO, qué falta), preferencias del usuario. No duplica el mapa.
+
+En la duda entre mapa y bitácora: si borrarlo haría que alguien rompa algo
+mañana, es mapa.
+
 ---
 
 ## Arquitectura

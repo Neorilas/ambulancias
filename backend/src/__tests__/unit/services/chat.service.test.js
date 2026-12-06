@@ -110,6 +110,14 @@ describe('chat.service', () => {
       expect((await chat.accesoConversacion(ADMIN, 5)).comoAdministracion).toBe(false);
     });
 
+    it('administracion de un admin: él escribe como empleado; otro admin, como Administración', async () => {
+      const marta = { id: 1, nombre: 'Marta', apellidos: 'Sanz', activo: 1, deleted_at: null };
+      bd({ conv: { ...convAdm, empleado_id: 1 }, empleado: marta });
+      expect(await chat.accesoConversacion(ADMIN, 6)).toMatchObject({ puedeEscribir: true, comoAdministracion: false });
+      expect(await chat.accesoConversacion(GESTOR, 6)).toMatchObject({ puedeEscribir: true, comoAdministracion: true });
+      expect(await chat.accesoConversacion(TECNICO, 6)).toBeNull();
+    });
+
     it('administracion: solo su dueño y Administración; baja = solo lectura', async () => {
       const activo = { id: 10, nombre: 'Ana', apellidos: 'Ruiz', activo: 1, deleted_at: null };
       bd({ conv: convAdm, empleado: activo });
@@ -181,16 +189,25 @@ describe('chat.service', () => {
       expect(await chat.abrirAdministracion(TECNICO, 99)).toBeNull();
     });
 
-    it('Administración abre con un empleado, no con otro admin ni sin id ni consigo', async () => {
-      conRespuestas({ usuario: { id: 11 }, esAdmin: false });
+    it('Administración abre el de un empleado y también el de otro admin; no uno que no existe', async () => {
+      conRespuestas({ usuario: { id: 11 } });
       expect(await chat.abrirAdministracion(ADMIN, 11)).toEqual({ id: 20 });
-      expect(await chat.abrirAdministracion(ADMIN)).toBeNull();
-      conRespuestas({ usuario: { id: 2 }, esAdmin: true });
-      expect(await chat.abrirAdministracion(ADMIN, 2)).toBeNull();
+      conRespuestas({ usuario: { id: 2 } });
+      expect(await chat.abrirAdministracion(ADMIN, 2)).toEqual({ id: 20 });
+      expect(sqls().some(s => /FROM user_roles/.test(s))).toBe(false);
+      const ins = query.mock.calls.find(c => /INSERT IGNORE INTO chat_conversaciones/.test(c[0]));
+      expect(ins[1][0]).toBe(2);
       conRespuestas({ usuario: undefined });
       expect(await chat.abrirAdministracion(ADMIN, 99)).toBeNull();
-      conRespuestas({ usuario: { id: 1 } });
-      expect(await chat.abrirAdministracion(ADMIN, 1)).toBeNull();
+    });
+
+    it('un admin también tiene el suyo: sin id o con el propio', async () => {
+      conRespuestas();
+      expect(await chat.abrirAdministracion(ADMIN)).toEqual({ id: 20 });
+      expect(query.mock.calls.find(c => /INSERT IGNORE INTO chat_conversaciones/.test(c[0]))[1][0]).toBe(1);
+      conRespuestas();
+      expect(await chat.abrirAdministracion(ADMIN, 1)).toEqual({ id: 20 });
+      expect(query.mock.calls.find(c => /INSERT IGNORE INTO chat_conversaciones/.test(c[0]))[1][0]).toBe(1);
     });
   });
 
@@ -211,7 +228,7 @@ describe('chat.service', () => {
       expect(r.mensajes[0].id).toBeLessThan(r.mensajes[49].id);
       expect(r.mensajes[0]).toEqual(expect.objectContaining({ autor: 'Administración', propio: false, como_administracion: true }));
       expect(JSON.stringify(r)).not.toMatch(/Marta|Sanz/);
-      expect(r.conversacion).toEqual({ id: 6, tipo: 'administracion', titulo: 'Administración', puede_escribir: true, solo_lectura: false, se_borra_at: null, empleado_activo: true });
+      expect(r.conversacion).toEqual({ id: 6, tipo: 'administracion', titulo: 'Administración', puede_escribir: true, solo_lectura: false, motivo_solo_lectura: null, se_borra_at: null, empleado_activo: true });
     });
 
     it('Administración ve «Administración · nombre» y como título el empleado', async () => {
@@ -407,9 +424,9 @@ describe('chat.service', () => {
       cuentas(1, 0);
       expect(await chat.noLeidos(ADMIN)).toEqual({ total: 1 });
       const [s1, p1] = query.mock.calls[0];
-      expect(s1).toContain('m.como_administracion = 0');
-      expect(s1).not.toContain('c.empleado_id = ?');
-      expect(p1).toEqual([1, 1]);
+      // De los ajenos, lo que escriben los empleados; del suyo, también lo de otros admins
+      expect(s1).toContain('(m.como_administracion = 0 OR c.empleado_id = ?)');
+      expect(p1).toEqual([1, 1, 1]);
     });
 
     it('sin filas → 0', async () => {
@@ -446,13 +463,27 @@ describe('chat.service', () => {
       expect(l[0].ultimo_mensaje.autor).toBe('Administración');
     });
 
-    it('Administración · individuales (por defecto)', async () => {
+    it('Administración · individuales (por defecto), con el suyo fijo arriba aunque no exista', async () => {
       query.mockReset();
       query.mockResolvedValue([[{ conversacion_id: 6, empleado_id: 10, emp_nombre: 'Ana', emp_apellidos: 'Ruiz', emp_activo: 0, emp_deleted_at: null, no_leidos: 3, ...ult }]]);
       const l = await chat.listar(ADMIN, {});
-      expect(l).toEqual([expect.objectContaining({ tipo: 'administracion', empleado_id: 10, titulo: 'Ana Ruiz', no_leidos: 3, empleado_activo: false })]);
-      expect(l[0].ultimo_mensaje.autor).toBe('Administración · Marta Sanz');
-      expect(query.mock.calls[0][0]).toContain('como_administracion = 0');
+      expect(l).toEqual([
+        { conversacion_id: null, tipo: 'administracion', empleado_id: 1, titulo: 'Administración (tu chat)', ultimo_mensaje: null, no_leidos: 0, empleado_activo: true },
+        expect.objectContaining({ tipo: 'administracion', empleado_id: 10, titulo: 'Ana Ruiz', no_leidos: 3, empleado_activo: false }),
+      ]);
+      expect(l[1].ultimo_mensaje.autor).toBe('Administración · Marta Sanz');
+      expect(query.mock.calls[0][0]).toContain('(nm.como_administracion = 0 OR c.empleado_id = ?)');
+      expect(query.mock.calls[0][1]).toEqual([1, 1, 1]);
+    });
+
+    it('Administración · individuales: el suyo, si existe, se saca de su sitio y va arriba', async () => {
+      query.mockReset();
+      query.mockResolvedValue([[
+        { conversacion_id: 6, empleado_id: 10, emp_nombre: 'Ana', emp_apellidos: 'Ruiz', emp_activo: 1, emp_deleted_at: null, no_leidos: 0 },
+        { conversacion_id: 8, empleado_id: 1, emp_nombre: 'Marta', emp_apellidos: 'Sanz', emp_activo: 1, emp_deleted_at: null, no_leidos: 2 },
+      ]]);
+      const l = await chat.listar(ADMIN, {});
+      expect(l.map(c => [c.conversacion_id, c.titulo, c.no_leidos])).toEqual([[8, 'Administración (tu chat)', 2], [6, 'Ana Ruiz', 0]]);
     });
 
     it('Administración · trabajos: todos los abiertos con es_miembro', async () => {
@@ -475,7 +506,7 @@ describe('chat.service', () => {
     it('una vista desconocida cae en individuales', async () => {
       query.mockReset();
       query.mockResolvedValue([[]]);
-      expect(await chat.listar(ADMIN, { vista: 'zzz' })).toEqual([]);
+      expect((await chat.listar(ADMIN, { vista: 'zzz' })).map(c => c.titulo)).toEqual(['Administración (tu chat)']);
       expect(query.mock.calls[0][0]).toContain("c.tipo = 'administracion'");
     });
   });
@@ -498,7 +529,7 @@ describe('chat.service', () => {
       expect(transaction).not.toHaveBeenCalled();
     });
 
-    it('una copia por empleado activo sin rol de Administración, en transacción; audita y avisa fuera', async () => {
+    it('una copia por usuario activo menos el autor (admins incluidos), en transacción; audita y avisa fuera', async () => {
       const conn = conTransaccion(4);
       query.mockReset();
       query.mockResolvedValue([[{ empleado_id: 10 }, { empleado_id: 11 }]]);
@@ -506,15 +537,15 @@ describe('chat.service', () => {
       expect(r).toEqual({ destinatarios: 4 });
       const todas = conn.query.mock.calls.map(c => c[0]).join('\n');
       expect(todas).toContain('INSERT IGNORE INTO chat_conversaciones');
-      // «Sin permiso de Administración»: por el permiso chat_administracion (o superadmin), no por nombres de rol
-      expect(todas).toMatch(/NOT EXISTS[\s\S]*p_p\.nombre = 'chat_administracion'/);
-      expect(todas).not.toContain("'gestor'");
-      expect(todas).toContain('u.activo = 1 AND u.deleted_at IS NULL');
+      expect(todas).not.toContain('user_roles');
+      expect(todas).toContain('u.activo = 1 AND u.deleted_at IS NULL AND u.id <> ?');
+      const crea = conn.query.mock.calls.find(c => /INSERT IGNORE INTO chat_conversaciones/.test(c[0]));
+      expect(crea[1]).toEqual([expect.any(Date), 1]);
       expect(todas).toContain('UPDATE chat_conversaciones c JOIN chat_mensajes m');
       expect(todas).not.toMatch(/NOW\(\)/);
       const insMsg = conn.query.mock.calls.find(c => /^\s*INSERT INTO chat_mensajes/.test(c[0]));
       expect(insMsg[0]).toContain('como_administracion, difusion_id');
-      expect(insMsg[1].slice(0, 3)).toEqual([1, 33, 'Mañana reunión']);
+      expect(insMsg[1]).toEqual([1, 33, 'Mañana reunión', expect.any(Date), 1]);
       expect(conn.query.mock.calls.some(c => /UPDATE chat_difusiones SET destinatarios/.test(c[0]) && c[1][0] === 4)).toBe(true);
       expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'chat_difusion', entityId: 33, details: { destinatarios: 4 } }));
       await new Promise(r2 => setImmediate(r2));

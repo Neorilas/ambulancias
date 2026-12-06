@@ -6,7 +6,7 @@ import { PERFILES, rolesDePerfil, permisosDe } from '../../helpers/permisosPorRo
 // Matriz perfil × ruta protegida, con la App de verdad. Se escribió contra las
 // guardias por nombre de rol (allowedRoles) y tiene que seguir pasando con las
 // guardias por permiso: nadie gana ni pierde pantallas con la v55.
-// Todos los flags encendidos: aquí solo se prueba la parte del rol/permiso.
+// Solo queda el flag de `menu_chat`; aquí se prueba la parte del permiso.
 const estado = vi.hoisted(() => ({ roles: [], permisos: [], revalidando: false }));
 
 vi.mock('../../../context/AuthContext.jsx', () => ({
@@ -80,7 +80,9 @@ const RUTAS = {
   '/vehiculos/1': GESTION,
   '/vehiculos/1/historial': GESTION,
   '/usuarios': GESTION,
-  '/asignaciones': GESTION,
+  // Sueltas antiguas: solo superadmin desde que se retiraron sus flags (mapa §7)
+  '/asignaciones': ['superadmin'],
+  '/mis-asignaciones': ['superadmin'],
   '/alertas': ADMIN,
   '/informes': ADMIN,
   '/facturas': ADMIN,

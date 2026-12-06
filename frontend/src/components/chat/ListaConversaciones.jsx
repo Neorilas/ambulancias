@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { usersService } from '../../services/users.service.js';
-import { claveConversacion, contadorChat, destinatariosDifusion, vistaPrevia } from '../../utils/chat.js';
+import { candidatosChat, claveConversacion, contadorChat, vistaPrevia } from '../../utils/chat.js';
 import { formatDate, formatDateTimeShort } from '../../utils/dateUtils.js';
 
 function Fila({ c, activa, vista, onElegir }) {
@@ -51,17 +51,21 @@ function Fila({ c, activa, vista, onElegir }) {
   );
 }
 
-/** Buscador de empleado para iniciar un chat individual (Administración). */
-function NuevoChat({ onEmpleado }) {
+/**
+ * Buscador para abrir el chat individual de cualquier usuario activo
+ * (Administración), también el de otro administrador; uno mismo no sale:
+ * su chat va fijo arriba de la lista.
+ */
+function NuevoChat({ onEmpleado, yoId }) {
   const [usuarios, setUsuarios] = useState(null);
   const [q, setQ] = useState('');
 
   useEffect(() => {
     if (!q || usuarios) return;
     usersService.list({ limit: 300 })
-      .then(r => setUsuarios(destinatariosDifusion(r.data)))
+      .then(r => setUsuarios(candidatosChat(r.data, yoId)))
       .catch(() => setUsuarios([]));
-  }, [q, usuarios]);
+  }, [q, usuarios, yoId]);
 
   const coincidencias = useMemo(() => {
     const t = q.trim().toLowerCase();
@@ -89,6 +93,7 @@ function NuevoChat({ onEmpleado }) {
               <button type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-neutral-50"
                 onClick={() => { setQ(''); onEmpleado(u); }}>
                 {u.nombre} {u.apellidos}
+                {u.administracion && <span className="ml-1.5 text-xs text-neutral-500">· Administración</span>}
               </button>
             </li>
           ))}
@@ -104,13 +109,13 @@ function NuevoChat({ onEmpleado }) {
  * conversación (creándola si todavía no existe); `onEmpleado(usuario)` abre
  * el chat individual con un empleado.
  */
-export default function ListaConversaciones({ conversaciones, activaId, vista, esAdmin, onElegir, onEmpleado }) {
+export default function ListaConversaciones({ conversaciones, activaId, vista, esAdmin, yoId, onElegir, onEmpleado }) {
   const vacio = vista === 'archivados' ? 'No hay chats archivados'
     : vista === 'trabajos' ? 'No hay chats de trabajos'
     : 'No hay conversaciones';
   return (
     <div className="flex flex-col min-h-0">
-      {esAdmin && vista === 'administracion' && <NuevoChat onEmpleado={onEmpleado} />}
+      {esAdmin && vista === 'administracion' && <NuevoChat onEmpleado={onEmpleado} yoId={yoId} />}
       {conversaciones.length === 0 ? (
         <div className="empty"><p className="empty-title">{vacio}</p></div>
       ) : (

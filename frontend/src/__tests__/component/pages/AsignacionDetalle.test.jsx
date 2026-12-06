@@ -22,11 +22,6 @@ vi.mock('../../../pages/asignaciones/FinalizacionAsignacion.jsx', () => ({
     <><p>revisión de fin</p><button onClick={onCancel}>cancelar la revisión</button></>
   ),
 }));
-// Los flags se fijan por test: el enlace al trabajo depende de su pantalla.
-const flags = vi.hoisted(() => ({ activos: [] }));
-vi.mock('../../../context/FeaturesContext.jsx', () => ({
-  useFeatures: () => ({ features: flags.activos, isFeatureEnabled: (k) => flags.activos.includes(k) }),
-}));
 
 import { asignacionesService }  from '../../../services/asignaciones.service.js';
 import { NotificationProvider } from '../../../context/NotificationContext.jsx';
@@ -615,7 +610,6 @@ describe('AsignacionDetalle — su trabajo', () => {
   );
 
   beforeEach(() => {
-    flags.activos = ['menu_mis_trabajos'];
     localStorage.clear();
     localStorage.setItem(PREFIJO + 'accessToken', 'tok');
   });
@@ -643,16 +637,9 @@ describe('AsignacionDetalle — su trabajo', () => {
     expect(screen.queryByText('Personal')).not.toBeInTheDocument();
   });
 
-  it('sin la pantalla de trabajos, o abierto desde el propio trabajo, no enlaza', async () => {
+  it('abierto desde el propio trabajo, no enlaza', async () => {
     comoUsuario({ id: 3, username: 'egil', roles: ['enfermero'], permissions: [] });
     asignacionesService.get.mockResolvedValue(conTrabajo());
-    flags.activos = [];
-    const { unmount } = montarEnRouter();
-    await screen.findByTestId('trabajo-de-asignacion');
-    expect(screen.queryByRole('link', { name: /Ver trabajo/ })).not.toBeInTheDocument();
-    unmount();
-
-    flags.activos = ['menu_mis_trabajos'];
     montarEnRouter({ desdeTrabajo: true });
     await screen.findByTestId('trabajo-de-asignacion');
     expect(screen.queryByRole('link', { name: /Ver trabajo/ })).not.toBeInTheDocument();
@@ -837,7 +824,6 @@ describe('AsignacionDetalle — solo personal (v43)', () => {
   const comoUsuario = (u) => localStorage.setItem(PREFIJO + 'user', JSON.stringify(u));
 
   beforeEach(() => {
-    flags.activos = ['menu_mis_trabajos'];
     localStorage.clear();
     localStorage.setItem(PREFIJO + 'accessToken', 'tok');
     vi.clearAllMocks();

@@ -4,6 +4,8 @@
  * Chat de los trabajos y con Administración (§2.12). Personal: «Administración»
  * fija arriba y sus trabajos abiertos. Administración (administrador, gestor,
  * superadmin): pestañas Individuales · Trabajos · Archivados y «Mensaje a todos».
+ * Un administrador también es empleado (10.2.0): su propio chat con
+ * Administración va fijo arriba de «Individuales» y recibe las difusiones.
  *
  * Escritorio: dos columnas. Móvil: la lista, y la conversación a pantalla
  * completa en `?c=<id>` (`usePanelEnUrl`): el «atrás» del móvil vuelve a la lista.
@@ -33,7 +35,7 @@ const PESTANAS = [
 const VISTAS = PESTANAS.map(p => p.id);
 
 export default function Chat() {
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const { notify } = useNotification();
   const esAdmin = hasPermission(PERMISSIONS.CHAT_ADMINISTRACION);
 
@@ -143,6 +145,7 @@ export default function Chat() {
               activaId={abiertaId}
               vista={vista}
               esAdmin={esAdmin}
+              yoId={user?.id}
               onElegir={elegir}
               onEmpleado={elegirEmpleado}
             />

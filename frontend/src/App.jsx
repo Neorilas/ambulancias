@@ -37,16 +37,16 @@ const Almacen = lazy(() => import('./pages/almacen/Almacen.jsx'));
 const Reposicion = lazy(() => import('./pages/reposicion/Reposicion.jsx'));
 
 /**
- * La portada: «Trabajos» para administración y «Mis trabajos» (o, con el flag
- * apagado, «Mis asignaciones») para los demás. La regla, en utils/portada.js.
+ * La portada: «Trabajos» para administración y «Mis trabajos» para los demás,
+ * por rol. La regla, en utils/portada.js.
  *
  * Si no se pudieron cargar los flags, lo dice aquí en vez de mandar a otra
- * pantalla: con la lista vacía todo parece apagado, y a esta portada llegan
- * también los rebotes de cualquier pantalla con flag.
+ * pantalla: a esta portada llegan también los rebotes de `/chat`, el único
+ * que sigue con flag.
  */
 function PortadaInicio() {
   const { hasPermission } = useAuth();
-  const { features, isFeatureEnabled, loading, errorCarga, reload } = useFeatures();
+  const { loading, errorCarga, reload } = useFeatures();
   if (loading) return <PageLoading />;
   if (errorCarga) {
     return (
@@ -57,7 +57,7 @@ function PortadaInicio() {
       </div>
     );
   }
-  return <Navigate to={rutaPortada({ hasPermission, isFeatureEnabled, features })} replace />;
+  return <Navigate to={rutaPortada({ hasPermission })} replace />;
 }
 
 export default function App() {
@@ -84,7 +84,7 @@ export default function App() {
               <Route
                 path="/dashboard"
                 element={
-                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_PANEL_GESTION} requiredFeature="menu_dashboard">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_PANEL_GESTION}>
                     <Dashboard />
                   </ProtectedRoute>
                 }
@@ -95,7 +95,7 @@ export default function App() {
                   // Cualquiera: responsables y equipo de un trabajo son
                   // personal de campo. Qué trabajos ve cada uno lo filtra el
                   // backend (§6.2 del mapa).
-                  <ProtectedRoute requiredFeature="menu_mis_trabajos">
+                  <ProtectedRoute>
                     <MisTrabajos />
                   </ProtectedRoute>
                 }
@@ -103,7 +103,7 @@ export default function App() {
               <Route
                 path="/trabajos"
                 element={
-                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_PANEL_GESTION} requiredFeature="menu_trabajos">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_PANEL_GESTION}>
                     <TrabajoList />
                   </ProtectedRoute>
                 }
@@ -111,10 +111,10 @@ export default function App() {
               <Route
                 path="/trabajos/:id"
                 element={
-                  // Se llega desde el listado de gestión (menu_trabajos) o
-                  // desde «Mis trabajos» (menu_mis_trabajos). El backend da 403
-                  // a quien no va en el trabajo y recorta lo que no le toca.
-                  <ProtectedRoute requiredFeature={['menu_trabajos', 'menu_mis_trabajos']}>
+                  // Se llega desde el listado de gestión o desde «Mis
+                  // trabajos». El backend da 403 a quien no va en el trabajo
+                  // y recorta lo que no le toca.
+                  <ProtectedRoute>
                     <TrabajoDetail />
                   </ProtectedRoute>
                 }
@@ -123,7 +123,7 @@ export default function App() {
               <Route
                 path="/vehiculos"
                 element={
-                  <ProtectedRoute requiredPermission={PERMISSIONS.MANAGE_VEHICLES} requiredFeature="menu_vehiculos">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.MANAGE_VEHICLES}>
                     <VehicleList />
                   </ProtectedRoute>
                 }
@@ -132,7 +132,7 @@ export default function App() {
               <Route
                 path="/vehiculos/:id"
                 element={
-                  <ProtectedRoute requiredPermission={PERMISSIONS.MANAGE_VEHICLES} requiredFeature="menu_vehiculos">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.MANAGE_VEHICLES}>
                     <VehicleHistory />
                   </ProtectedRoute>
                 }
@@ -140,7 +140,7 @@ export default function App() {
               <Route
                 path="/vehiculos/:id/historial"
                 element={
-                  <ProtectedRoute requiredPermission={PERMISSIONS.MANAGE_VEHICLES} requiredFeature="menu_vehiculos">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.MANAGE_VEHICLES}>
                     <VehicleHistory />
                   </ProtectedRoute>
                 }
@@ -149,7 +149,7 @@ export default function App() {
               <Route
                 path="/usuarios"
                 element={
-                  <ProtectedRoute requiredPermission={PERMISSIONS.MANAGE_USERS} requiredFeature="menu_usuarios">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.MANAGE_USERS}>
                     <UserList />
                   </ProtectedRoute>
                 }
@@ -158,7 +158,7 @@ export default function App() {
               <Route
                 path="/asignaciones"
                 element={
-                  <ProtectedRoute requiredPermission={PERMISSIONS.MANAGE_TRABAJOS} requiredFeature="menu_asignaciones">
+                  <ProtectedRoute soloSuperadmin>
                     <AsignacionList />
                   </ProtectedRoute>
                 }
@@ -167,7 +167,7 @@ export default function App() {
               <Route
                 path="/mis-asignaciones"
                 element={
-                  <ProtectedRoute requiredFeature="menu_mis_asignaciones">
+                  <ProtectedRoute soloSuperadmin>
                     <MisAsignaciones />
                   </ProtectedRoute>
                 }
@@ -198,7 +198,7 @@ export default function App() {
               <Route
                 path="/alertas"
                 element={
-                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_ALERTAS} requiredFeature="menu_alertas">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_ALERTAS}>
                     <AlertsPage />
                   </ProtectedRoute>
                 }
@@ -206,11 +206,11 @@ export default function App() {
 
               {/* Informes para administración. Solo admin y superadmin: lleva
                   el desglose nominal por técnico. Quien manda es el backend
-                  (routes/informes.routes.js); el flag solo pone el menú. */}
+                  (routes/informes.routes.js). */}
               <Route
                 path="/informes"
                 element={
-                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_INFORMES} requiredFeature="menu_informes">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_INFORMES}>
                     <Informes />
                   </ProtectedRoute>
                 }
@@ -219,12 +219,11 @@ export default function App() {
               {/* Facturas de proveedores. Solo admin y superadmin, y OCULTA para
                   el resto: a quien no lo es, ProtectedRoute lo manda a la
                   portada, igual que el `*` de abajo con una ruta que no
-                  existe; el backend le contesta 404 (ocultarSalvoRoles) y
-                  ni le enseña el flag. */}
+                  existe; el backend le contesta 404 (ocultarSalvoRoles). */}
               <Route
                 path="/facturas"
                 element={
-                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_FACTURAS} requiredFeature="menu_facturas">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_FACTURAS}>
                     <Suspense fallback={<PageLoading />}><Facturas /></Suspense>
                   </ProtectedRoute>
                 }
@@ -236,7 +235,7 @@ export default function App() {
               <Route
                 path="/almacen"
                 element={
-                  <ProtectedRoute requiredPermission={PERMISSIONS.GESTIONAR_ALMACEN} requiredFeature="menu_almacen">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.GESTIONAR_ALMACEN}>
                     <Suspense fallback={<PageLoading />}><Almacen /></Suspense>
                   </ProtectedRoute>
                 }
@@ -248,30 +247,25 @@ export default function App() {
               <Route
                 path="/reposicion"
                 element={
-                  <ProtectedRoute requiredPermission={PERMISSIONS.REPONER_MATERIAL} requiredFeature="menu_reposicion">
+                  <ProtectedRoute requiredPermission={PERMISSIONS.REPONER_MATERIAL}>
                     <Suspense fallback={<PageLoading />}><Reposicion /></Suspense>
                   </ProtectedRoute>
                 }
               />
 
-              {/* Mapa de flota (Cartrack).
-                  Superadmin siempre; administradores solo con `menu_flota`
-                  encendido desde /admin. Aquí eso sale gratis porque
-                  `isFeatureEnabled` ya le da true al superadmin: el flag no
-                  sirve para ocultarle la pantalla, sirve para ABRÍRSELA a los
-                  administradores.
+              {/* Mapa de flota (Cartrack). Superadmin y administradores, por
+                  rol (el flag `menu_flota` se retiró el 2026-12-06).
 
                   Gestores no, aunque sí vean /vehiculos: esto enseña dónde
                   está cada vehículo en tiempo casi real y, con él, la persona
                   que lo conduce. Quien manda es el backend
-                  (routes/flota.routes.js, que comprueba permiso Y flag); la
+                  (routes/flota.routes.js, que repite el permiso); la
                   guardia de aquí es comodidad, no seguridad. */}
               <Route
                 path="/flota"
                 element={
                   <ProtectedRoute
                     requiredPermission={PERMISSIONS.VER_MAPA_FLOTA}
-                    requiredFeature="menu_flota"
                   >
                     <MapaFlota />
                   </ProtectedRoute>

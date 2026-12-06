@@ -4,17 +4,21 @@ import ConfirmDialog from '../common/ConfirmDialog.jsx';
 import { usersService } from '../../services/users.service.js';
 import { chatService } from '../../services/chat.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { CHAT_TEXTO_MAX } from '../../utils/constants.js';
 import { destinatariosDifusion, textoDestinatarios } from '../../utils/chat.js';
 
 /**
  * «Mensaje a todos» (solo Administración): un texto que llega al chat
- * individual de cada empleado; sus respuestas caen ahí. Pide confirmación con
- * el número de destinatarios, que se cuenta con los usuarios activos sin rol
- * de Administración (el backend aplica el mismo criterio).
+ * individual con Administración de cada usuario activo menos uno mismo,
+ * administradores incluidos (10.2.0); sus respuestas caen ahí. Pide
+ * confirmación con el número de destinatarios: los usuarios activos menos uno
+ * mismo (el backend aplica el mismo criterio).
  */
 export default function DifusionForm({ isOpen, onClose, onEnviado }) {
   const { notify } = useNotification();
+  const { user } = useAuth();
+  const yoId = user?.id;
   const [texto, setTexto] = useState('');
   const [destinatarios, setDestinatarios] = useState(null);
   const [confirmando, setConfirmando] = useState(false);
@@ -25,10 +29,10 @@ export default function DifusionForm({ isOpen, onClose, onEnviado }) {
     let vivo = true;
     setDestinatarios(null);
     usersService.list({ limit: 300 })
-      .then(r => { if (vivo) setDestinatarios(destinatariosDifusion(r.data).length); })
+      .then(r => { if (vivo) setDestinatarios(destinatariosDifusion(r.data, yoId).length); })
       .catch(() => {});
     return () => { vivo = false; };
-  }, [isOpen]);
+  }, [isOpen, yoId]);
 
   const cerrar = () => { if (!enviando) { setConfirmando(false); onClose(); } };
 
@@ -36,7 +40,7 @@ export default function DifusionForm({ isOpen, onClose, onEnviado }) {
     setEnviando(true);
     try {
       const n = await chatService.difundir(texto.trim());
-      notify.success(`Mensaje enviado a ${n} ${n === 1 ? 'empleado' : 'empleados'}`);
+      notify.success(`Mensaje enviado a ${n} ${n === 1 ? 'persona' : 'personas'}`);
       setTexto('');
       setConfirmando(false);
       onEnviado?.();
@@ -68,7 +72,7 @@ export default function DifusionForm({ isOpen, onClose, onEnviado }) {
         }
       >
         <p className="text-sm text-neutral-600 mb-2">
-          Lo recibe cada empleado en su chat con Administración; sus respuestas llegan ahí.
+          Lo recibe cada usuario activo, también los administradores, en su chat con Administración; sus respuestas llegan ahí.
         </p>
         <textarea
           className="input w-full"

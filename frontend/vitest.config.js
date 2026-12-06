@@ -1,8 +1,15 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    alias: {
+      // Módulo virtual de vite-plugin-pwa: en vitest no existe (ver el stub)
+      'virtual:pwa-register/react': fileURLToPath(new URL('./src/__tests__/stubs/pwa-register-react.js', import.meta.url)),
+    },
+  },
   test: {
     globals: true,
     environment: 'jsdom',
@@ -20,15 +27,14 @@ export default defineConfig({
         // propósito en utils/swAvisos.js, que sí se prueba.
         'src/sw.js',
         'src/index.css',
-        'src/App.jsx',
-        'src/pages/**',
-        'src/components/**',
       ],
+      // Trinquete: sube con cada tanda del plan docs/planes/cobertura-frontend-90.md
+      // hasta 90/90/90/80. Todo el frontend cuenta, también pantallas y componentes.
       thresholds: {
-        statements: 85,
-        branches: 75,
-        functions: 85,
-        lines: 85,
+        statements: 77,
+        branches: 71,
+        functions: 73,
+        lines: 78,
       },
     },
   },

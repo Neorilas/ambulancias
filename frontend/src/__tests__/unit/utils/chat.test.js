@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   contadorChat, etiquetaDia, agruparPorDia, unirMensajes, ultimoId,
-  vistaPrevia, textoDestinatarios, destinatariosDifusion, claveConversacion,
+  vistaPrevia, textoDestinatarios, destinatariosDifusion, candidatosChat, claveConversacion,
 } from '../../../utils/chat.js';
 
 describe('utils/chat', () => {
@@ -55,21 +55,27 @@ describe('utils/chat', () => {
   });
 
   it('textoDestinatarios: singular y plural', () => {
-    expect(textoDestinatarios(1)).toBe('Le llegará a 1 empleado');
-    expect(textoDestinatarios(92)).toBe('Le llegará a 92 empleados');
+    expect(textoDestinatarios(1)).toBe('Le llegará a 1 persona');
+    expect(textoDestinatarios(92)).toBe('Le llegará a 92 personas');
     expect(textoDestinatarios(null)).toBe('');
   });
 
-  it('destinatariosDifusion: activos y que no son Administración (administracion_chat lo calcula el backend), incluidos los sin rol', () => {
-    const us = [
-      { id: 1, activo: true, roles: [], administracion_chat: 0 },
-      { id: 2, activo: true, roles: ['tecnico'], administracion_chat: 0 },
-      { id: 3, activo: false, roles: ['tecnico'], administracion_chat: 0 },
-      { id: 4, activo: true, roles: ['gestor'], administracion_chat: 1 },
-      { id: 5, activo: true, roles: ['tecnico', 'administrador'], administracion_chat: 1 },
-      { id: 6, activo: true },
-    ];
-    expect(destinatariosDifusion(us).map(u => u.id)).toEqual([1, 2, 6]);
+  const us = [
+    { id: 1, activo: true, roles: [], administracion_chat: 0 },
+    { id: 2, activo: true, roles: ['tecnico'], administracion_chat: 0 },
+    { id: 3, activo: false, roles: ['tecnico'], administracion_chat: 0 },
+    { id: 4, activo: true, roles: ['gestor'], administracion_chat: 1 },
+    { id: 5, activo: true, roles: ['tecnico', 'administrador'], administracion_chat: 1 },
+    { id: 6, activo: true },
+  ];
+
+  it('destinatariosDifusion: todos los activos (también Administración) menos quien la manda', () => {
+    expect(destinatariosDifusion(us, 4).map(u => u.id)).toEqual([1, 2, 5, 6]);
+  });
+
+  it('candidatosChat: activos menos uno mismo, marcando a los de Administración (administracion_chat, del backend)', () => {
+    const c = candidatosChat(us, 5);
+    expect(c.map(u => [u.id, u.administracion])).toEqual([[1, false], [2, false], [4, true], [6, false]]);
   });
 
   it('claveConversacion: distingue las que aún no existen', () => {

@@ -174,18 +174,44 @@ describe('Chat', () => {
     expect(await screen.findByText('Ya no tienes acceso a este chat')).toBeInTheDocument();
   });
 
-  it('«Mensaje a todos» cuenta los empleados y pide confirmación antes de enviar', async () => {
+  it('el buscador abre el chat individual de un empleado o de otro administrador, nunca el de uno mismo', async () => {
+    yo.roles = ['administrador'];
+    chatService.listar.mockResolvedValue([]);
+    chatService.abrirAdministracion.mockResolvedValue(40);
+    chatService.mensajes.mockResolvedValue({ mensajes: [], hay_mas: false, conversacion: { id: 40, tipo: 'administracion', titulo: 'Gema Paz', puede_escribir: true, solo_lectura: false } });
+    chatService.participantes.mockResolvedValue([]);
+    usersService.list.mockResolvedValue({ data: [
+      { id: 1, nombre: 'Ana', apellidos: 'Ruiz', activo: true, roles: [] },
+      { id: 3, nombre: 'Gema', apellidos: 'Paz', activo: true, roles: ['gestor'] },
+      { id: 5, nombre: 'Yo', apellidos: 'Mismo', activo: true, roles: ['administrador'] },
+    ] });
+    const user = userEvent.setup();
+    montar();
+    const buscador = await screen.findByLabelText('Buscar empleado para iniciar un chat');
+    await user.type(buscador, 'mism');
+    expect(await screen.findByText('Ningún empleado coincide')).toBeInTheDocument();
+    await user.clear(buscador);
+    await user.type(buscador, 'gema');
+    await user.click(await screen.findByRole('button', { name: /Gema Paz/ }));
+    await waitFor(() => expect(chatService.abrirAdministracion).toHaveBeenCalledWith(3));
+    await user.type(buscador, 'ana');
+    await user.click(await screen.findByRole('button', { name: /Ana Ruiz/ }));
+    await waitFor(() => expect(chatService.abrirAdministracion).toHaveBeenCalledWith(1));
+  });
+
+  it('«Mensaje a todos» cuenta a todos los activos (admins también) menos a uno mismo y pide confirmación antes de enviar', async () => {
     yo.roles = ['superadmin'];
     chatService.listar.mockResolvedValue([]);
     usersService.list.mockResolvedValue({ data: [
       { id: 1, activo: true, roles: [], administracion_chat: 0 }, { id: 2, activo: true, roles: ['tecnico'], administracion_chat: 0 },
       { id: 3, activo: true, roles: ['gestor'], administracion_chat: 1 }, { id: 4, activo: false, roles: [], administracion_chat: 0 },
+      { id: 5, activo: true, roles: ['superadmin'], administracion_chat: 1 },
     ] });
     chatService.difundir.mockResolvedValue(2);
     const user = userEvent.setup();
     montar();
     await user.click(await screen.findByRole('button', { name: 'Mensaje a todos' }));
-    expect(await screen.findByText('Le llegará a 2 empleados')).toBeInTheDocument();
+    expect(await screen.findByText('Le llegará a 3 personas')).toBeInTheDocument();
     await user.type(screen.getByLabelText('Mensaje para todos'), 'Reunión mañana');
     await user.click(screen.getByRole('button', { name: 'Enviar a todos' }));
     expect(chatService.difundir).not.toHaveBeenCalled();

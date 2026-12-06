@@ -11,22 +11,14 @@ import { PERMISSIONS } from './constants.js';
  *   gestionan, si pueden abrirlo (la guardia de `/trabajos` pide
  *   `ver_panel_gestion`: sin las dos no hay bucle). Manda el permiso de gestión
  *   aunque lleve además `tecnico` (los roles no son excluyentes).
- * - El resto → «Mis trabajos» en cuanto el flag esté encendido para todos (D7
- *   del trabajo padre); si no, «Mis asignaciones».
- * - Si tampoco esa está encendida, «Mi perfil», que no lleva flag.
+ * - El resto → «Mis trabajos», la pantalla del personal de campo.
  *
- * Solo se devuelve una pantalla que ProtectedRoute deje pasar a ese usuario:
- * si no, la guardia lo rebota a `/` y de vuelta aquí, en bucle. Por eso
- * «Trabajos» y «Mis asignaciones» se miran con `isFeatureEnabled`, el mismo
- * criterio que la guardia. «Mis trabajos» se mira en la lista REAL de flags
- * (que si no al superadmin le cambiaría la portada antes que a nadie); lo que
- * está en la lista también lo deja pasar la guardia.
+ * Es por permiso y nada más: los flags de menú que antes decidían esto se
+ * retiraron (2026-12-06, mapa §7). «Mis trabajos» no pide permiso y «Trabajos»
+ * pide el mismo que se comprueba aquí, así que no hay bucle de rebotes.
  */
-export function rutaPortada({ hasPermission, isFeatureEnabled, features = [] }) {
+export function rutaPortada({ hasPermission }) {
   const esAdministracion = hasPermission(PERMISSIONS.INICIO_EN_TRABAJOS)
     && hasPermission(PERMISSIONS.VER_PANEL_GESTION);
-  if (esAdministracion && isFeatureEnabled('menu_trabajos')) return '/trabajos';
-  if (features.includes('menu_mis_trabajos')) return '/mis-trabajos';
-  if (isFeatureEnabled('menu_mis_asignaciones')) return '/mis-asignaciones';
-  return '/perfil';
+  return esAdministracion ? '/trabajos' : '/mis-trabajos';
 }

@@ -112,7 +112,7 @@ export default function Sidebar({ isOpen, onClose }) {
   // Quien no tiene acceso de gestión (permiso `ver_panel_gestion`) solo ve su
   // menú de personal. §6.4 del mapa.
   const privileged = hasPermission(PERMISSIONS.VER_PANEL_GESTION);
-  const veReposicion = hasPermission(PERMISSIONS.REPONER_MATERIAL) && isFeatureEnabled('menu_reposicion');
+  const veReposicion = hasPermission(PERMISSIONS.REPONER_MATERIAL);
   const pendientesReposicion = usePendientesReposicion(veReposicion);
   const veChat = isFeatureEnabled('menu_chat');
   const noLeidosChat = useNoLeidosChat(veChat);
@@ -125,42 +125,39 @@ export default function Sidebar({ isOpen, onClose }) {
         {
           label: null,
           items: [
-            { to: '/dashboard', label: 'Dashboard', end: true, show: isFeatureEnabled('menu_dashboard') },
+            { to: '/dashboard', label: 'Dashboard', end: true, show: true },
           ],
         },
         {
           label: 'Operación',
           items: [
             // «Mis trabajos» primero: es la entrada principal (D7). «Mis
-            // asignaciones» se queda mientras haya asignaciones del modelo
-            // antiguo abiertas, y luego se retira.
-            { to: '/mis-trabajos',     label: 'Mis trabajos',     show: isFeatureEnabled('menu_mis_trabajos') },
+            // asignaciones» se queda solo para el superadmin, para consultar
+            // las sueltas antiguas.
+            { to: '/mis-trabajos',     label: 'Mis trabajos',     show: true },
             entradaChat,
-            { to: '/mis-asignaciones', label: 'Mis asignaciones', show: isFeatureEnabled('menu_mis_asignaciones') },
+            { to: '/mis-asignaciones', label: 'Mis asignaciones', show: isSuperAdmin() },
           ],
         },
         {
           label: 'Flota',
           items: [
-            { to: '/vehiculos',    label: 'Vehículos',    show: isFeatureEnabled('menu_vehiculos') && canManageVehicles() },
-            { to: '/asignaciones', label: 'Asignaciones', show: isFeatureEnabled('menu_asignaciones') && canManageTrabajos() },
-            { to: '/trabajos',     label: 'Trabajos',     show: isFeatureEnabled('menu_trabajos') },
-            // Superadmin siempre; administradores solo con el flag puesto.
-            // Para el superadmin `isFeatureEnabled` da true igualmente, así que
-            // esta condición se lee como «yo siempre, los admins si está
-            // abierto» (ver App.jsx).
+            { to: '/vehiculos',    label: 'Vehículos',    show: canManageVehicles() },
+            { to: '/asignaciones', label: 'Asignaciones', show: isSuperAdmin() && canManageTrabajos() },
+            { to: '/trabajos',     label: 'Trabajos',     show: true },
+            // Por permiso `ver_mapa_flota` (administrador; superadmin por código).
             { to: '/flota',        label: 'Mapa de flota',
-              show: isFeatureEnabled('menu_flota') && hasPermission(PERMISSIONS.VER_MAPA_FLOTA) },
+              show: hasPermission(PERMISSIONS.VER_MAPA_FLOTA) },
           ],
         },
         {
           label: 'Administración',
           items: [
-            { to: '/usuarios', label: 'Usuarios',   show: isFeatureEnabled('menu_usuarios') && canManageUsers() },
-            { to: '/alertas',  label: 'Alertas',    show: isFeatureEnabled('menu_alertas') && hasPermission(PERMISSIONS.VER_ALERTAS) },
-            { to: '/informes', label: 'Informes',   show: isFeatureEnabled('menu_informes') && hasPermission(PERMISSIONS.VER_INFORMES) },
-            { to: '/facturas', label: 'Facturas',   show: isFeatureEnabled('menu_facturas') && hasPermission(PERMISSIONS.VER_FACTURAS) },
-            { to: '/almacen',  label: 'Almacén',    show: isFeatureEnabled('menu_almacen') && hasPermission(PERMISSIONS.GESTIONAR_ALMACEN) },
+            { to: '/usuarios', label: 'Usuarios',   show: canManageUsers() },
+            { to: '/alertas',  label: 'Alertas',    show: hasPermission(PERMISSIONS.VER_ALERTAS) },
+            { to: '/informes', label: 'Informes',   show: hasPermission(PERMISSIONS.VER_INFORMES) },
+            { to: '/facturas', label: 'Facturas',   show: hasPermission(PERMISSIONS.VER_FACTURAS) },
+            { to: '/almacen',  label: 'Almacén',    show: hasPermission(PERMISSIONS.GESTIONAR_ALMACEN) },
             { to: '/reposicion', label: 'Reposición', show: veReposicion,
               contador: textoContador(pendientesReposicion) },
             { to: '/admin',    label: 'Superadmin', show: isSuperAdmin() },
@@ -171,12 +168,8 @@ export default function Sidebar({ isOpen, onClose }) {
         {
           label: null,
           items: [
-            { to: '/mis-trabajos',     label: 'Mis trabajos',     show: isFeatureEnabled('menu_mis_trabajos') },
+            { to: '/mis-trabajos',     label: 'Mis trabajos',     show: true },
             entradaChat,
-            // Con su flag, como en el menú de gestión: con `show: true` el
-            // técnico la veía con el flag apagado y la guardia lo devolvía a
-            // la portada al pulsarla.
-            { to: '/mis-asignaciones', label: 'Mis asignaciones', show: isFeatureEnabled('menu_mis_asignaciones') },
           ],
         },
       ];

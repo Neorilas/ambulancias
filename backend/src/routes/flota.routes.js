@@ -2,16 +2,15 @@
  * routes/flota.routes.js
  * Mapa de la flota (posiciones de Cartrack).
  *
- * **Superadmin siempre; administradores solo si el flag `menu_flota` está
- * encendido** desde el panel de superadmin. Gestores y personal de campo, no.
+ * **Superadmin y administradores, por rol.** Gestores y personal de campo, no.
+ * (Hasta el 2026-12-06 el acceso de los administradores dependía del flag
+ * `menu_flota`; se retiró porque llevaba meses encendido.)
  *
  * No es el criterio del resto de pantallas de flota (`/vehicles` lo ven admin
  * y gestor sin más) y es a propósito: esto enseña dónde está cada vehículo en
- * tiempo casi real, y por tanto dónde está la persona que lo lleva. Que lo vea
- * más gente es una decisión que alguien tiene que tomar a mano, y queda
- * registrada en `audit_logs` como `toggle_feature`.
+ * tiempo casi real, y por tanto dónde está la persona que lo lleva.
  *
- * Ojo: el flag se comprueba AQUÍ, no solo en el frontend. `ProtectedRoute`
+ * Ojo: el rol se comprueba AQUÍ, no solo en el frontend. `ProtectedRoute`
  * oculta la pantalla, pero ocultar un menú no impide llamar al endpoint a
  * mano — el control de acceso de verdad es este.
  */
@@ -22,7 +21,6 @@ const express = require('express');
 const ctrl    = require('../controllers/flota.controller');
 const { authenticate }    = require('../middleware/auth.middleware');
 const { requirePermission } = require('../middleware/roles.middleware');
-const { requireFeature }  = require('../middleware/features.middleware');
 const { PERMISSIONS }     = require('../config/constants');
 const { param }           = require('express-validator');
 const { handleValidation } = require('../middleware/validate.middleware');
@@ -30,11 +28,8 @@ const { handleValidation } = require('../middleware/validate.middleware');
 const router = express.Router();
 
 router.use(authenticate);
-// Primero el rol (quién podría), después el flag (si está abierto). El
-// superadmin pasa las dos: `requireFeature` le hace el mismo bypass que
-// `hasPermission`.
+// Solo por permiso (`ver_mapa_flota`: administrador; el superadmin por código).
 router.use(requirePermission(PERMISSIONS.VER_MAPA_FLOTA));
-router.use(requireFeature('menu_flota'));
 
 // GET /flota/ubicaciones
 router.get('/ubicaciones', ctrl.getUbicaciones);
