@@ -455,4 +455,27 @@ describe('avisosAsignacion.service', () => {
       await expect(avisos.avisarCoordinadorTrabajo(null, 5)).resolves.toBeNull();
     });
   });
+
+  describe('falta material (v50)', () => {
+    beforeEach(() => {
+      push.notificarAdmins.mockReset();
+      push.notificarAdmins.mockResolvedValue({ enviados: 1, borrados: 0, fallidos: 0 });
+    });
+
+    it('dice qué falta y cuándo, con tag por asignación y momento', async () => {
+      await avisos.avisarFaltaMaterial(ASIGNACION, 'inicio', ['DESA', 'Pulsi'], 'Se quedó en la base');
+      await avisos.avisarFaltaMaterial(ASIGNACION, 'fin', ['DESA'], '');
+      const [ini, fin] = push.notificarAdmins.mock.calls.map(c => c[0]);
+      expect(ini.titulo).toBe('Falta material en Alfa 1');
+      expect(ini.cuerpo).toBe('Al iniciar: DESA, Pulsi. Se quedó en la base');
+      expect(fin.cuerpo).toBe('Al finalizar: DESA.');
+      expect([ini.tag, fin.tag]).toEqual(['falta-material-12-inicio', 'falta-material-12-fin']);
+      expect(ini).toMatchObject({ excluirUserId: 7, url: '/asignaciones?id=12' });
+    });
+
+    it('recorta el cuerpo a unos 180 caracteres', async () => {
+      await avisos.avisarFaltaMaterial(ASIGNACION, 'inicio', ['DESA'], 'x'.repeat(500));
+      expect(push.notificarAdmins.mock.calls[0][0].cuerpo.length).toBeLessThanOrEqual(180);
+    });
+  });
 });

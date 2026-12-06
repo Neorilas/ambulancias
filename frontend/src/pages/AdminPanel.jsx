@@ -63,6 +63,7 @@ const ACTION_LABEL = {
   update_asignacion:   'Editó una asignación',
   activate_asignacion: 'Activó una asignación',
   arrive_asignacion:   'Registró el inicio del evento/servicio',
+  revision_material_inicio: 'Revisión de material (inicio)',
   end_service_asignacion: 'Registró el fin del evento/servicio',
   start_jornada: 'Inició una jornada',
   end_jornada: 'Terminó una jornada',

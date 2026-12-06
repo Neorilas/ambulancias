@@ -1695,6 +1695,82 @@ const MIGRATIONS = [
       }
     },
   },
+
+  {
+    name: 'v50_revision_material',
+    description: 'Revisión obligatoria del material de la ambulancia al iniciar y al finalizar una asignación',
+    async run() {
+      // MAPA_CODIGO.md §6.1 «Revisión de material (v50)».
+      // Lista de productos en tabla (no constante): el histórico guarda una
+      // copia del nombre por fila y la lista se amplía con una migración.
+      await query(`CREATE TABLE IF NOT EXISTS revision_material_productos (
+        id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        nombre     VARCHAR(100) NOT NULL,
+        orden      SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+        activo     TINYINT(1)   NOT NULL DEFAULT 1,
+        created_at DATETIME     NOT NULL COMMENT 'UTC',
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_rev_mat_nombre (nombre)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      const productos = [
+        'Pulsi', 'Termómetro infrarrojo', 'Termómetro digital',
+        'Tensiómetro manual', 'Tensiómetro automático', 'Fonendo',
+        'Tijeras corta ropa', 'Linterna pupilar', 'Glucómetro',
+        'Monitor desfibrilador', 'DESA', 'Aspirador de secreciones',
+        'Respirador', 'Monitor de constantes', 'Bomba de infusión',
+      ];
+      const ahoraMismo = new Date(); // el instante lo pone Node (contrato de fechas)
+      for (let i = 0; i < productos.length; i++) {
+        await query(
+          `INSERT IGNORE INTO revision_material_productos (nombre, orden, activo, created_at)
+           VALUES (?, ?, 1, ?)`,
+          [productos[i], (i + 1) * 10, ahoraMismo]);
+      }
+
+      await query(`CREATE TABLE IF NOT EXISTS asignacion_revisiones_material (
+        id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        asignacion_id INT UNSIGNED NOT NULL,
+        momento       ENUM('inicio','fin') NOT NULL,
+        faltan        SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+        nota          TEXT NULL,
+        user_id       INT UNSIGNED NULL DEFAULT NULL,
+        created_at    DATETIME NOT NULL COMMENT 'UTC',
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_rev_mat_asig_momento (asignacion_id, momento),
+        INDEX idx_rev_mat_faltan (faltan),
+        CONSTRAINT fk_rev_mat_asignacion FOREIGN KEY (asignacion_id)
+          REFERENCES asignaciones_libres (id) ON DELETE CASCADE,
+        CONSTRAINT fk_rev_mat_usuario FOREIGN KEY (user_id)
+          REFERENCES users (id) ON DELETE SET NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      await query(`CREATE TABLE IF NOT EXISTS asignacion_revision_material_items (
+        revision_id INT UNSIGNED NOT NULL,
+        producto_id INT UNSIGNED NOT NULL,
+        nombre      VARCHAR(100) NOT NULL COMMENT 'Copia: renombrar el producto no reescribe el histórico',
+        presente    TINYINT(1)   NOT NULL,
+        PRIMARY KEY (revision_id, producto_id),
+        CONSTRAINT fk_rev_mat_item_revision FOREIGN KEY (revision_id)
+          REFERENCES asignacion_revisiones_material (id) ON DELETE CASCADE,
+        CONSTRAINT fk_rev_mat_item_producto FOREIGN KEY (producto_id)
+          REFERENCES revision_material_productos (id) ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      const nueva = await ensureColumn('asignaciones_libres', 'revision_material_exenta',
+        `ALTER TABLE asignaciones_libres
+           ADD COLUMN revision_material_exenta TINYINT(1) NOT NULL DEFAULT 0
+             COMMENT '1 = ya iniciada al desplegar la v50: no se le pide la revisión de inicio'`);
+      // Solo si la columna es nueva: las ya iniciadas al desplegar no pueden
+      // hacer una revisión de inicio que ya no tiene sentido.
+      if (nueva) {
+        await query(`UPDATE asignaciones_libres SET revision_material_exenta = 1
+                      WHERE inicio_real_at IS NOT NULL
+                        AND estado IN ('programada','activa')
+                        AND deleted_at IS NULL`);
+      }
+    },
+  },
 ];
 
 // Corte de la v48: lo cerrado antes de esta fecha (UTC) se da por repuesto.

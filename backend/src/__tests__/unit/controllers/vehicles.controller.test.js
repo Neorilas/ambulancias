@@ -151,6 +151,23 @@ describe('vehicles.controller', () => {
       expect(res._json.data[0].asignacion_estado).toBe('activa');
     });
 
+    it('material pendiente (v50): la última revisión del vehículo, solo para quien ve la flota', async () => {
+      query.mockResolvedValueOnce([[{ total: 1 }]]);
+      query.mockResolvedValueOnce([[{ id: 1, alias: 'AMB-1', material_faltan: 2 }]]);
+      const req = mockReq({ query: {}, user: { id: 1, roles: ['administrador'], permissions: ADMIN_PERMS } });
+      const res = mockRes();
+      await listVehicles(req, res, mockNext());
+      const sql = query.mock.calls[1][0];
+      expect(sql).toMatch(/FROM asignacion_revisiones_material rm[\s\S]*ORDER BY rm\.created_at DESC, rm\.id DESC LIMIT 1\) AS material_faltan/);
+      expect(res._json.data[0].material_faltan).toBe(2);
+
+      query.mockReset();
+      query.mockResolvedValueOnce([[{ total: 0 }]]);
+      query.mockResolvedValueOnce([[]]);
+      await listVehicles(mockReq({ query: {}, user: { id: 5, roles: ['tecnico'] } }), mockRes(), mockNext());
+      expect(query.mock.calls[1][0]).not.toContain('asignacion_revisiones_material');
+    });
+
     it('no calcula el estado de asignación para un técnico', async () => {
       query.mockResolvedValueOnce([[{ total: 0 }]]);
       query.mockResolvedValueOnce([[]]);

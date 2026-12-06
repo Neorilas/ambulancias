@@ -88,7 +88,7 @@ tablas de abajo listan la ruta **sin** ese prefijo.
 | `/auth` | `auth.routes.js` | `auth.controller.js` | POST login · POST refresh · POST logout · GET me (con `impersonado_por`) · POST `/impersonacion/fin` (solo audita, §6.3) |
 | `/users` | `users.routes.js` | `users.controller.js` | GET/POST `/roles` · GET `/` (`?search`, `?role=<rol>` o `sin-rol`) · GET/PUT/DELETE `/:id` · POST `/` · POST `/:id/reset-password` |
 | `/vehicles` | `vehicles.routes.js` | `vehicles.controller.js` | CRUD `/` `/:id` (GET `/` añade `incidencias_abiertas` + `incidencias_gravedad_max` y acepta `?incidencias=abiertas`, solo para admin/gestor/super — §8; GET `/:id` añade `asignaciones: {total, activa}`) · GET `/alertas` · GET `/tarjeta-transporte/proximas` · GET/POST `/:id/images` · GET `/:id/historial` · incidencias `/:id/incidencias` (+PATCH `/:vehicleId/incidencias/:incId`, POST `.../comentarios`) · revisiones `/:id/revisiones` (+PUT/DELETE `/:vehicleId/revisiones/:revId`) |
-| `/asignaciones` | `asignaciones.routes.js` | `asignaciones.controller.js` | GET `/` (`?trabajo_id=N` o `sin`, v33) · GET `/alarmas` (alarma sonora, `MANAGE_TRABAJOS`; va antes de `/:id`) · GET/PUT/DELETE `/:id` · POST `/` · POST `/:id/activar` · POST `/:id/llegada` · POST `/:id/fin-servicio` · POST `/:id/jornadas/:jornadaId/inicio` y `/fin` (jornadas por día, v39, §6.1) · POST `/:id/finalizar` · POST `/:id/incidencias` · POST `/:id/evidencias` |
+| `/asignaciones` | `asignaciones.routes.js` | `asignaciones.controller.js` | GET `/` (`?trabajo_id=N` o `sin`, v33) · GET `/alarmas` (alarma sonora, `MANAGE_TRABAJOS`; va antes de `/:id`) · GET `/catalogo-material` y GET `/revision-material/productos` (v50: la lista de equipos a revisar; las dos van antes de `/:id`) · GET/PUT/DELETE `/:id` · POST `/` · POST `/:id/activar` · POST `/:id/llegada` · POST `/:id/revision-material` (revisión de material de inicio, v50) · POST `/:id/fin-servicio` · POST `/:id/jornadas/:jornadaId/inicio` y `/fin` (jornadas por día, v39, §6.1) · POST `/:id/finalizar` · POST `/:id/incidencias` · POST `/:id/evidencias` |
 | `/trabajos` | `trabajos.routes.js` | `trabajos.controller.js` | GET `/mis-trabajos` (una tarjeta por trabajo con `mi_asignacion`, v33; `?finalizados=1` añade los cerrados al final, §6.2) · GET `/calendario` (gestión ve todos) · GET `/mi-calendario` (lo suyo del mes, también para gestión; «Mis trabajos» → Calendario, §8) · GET `/` · CRUD `/:id` (el POST lleva `coordinador_user_id` y `asignaciones[]`, v33) · POST `/:id/cerrar` (v33: su coordinador o gestión, D3) · POST `/:id/volver-a-programado` (deshace una activación por error, `MANAGE_TRABAJOS`, §6.2) · del modelo v25, vivas hasta la fase 6: POST `/:id/vehiculos/:vehicleId/activar` · POST `/:id/vehiculos/:vehicleId/finalize` · POST `/:id/evidencias` · POST `/:id/activar` y `/:id/finalize` (**solo trabajos sin vehículos ni asignaciones**, `MANAGE_TRABAJOS`) |
 | `/admin` | `admin.routes.js` | `admin.controller.js` | GET `/stats` · GET `/audit` · GET `/audit/users` · GET `/errors` (`?origen=servidor|cliente`, devuelve `stack_trace`) · POST `/impersonar/:id` (§6.3) · GET `/backups` y POST `/backups/:nombre/descarga` (`backups.controller.js`: dumps de la BD, `docs/BACKUPS.md` §9; la descarga pide la contraseña con `backupLimiter`, 5 fallos cada 15 min (los aciertos no cuentan), y avisa por push a todos los superadmin) (solo superadmin) |
 | `/features` | `features.routes.js` | `features.controller.js` | GET `/active` (todos) · GET `/` y PUT `/:key` (superadmin) |
@@ -1327,7 +1327,7 @@ prueba `__tests__/component/components/Sidebar.test.jsx`.
 | Página / componente | Servicio (`frontend/src/services/`) | Backend |
 |---|---|---|
 | `MisAsignaciones`, `AsignacionList`, `AsignacionDetalle`, `AsignacionForm` | `asignaciones.service` (+ `vehicles`, `users` para selectores) | `/asignaciones` |
-| `InicioAsignacion`, `FinalizacionAsignacion` (fotos con `CameraCapture`; material con `MaterialGastado`) | `asignaciones.service` → `activar`, `finalizar`, `uploadEvidencia`, `catalogoMaterial`; tras finalizar, `trabajos.service` → `get`, `cerrar` (la última ambulancia ofrece «Cerrar trabajo», §6.2) | `/asignaciones/:id/{activar,finalizar,evidencias}`, `/asignaciones/catalogo-material`, `GET /trabajos/:id`, `POST /trabajos/:id/cerrar` |
+| `InicioAsignacion`, `FinalizacionAsignacion` (fotos con `CameraCapture`; material con `MaterialGastado`; revisión de material con `RevisionMaterial`, v50) | `asignaciones.service` → `activar`, `finalizar`, `uploadEvidencia`, `catalogoMaterial`, `productosRevision`, `registrarRevisionInicio`; tras finalizar, `trabajos.service` → `get`, `cerrar` (la última ambulancia ofrece «Cerrar trabajo», §6.2) | `/asignaciones/:id/{activar,finalizar,evidencias,revision-material}`, `/asignaciones/catalogo-material`, `/asignaciones/revision-material/productos`, `GET /trabajos/:id`, `POST /trabajos/:id/cerrar` |
 | `AsignacionDetalle` → «Inicio evento/servicio» | `asignaciones.service.registrarLlegada` | `POST /asignaciones/:id/llegada` |
 | `AsignacionDetalle` → «Fin evento/servicio» | `asignaciones.service.registrarFinServicio` | `POST /asignaciones/:id/fin-servicio` |
 | `AsignacionDetalle` → registrar incidencia | `asignaciones.service.crearIncidencia` | `POST /asignaciones/:id/incidencias` |
@@ -1758,6 +1758,17 @@ sale como «Fotos de inicio subidas tarde» para gestión; eso es correcto (es l
 que mide), pero con dos tandas es más fácil que pase. Tests:
 `component/pages/InicioAsignacion.test.jsx`.
 
+**Paso nuevo (v50, v9.0.0): «Revisión de material» entre «Inicio de la
+asignación» y la mecánica**, solo si `asignacion.revision_material.exigida` y
+no `exenta` (§6.1 «Revisión de material (v50)»). Va con «Guardar» (endpoint
+propio, `registrarRevisionInicio`) por la misma razón que la mecánica: lo
+guardado no se pierde si el móvil se bloquea. `InicioAsignacion` construye las
+secciones con `seccionesInicio(conRevision)` y las **fija una sola vez al
+abrir** (`useState`): si cambiaran con el asistente abierto, `step` apuntaría
+a otro paso. `pasoInicial` abre por la revisión mientras no esté guardada
+(va antes que las fotos). Con la revisión ya en el servidor, el paso pinta
+`ResumenRevisionMaterial` y «Siguiente» no envía nada.
+
 ## 4. Base de datos
 
 Tablas (dónde se crean): `schema.sql` → `users, roles, user_roles,
@@ -1790,6 +1801,7 @@ vehicles 1─N vehicle_incidencias (trabajo_id?, reported_by) 1─N incidencia_c
 vehicles 1─N vehicle_revisiones
 material_productos 1─N material_lotes 1─N material_movimientos (cantidad con signo; vehicle_id = salida a esa ambulancia, v44)
 asignaciones_libres 1─N asignacion_material N─1 material_productos (gastado al cerrar; no toca el stock, v45)
+asignaciones_libres 1─N asignacion_revisiones_material (UNIQUE asignación+momento 'inicio'|'fin', ON DELETE CASCADE) 1─N asignacion_revision_material_items N─1 revision_material_productos (v50, revisión de material: §6.1; el item copia el nombre del producto)
 vehicles 1─N facturas (vehicle_id, v36: de mantenimiento; NULL = de proveedor) ─N:1 vehicle_revisiones (revision_id, opcional)
 users    1─N push_subscriptions (una por navegador; endpoint único, ON DELETE CASCADE)
 trabajos N:M vehicles (trabajo_vehiculos: estado, inicio_real_at, finalizado_at, km, motivo)
@@ -1901,7 +1913,7 @@ los usuarios que ya estaban borrados antes del fix.
 3. Test en `backend/src/__tests__/unit/config/migrations.test.js`.
 4. Probar desde cero con `/verifica` (BD local vacía).
 
-Última migración: **v49_trabajo_tipos_botiquin_logistica** (no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
+Última migración: **v50_revision_material** (tras v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
 y no existe en el código.)
 
@@ -2832,6 +2844,94 @@ servicio»).
   MODIFY a NULL conserva la FK), el alta mixta, el coordinador que inicia y
   finaliza, el cron que la activa a su hora y la alarma de «sin iniciar».
 
+**Revisión de material (v50, 2026-12-06, v9.0.0).** Pedido del usuario: al
+iniciar y al finalizar una asignación **con ambulancia**, el responsable marca
+en una lista qué equipos hay en la ambulancia (Pulsi, termómetros, DESA,
+bomba de infusión… 15, una lista para todas las ambulancias); si deja alguno
+sin marcar, explica qué ha pasado. Sin ella no se sigue (inicio) ni se cierra
+(fin), y lo valida el backend. Piezas: `services/revisionMaterial.service.js`
+(`productosActivos`, `normalizarRevision`, `guardarRevision`, `revisionesDe`,
+`exigeRevision`, `revisionInicioPendiente`), `registrarRevisionInicio` y
+`productosRevision` en `asignaciones.controller`, `components/asignaciones/
+RevisionMaterial.jsx` + `utils/revisionMaterial.js`, y los dos asistentes.
+
+- **«Asignación» = la ambulancia dentro de su trabajo**; la revisión cuelga de
+  `asignaciones_libres.id`, así que vale igual para las sueltas del modelo
+  antiguo. El trabajo no se toca.
+- **Lista en tabla, no en constante** (`revision_material_productos`, sembrada
+  con los 15 por la migración): cada revisión guarda una **copia del nombre**
+  por fila (`asignacion_revision_material_items.nombre`), así renombrar o
+  retirar un producto no reescribe el histórico. Cambiar la lista hoy = una
+  migración nueva; la pantalla de administración para editarla se dejó para
+  más adelante (decisión del usuario). **El backend exige exactamente el
+  conjunto de productos activos en ese momento**: si la lista cambia con el
+  asistente abierto, 400 «La lista de material ha cambiado: cierra y vuelve a
+  abrir la revisión».
+- **Inicio: endpoint propio** `POST /asignaciones/:id/revision-material`;
+  **fin: dentro del cuerpo de `finalizar`** (`revision_material`), en la misma
+  transacción que el cierre y **después** del `UPDATE … estado NOT IN
+  (finalizada, cancelada)`: no queda una revisión de fin colgando de una
+  asignación sin cerrar y el doble «Finalizar» no la apunta dos veces.
+- **No se rehace** (`UNIQUE(asignacion_id, momento)`): la primera es evidencia.
+  Un segundo POST de inicio devuelve 200 con `ya_registrada: true` sin
+  escribir, auditar ni avisar (también si el `INSERT` choca por `ER_DUP_ENTRY`
+  en un doble toque): así el reintento tras perder la respuesta por cobertura es
+  idempotente. Por eso el front no usa `conReintentos` y deja que el usuario
+  vuelva a pulsar «Guardar».
+- **Qué bloquea la de inicio** (si `exigida` y no `exenta`): «Inicio
+  evento/servicio» (`registrarLlegada`), la primera jornada (`iniciarJornada`)
+  y `finalizarAsignacion`, justo donde ya se exigen las fotos de inicio.
+  Cuenta como **evidencia para el candado del vehículo**: con una revisión
+  guardada ya no se cambia de vehículo ni de trabajo (JS en `updateAsignacion`
+  **y** `NOT EXISTS` en su `WHERE`; el `motivoVehiculoBloqueado` de
+  `AsignacionForm` lo dice igual).
+- **Solo personal (v43): no la lleva** (`exigeRevision` false), como sus
+  fotos. Tampoco los trabajos de tipo **Logística nave**
+  (`TIPOS_TRABAJO_SIN_REVISION_MATERIAL`, `constants.js`); **Botiquín** sí.
+- **Exentas (`revision_material_exenta`):** la migración marca así las ya
+  iniciadas al desplegar (`inicio_real_at` no NULL, sin cerrar) y solo si la
+  columna es nueva: no se les pide la de inicio; la de fin sí. Si la v50 se
+  aplicara tarde, esas quedan sin revisión de inicio para siempre (la ficha
+  dice «no se pedía»).
+- **Nota:** obligatoria si falta algo (`errorMotivo`, mensaje propio «Explica
+  qué ha pasado con el material que falta…»); con todo marcado es opcional
+  («Observaciones»). **Sin «Marcar todos»** (decisión del usuario: invita a
+  marcar sin mirar).
+- **Aviso a administración:** bloque «Revisión de material» en la ficha
+  (visible para todo el que ve la ficha); marca «Falta material» en
+  `AsignacionList` (`material_faltas`, solo `canManageTrabajos()`), en
+  `TrabajoList` (`asignaciones_falta_material`, NULL salvo gestión) y en
+  `VehicleList` (`material_faltan`, solo `veFlota`: **la última revisión del
+  vehículo** tiene faltas; se quita sola cuando una posterior sale completa —
+  criterio elegido por el plan, no dicho por el usuario—; en trabajos y
+  asignaciones es histórico, no «pendiente»). Push `avisarFaltaMaterial` a
+  administradores **solo la primera vez** que la asignación trae faltas: si la
+  de inicio ya avisó, la de fin no repite (la ficha y las marcas sí la
+  reflejan). Sin incidencia automática. Auditoría: `revision_material_inicio`
+  (en el cierre, dentro de `details` de `finalize_asignacion`).
+- **TRAMPA, tests con cola de mocks:** `getAsignacionCompleta` no hace
+  consultas nuevas sin revisión: el `COUNT(*)` va como columna de la primera
+  consulta (`num_revisiones_material`) y `revisionesDe` solo se llama si es > 0
+  (si no, los tests que encolan respuestas por orden se descolocan, como con
+  coordinadores y jornadas). `finalizarAsignacion` **sí** añade una consulta
+  (`productosActivos`) y las inserciones de `guardarRevision`: los tests de
+  cierre tienen `mockProductosRevision()` y `mockGuardarRevision()`, y los
+  fixtures llevan `revision_material_exenta: 1` para no pedir la de inicio.
+  En `leerAsignacionesDelTrabajo` el `LEFT JOIN trabajos tt` cambió el
+  fragmento SQL que busca el mock de `trabajos.controller.test.js`.
+- **TRAMPA, PWA vieja con backend nuevo:** el front (app.vapss.net) y el
+  backend se despliegan por separado. Un móvil con la app anterior no sabe
+  hacer la revisión y se queda con un 400 en la llegada, la primera jornada o
+  el cierre: los mensajes dicen «cierra y vuelve a abrir la app». Desplegar
+  los dos en el mismo merge y comprobar que el pie del menú dice 9.0.0.
+- **TRAMPA, `Header` del asistente:** `InicioAsignacion` define `Header` dentro
+  del componente, así que se remonta en cada render; en un test, un elemento
+  encontrado con `findBy…` puede quedar desmontado. Volver a consultar con
+  `waitFor(() => expect(screen.getBy…))`.
+- **UX:** el botón «Guardar» del inicio se habilita con la lista cargada (no
+  espera a que la nota sea válida) y el error de la nota sale al pulsarlo:
+  deshabilitarlo por la nota hacía imposible «intentar seguir».
+
 ### 6.2 Quién hace qué en un trabajo
 
 **Desde v33 (el trabajo padre)** sus ambulancias son asignaciones (§6.1 «La
@@ -3346,6 +3446,7 @@ solo actúa en el navegador no es un control de acceso.
 | La pantalla en la que se entra en la app | Solo `rutaPortada` (`utils/portada.js`), que usa `PortadaInicio` (`App.jsx`). A ella llegan `/`, el `*`, los rebotes de `ProtectedRoute` y el login sin destino (`DESTINO_POR_DEFECTO` de `utils/destinoLogin.js`). No mandar a una ruta que `ProtectedRoute` rechace para ese usuario: bucle (§3.2); el último destino es `/perfil`, sin flag, y si falló la carga de flags la portada enseña el error. Una ruta nueva candidata a portada se añade también a `__tests__/component/pages/Portada.test.jsx`. La impersonación («Ver como») va aparte, a `/dashboard` (`recargarComoOtraIdentidad`) |
 | Colores grises o un fondo de panel | Si debe seguir el tema oscuro: variables de `index.css` (`:root` y `html[data-tema="oscuro"]`) + escalas de `tailwind.config.js`; paneles con `bg-superficie`. Reiniciar `npm run dev` tras tocar la config (§3.4 «Tema oscuro») |
 | Las facturas (un campo, quién las ve, el popup de subida) | Backend: `facturas.controller` (`COLUMNAS` + `DESDE`, nunca `SELECT *`) y `facturas.routes` (`ocultarSalvoRoles`). Frontend: `components/facturas/SubirFactura.jsx` lo usan **dos sitios**, la pantalla `Facturas` (proveedores) y la ficha del vehículo (`TabRevisiones`, mantenimiento, cargado con `lazy()`); lo compartido en `utils/facturas.js`. Quién las ve en la ficha va por rol (`veFacturas` en `VehicleHistory`), igual que el backend. Un chunk nuevo solo de administración, a `globIgnores` de `vite.config.js` (§2.8) |
+| La revisión de material (v50: lista, qué bloquea, dónde se ve) | `revision_material_productos` (migración nueva para cambiar la lista) → `services/revisionMaterial.service.js` (`normalizarRevision`, `exigeRevision`, `revisionInicioPendiente`) → `asignaciones.controller` (`registrarRevisionInicio`, `productosRevision`, guardas en `registrarLlegada`/`iniciarJornada`/`finalizarAsignacion`, candado de `updateAsignacion`, `getAsignacionCompleta`, `listAsignaciones` → `material_faltas`) + `trabajos.controller` (`leerAsignacionesDelTrabajo`, `listTrabajos` → `asignaciones_falta_material`) + `vehicles.controller.listVehicles` (`material_faltan`) + `avisosAsignacion.avisarFaltaMaterial` → `components/asignaciones/RevisionMaterial.jsx` + `utils/revisionMaterial.js` → `InicioAsignacion` (`seccionesInicio`), `FinalizacionAsignacion` (paso `revision`), `AsignacionDetalle` → `pasosAsignacion`/`textoEstadoAmbulancia`/`siguientePaso` → `AsignacionList`/`TrabajoList`/`VehicleList` (marca «Falta material») → `ACTION_LABEL` de `AdminPanel`. Tipos excluidos: `TIPOS_TRABAJO_SIN_REVISION_MATERIAL` (§6.1) |
 | Un tipo de foto obligatoria | `backend/config/constants.js` **y** `frontend/utils/constants.js`; `CameraCapture`; `asignaciones.controller` (`getProgreso`, `finalizarAsignacion`); posiblemente ENUM `vehicle_images.tipo_imagen` (migración); `PERFIL_POR_TIPO` (`calidadFoto.js`) si necesita otro criterio de luz y `TIPOS_CON_ENCUADRE` (`encuadreVehiculo.js`) si es una vista exterior de la ambulancia |
 | La subida de fotos de evidencia (timeout, reintentos, mensaje sin cobertura) | `utils/subidaFotos.js` → `uploadEvidencia` de `asignaciones.service` → catch de `InicioAsignacion`, `FinalizacionAsignacion`. Antes de reintentar algo nuevo, comprobar que el backend lo trata como idempotente (§3.3) |
 | Qué fotos de inicio van en cada tanda (mecánica con «Guardar», carrocería después) | `IMAGEN_TIPOS_INICIO_MECANICA`/`_EXTERIOR` de `frontend/utils/constants.js` → `SECCIONES` (`guardar`) y `pasoInicial` de `InicioAsignacion` → `faltaSoloCarroceria` (`utils/pasosAsignacion.js`, que usan `AsignacionDetalle` y `textoEstadoAmbulancia`) (§3.7) |
@@ -3414,7 +3515,7 @@ solo actúa en el navegador no es un control de acceso.
 | El estado de un trabajo (qué lo mueve) | `services/estadoTrabajo.service.js` → quien lo llama: `asignaciones.controller` (create, activar, finalizar, `PUT` con estado o trabajo o al volver a programada, delete), `trabajos.controller` (ciclo antiguo, alta y `volverAProgramado`) y el cron de `server.js`. Un camino nuevo que cambie el estado de una asignación con trabajo **tiene que** sincronizar dentro de su transacción y, si puede dejarlo pendiente de cierre, llamar después a `avisarSiPendienteCierre` (§6.1) |
 | A quién avisa el «nuevo servicio» | `asignaciones.controller` (`createAsignacion`: todo el equipo; `updateAsignacion`: solo los que entran) **y** `trabajos.controller.createTrabajo` (las ambulancias del alta) → `avisarAsignacionNueva` (reparto por papel y exclusión de quien asigna) |
 | A quién avisa que lo han puesto en un trabajo | `trabajos.controller`: `createTrabajo` (coordinadores → `avisarCoordinadorTrabajo`; equipo del trabajo que no va en ninguna ambulancia del alta y no es coordinador → `avisarEquipoTrabajo`) y `updateTrabajo` (coordinadores solo los que **entran**; equipo solo quien **entra**, sin los coordinadores nuevos). Los tres avisos al empleado (servicio, equipo, coordinador) los reparte el controlador para que nadie reciba dos por lo mismo: si se añade un camino nuevo que meta gente, repetir ese reparto. Que le llegue de verdad depende de que haya pulsado «Activar avisos» en ese teléfono (columna de dispositivos en `UserList`) y, en iPhone, del `topic` (§2.5) |
-| Cuándo se puede cambiar el vehículo de una asignación | `updateAsignacion`: candado previo **y** el `WHERE` del `UPDATE` (carrera → 409) → `motivoVehiculoBloqueado` en `AsignacionForm` → `avisarCambioVehiculo`. Las tres a la vez, o el formulario y el backend dicen cosas distintas (§6.1) |
+| Cuándo se puede cambiar el vehículo de una asignación | `updateAsignacion`: candado previo **y** el `WHERE` del `UPDATE` (carrera → 409) → `motivoVehiculoBloqueado` en `AsignacionForm` → `avisarCambioVehiculo`. Una revisión de material guardada también cuenta como evidencia (v50). Las tres a la vez, o el formulario y el backend dicen cosas distintas (§6.1) |
 | Qué cuenta como «ambulancia ocupada» | `buscarVehiculoOcupado` en `asignaciones.controller` (asignaciones abiertas + `trabajo_vehiculos` sin cerrar) → `textoVehiculoOcupado` en `miembrosAsignacion.js`. Un estado nuevo de asignación o de vehículo de trabajo hay que añadirlo al `IN (...)`. **Al iniciar es otra consulta y bloquea:** `ambulanciaEnOtroServicio` en `activarAsignacion` (§6.1); un cambio de criterio va en las dos |
 | Cuándo suena un aviso | `asignaciones.controller` (`activarAsignacion`, `uploadEvidencia`, `finalizarAsignacion`), el cron de `server.js` y `vigilancia.service.js`. Cada punto compara el estado **antes y después**: sin eso se avisa dos veces del mismo suceso. Los que salen del cron necesitan además una marca en BD, porque el «antes» se lo encuentran igual cada minuto |
 | Que un aviso suene más fuerte | **No es código.** Lo decide el sistema operativo: en Android el canal de notificaciones de la PWA instalada, en iPhone los ajustes de la app y el «Resumen programado». Lo único que sí está en el código es la ENTREGA (`urgency`/`TTL` en `push.service.js`) y el texto de ayuda en `AvisosPush` |

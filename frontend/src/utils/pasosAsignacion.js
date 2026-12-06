@@ -11,6 +11,7 @@
  */
 import { ASIGNACION_ESTADO_COLORS, ASIGNACION_ESTADO_LABELS, IMAGEN_TIPOS_INICIO_EXTERIOR } from './constants.js';
 import { resumenJornadas, accionJornada } from './jornadas.js';
+import { revisionInicioPendiente } from './revisionMaterial.js';
 
 /**
  * ¿Lo único que falta de las fotos de inicio es la carrocería? Las de inicio
@@ -46,6 +47,12 @@ function fotosInicioCompletas(asig) {
   return p ? !!p.completo : true;
 }
 
+// El inicio solo está hecho con las fotos Y la revisión de material (v50). La
+// ficha trae `revision_material.inicio_pendiente`; la de un trabajo, también.
+function inicioCompleto(asig) {
+  return fotosInicioCompletas(asig) && !revisionInicioPendiente(asig);
+}
+
 /**
  * Cada paso con su `situacion`: 'hecho' | 'actual' | 'pendiente' | 'no_consta',
  * la `hora` a la que se hizo y, si toca, un `aviso` («Faltan fotos»).
@@ -61,7 +68,7 @@ export function pasosAsignacion(asig, ahora = new Date()) {
 
   const hechos = lista.map(p => {
     if (p.clave === 'cierre') return cerrada;
-    if (p.clave === 'inicio') return cerrada || (!!asig.inicio_real_at && fotosInicioCompletas(asig));
+    if (p.clave === 'inicio') return cerrada || (!!asig.inicio_real_at && inicioCompleto(asig));
     // Las jornadas, hechas cuando ya no queda ninguna por fichar y alguna se fichó
     if (p.clave === 'jornadas') {
       const quedan = Array.isArray(asig.jornadas)
@@ -85,9 +92,11 @@ export function pasosAsignacion(asig, ahora = new Date()) {
     if (asig.solo_personal && sinFotos[p.clave]) paso.donde = sinFotos[p.clave];
     // Pulsó «Inicio de la asignación» pero le faltan fotos: sigue en este paso
     if (p.clave === 'inicio' && situacion === 'actual' && asig.inicio_real_at) {
-      paso.aviso = faltaSoloCarroceria(asig.progreso?.inicio || asig.progreso_fotos?.inicio)
-        ? 'Faltan fotos de la carrocería'
-        : 'Faltan fotos';
+      paso.aviso = revisionInicioPendiente(asig)
+        ? 'Falta la revisión de material'
+        : faltaSoloCarroceria(asig.progreso?.inicio || asig.progreso_fotos?.inicio)
+          ? 'Faltan fotos de la carrocería'
+          : 'Faltan fotos';
     }
     if (p.clave === 'jornadas' && situacion !== 'no_consta') {
       paso.donde = `${jornadas.hechas} de ${jornadas.total}`;

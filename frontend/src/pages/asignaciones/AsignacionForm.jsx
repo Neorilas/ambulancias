@@ -31,6 +31,9 @@ function motivoVehiculoBloqueado(asig) {
   if ((asig.incidencias || []).length) {
     return 'No se puede cambiar el vehículo: ya hay incidencias registradas en esta asignación.';
   }
+  if (asig.revision_material?.inicio) {
+    return 'No se puede cambiar el vehículo: ya se ha hecho la revisión de material de la ambulancia.';
+  }
   return '';
 }
 

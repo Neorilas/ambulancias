@@ -34,6 +34,9 @@ const EQUIPO = { id: 3, username: 'eva', roles: ['tecnico'], permissions: [] };
 const MIN = 60000;
 const H = 60 * MIN;
 const ahora = () => Date.now();
+// Revisión de material (v50): la lista activa y una revisión correcta de fin
+const PROD_REV = [{ id: 1, nombre: 'Pulsi' }, { id: 2, nombre: 'DESA' }];
+const REV_OK = { items: [{ producto_id: 1, presente: true }, { producto_id: 2, presente: true }] };
 const FOTOS_INICIO = IMAGEN_TIPOS_INICIO.map(t => ({ tipo_imagen: t, momento: 'inicio' }));
 
 function fila(over = {}) {
@@ -42,6 +45,8 @@ function fila(over = {}) {
     fecha_inicio: new Date(ahora() - 2 * H), fecha_fin: new Date(ahora() + 48 * H),
     inicio_real_at: new Date(ahora() - 2 * H), matricula: '7777AAA',
     trabajo_nombre: 'Congreso', trabajo_coordinador_id: 5,
+    // v50: exenta de la revisión de inicio por defecto (la de las ya iniciadas)
+    revision_material_exenta: 1,
     ...over,
   };
 }
@@ -64,6 +69,7 @@ function bd({ asig = fila(), jornadas = [], fotos = FOTOS_INICIO, updates = {}, 
       return [[{ user_id: 2, rol: 'responsable', orden: 0, username: 'tec' },
                { user_id: 3, rol: 'personal', orden: 0, username: 'eva' }]];
     }
+    if (sql.includes('FROM revision_material_productos')) return [PROD_REV];
     if (sql.includes('created_at AS uploaded_at')) return [fotos];
     if (sql.includes('SELECT tipo_imagen, momento FROM vehicle_images')) return [fotos];
     for (const [frag, r] of Object.entries(updates)) if (sql.includes(frag)) return [r];
@@ -109,6 +115,14 @@ describe('fichaje de jornadas (v39)', () => {
       expect(res.status).toHaveBeenCalledWith(200);
       expect(llamadas('UPDATE asignacion_jornadas')).toHaveLength(0);
       expect(logAudit).not.toHaveBeenCalled();
+    });
+
+    it('sin la revisión de material de inicio no se puede iniciar la primera jornada (v50)', async () => {
+      bd({ asig: fila({ revision_material_exenta: 0 }), jornadas: [jornada(100, 0.25, 8)] });
+      const res = await pulsar(iniciarJornada);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res._json.message).toMatch(/revisión de material de inicio/);
+      expect(llamadas('SET inicio_real_at = ?, inicio_por = ?')).toHaveLength(0);
     });
 
     it('la pulsación que llega tarde a la carrera no audita ni avisa', async () => {
@@ -306,7 +320,7 @@ describe('fichaje de jornadas (v39)', () => {
     const cerrada = () => jornada(100, -26, -16, { inicio_real_at: new Date(), fin_real_at: new Date() });
     const finalizar = async () => {
       const res = mockRes();
-      await finalizarAsignacion(req({ km_fin: 1000, material_usado: 'Nada', motivo_fin: 'Se acaba antes' }), res, mockNext());
+      await finalizarAsignacion(req({ revision_material: REV_OK, km_fin: 1000, material_usado: 'Nada', motivo_fin: 'Se acaba antes' }), res, mockNext());
       return res;
     };
 
@@ -314,7 +328,7 @@ describe('fichaje de jornadas (v39)', () => {
       bd({ jornadas: [cerrada()], fotos: [...FOTOS_INICIO, ...FOTOS_FIN] });
       const next = mockNext();
       const res = mockRes();
-      await finalizarAsignacion(req({ km_fin: 1000, material_usado: 'Nada', motivo_fin: 'Se acaba antes' }), res, next);
+      await finalizarAsignacion(req({ revision_material: REV_OK, km_fin: 1000, material_usado: 'Nada', motivo_fin: 'Se acaba antes' }), res, next);
       if (next.mock.calls.length) throw next.mock.calls[0][0];
       expect(res.status).toHaveBeenCalledWith(200);
       const sqls = query.mock.calls.map(([sql]) => sql);
@@ -356,7 +370,7 @@ describe('fichaje de jornadas (v39)', () => {
     it('no se finaliza con una jornada abierta', async () => {
       bd({ jornadas: [jornada(100, -2, 8, { inicio_real_at: new Date() })] });
       const res = mockRes();
-      await finalizarAsignacion(req({ km_fin: 1000, material_usado: 'Nada' }), res, mockNext());
+      await finalizarAsignacion(req({ revision_material: REV_OK, km_fin: 1000, material_usado: 'Nada' }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res._json.message).toContain('Fin de jornada');
     });

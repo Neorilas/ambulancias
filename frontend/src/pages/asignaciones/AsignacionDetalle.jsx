@@ -17,6 +17,8 @@ import EnlaceMaps from '../../components/common/EnlaceMaps.jsx';
 import RecorridoServicio from '../../components/flota/RecorridoServicio.jsx';
 import PasosAsignacion from '../../components/common/PasosAsignacion.jsx';
 import { estadoVisible, faltaSoloCarroceria } from '../../utils/pasosAsignacion.js';
+import { revisionInicioPendiente } from '../../utils/revisionMaterial.js';
+import { ResumenRevisionMaterial } from '../../components/asignaciones/RevisionMaterial.jsx';
 import InicioAsignacion from './InicioAsignacion.jsx';
 import FinalizacionAsignacion from './FinalizacionAsignacion.jsx';
 import AsignacionForm from './AsignacionForm.jsx';
@@ -483,7 +485,9 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
   // Cualquier coordinador del trabajo ve la ambulancia entera pero no la opera (D2)
   const soloCoordina   = !miRol && !canManageTrabajos() && !sinAmbulancia && coordinaTrabajo;
   const finalizada     = asig?.estado === 'finalizada' || asig?.estado === 'cancelada';
-  const inicioIncompleto = asig?.progreso?.inicio && !asig.progreso.inicio.completo;
+  // Falta la revisión de material de inicio (v50): cuenta como inicio incompleto
+  const faltaRevisionMaterial = revisionInicioPendiente(asig);
+  const inicioIncompleto = (asig?.progreso?.inicio && !asig.progreso.inicio.completo) || faltaRevisionMaterial;
   const puedeInicio      = soyResponsable && !finalizada && inicioIncompleto && !sinAmbulancia;
   // Mecánica guardada y carrocería pendiente: las fotos de inicio van en dos tandas
   const soloFaltaCarroceria = faltaSoloCarroceria(asig?.progreso?.inicio);
@@ -609,23 +613,26 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
                   <div className="flex-1">
                     <p className="font-semibold text-warn-700 text-sm">
                       {!asig.inicio_real_at ? 'Inicio de la asignación'
+                        : faltaRevisionMaterial ? 'Falta la revisión de material'
                         : soloFaltaCarroceria ? 'Faltan las fotos de la carrocería'
                         : 'Faltan fotos de inicio'}
                     </p>
                     <p className="text-xs text-warn-700 mt-0.5">
                       {!asig.inicio_real_at
                         ? 'En base, al recoger la ambulancia: márcalo y documenta su estado con las fotos'
+                        : faltaRevisionMaterial
+                          ? 'Hazla antes de salir: marca lo que está en la ambulancia'
                         : soloFaltaCarroceria
                           ? 'La revisión mecánica ya está guardada. Con la ambulancia fuera, haz las cuatro caras'
                           : 'Antes de poder finalizar, documenta el estado del vehículo al recibirlo'}
-                      {' '}({asig.progreso?.inicio?.completado || 0}/{asig.progreso?.inicio?.total || 7}).
+                      {!faltaRevisionMaterial && <>{' '}({asig.progreso?.inicio?.completado || 0}/{asig.progreso?.inicio?.total || 7}).</>}
                     </p>
                   </div>
                   <button
                     onClick={() => abrirPaso('inicio')}
                     className="btn-primary text-xs whitespace-nowrap"
                   >
-                    {!asig.inicio_real_at ? 'Empezar' : soloFaltaCarroceria ? 'Hacer fotos' : 'Subir ahora'}
+                    {!asig.inicio_real_at ? 'Empezar' : faltaRevisionMaterial ? 'Revisar material' : soloFaltaCarroceria ? 'Hacer fotos' : 'Subir ahora'}
                   </button>
                 </div>
               </div>
@@ -960,6 +967,19 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
                 <div className="col-span-2">
                   <p className="text-neutral-400 text-xs mb-0.5">Material utilizado</p>
                   <p className="text-neutral-700 whitespace-pre-line">{asig.material_usado}</p>
+                </div>
+              )}
+              {asig.revision_material?.exigida && (asig.revision_material.inicio || asig.revision_material.fin || asig.revision_material.exenta) && (
+                <div className="col-span-2 space-y-2" data-testid="bloque-revision-material">
+                  <p className="text-neutral-400 text-xs mb-0.5">Revisión de material</p>
+                  {asig.revision_material.inicio ? (
+                    <ResumenRevisionMaterial titulo="Inicio" revision={asig.revision_material.inicio} />
+                  ) : asig.revision_material.exenta && (
+                    <p className="text-sm text-neutral-500">
+                      Inicio: no se pedía (servicio ya en marcha al activarse la revisión)
+                    </p>
+                  )}
+                  <ResumenRevisionMaterial titulo="Fin" revision={asig.revision_material.fin} />
                 </div>
               )}
               {asig.notas && (

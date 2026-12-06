@@ -41,6 +41,16 @@ describe('utils/pasosAsignacion', () => {
       expect(pasos[1].situacion).toBe('pendiente');
     });
 
+    it('v50: sin la revisión de material el inicio no está hecho y el aviso lo dice', () => {
+      const asig = {
+        estado: 'activa', inicio_real_at: '2026-10-12T08:00:00Z', progreso: fotos(true),
+        revision_material: { exigida: true, inicio_pendiente: true },
+      };
+      expect(pasosAsignacion(asig)[0]).toMatchObject({ situacion: 'actual', aviso: 'Falta la revisión de material' });
+      const hecha = { ...asig, revision_material: { exigida: true, inicio_pendiente: false } };
+      expect(pasosAsignacion(hecha)[0].situacion).toBe('hecho');
+    });
+
     it('sin el aviso cuando ni siquiera se pulsó el inicio', () => {
       expect(pasosAsignacion({ estado: 'activa', progreso: fotos(false) })[0].aviso).toBeUndefined();
     });

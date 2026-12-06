@@ -150,7 +150,14 @@ async function listVehicles(req, res, next) {
       ? `,
               CASE WHEN asg.activas > 0 THEN 'activa'
                    WHEN asg.proxima IS NOT NULL THEN 'programada' END AS asignacion_estado,
-              asg.proxima AS asignacion_proxima_inicio`
+              asg.proxima AS asignacion_proxima_inicio,
+              -- Revisión de material (v50): las faltas de la ÚLTIMA revisión de
+              -- este vehículo (NULL = nunca revisado). Se quita sola cuando una
+              -- posterior sale completa. Sin parámetros.
+              (SELECT rm.faltan FROM asignacion_revisiones_material rm
+                 JOIN asignaciones_libres ra ON ra.id = rm.asignacion_id
+                WHERE ra.vehicle_id = v.id AND ra.deleted_at IS NULL
+                ORDER BY rm.created_at DESC, rm.id DESC LIMIT 1) AS material_faltan`
       : '';
     const joinAsignacion = conAsignacion
       ? `LEFT JOIN (

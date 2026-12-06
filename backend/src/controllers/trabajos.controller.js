@@ -36,6 +36,7 @@ const { SQL_FIJAR_PROXIMO_MANTENIMIENTO } = require('../utils/mantenimiento.util
 const estadoTrabajo                   = require('../services/estadoTrabajo.service');
 const avisos                          = require('../services/avisosAsignacion.service');
 const coordinadores                   = require('../services/coordinadores.service');
+const revisionMaterial                 = require('../services/revisionMaterial.service');
 const jornadas                        = require('../services/jornadas.service');
 const asignaciones                    = require('./asignaciones.controller');
 const logger                          = require('../utils/logger.utils');
@@ -259,10 +260,15 @@ async function leerAsignacionesDelTrabajo(id) {
             v.matricula, v.alias AS vehiculo_alias,
             -- Para «Volver a programado» (haEmpezado): ¿hay alguna prueba del servicio?
             (SELECT COUNT(*) FROM vehicle_images vi WHERE vi.asignacion_id = al.id) AS num_evidencias,
-            (SELECT COUNT(*) FROM vehicle_incidencias vn WHERE vn.asignacion_id = al.id) AS num_incidencias
+            (SELECT COUNT(*) FROM vehicle_incidencias vn WHERE vn.asignacion_id = al.id) AS num_incidencias,
+            -- Revisión de material (v50): solo si falta la de inicio (inicio_pendiente)
+            al.revision_material_exenta, tt.tipo AS trabajo_tipo,
+            (SELECT COUNT(*) FROM asignacion_revisiones_material rm
+              WHERE rm.asignacion_id = al.id AND rm.momento = 'inicio') AS revision_inicio
      FROM asignaciones_libres al
      -- LEFT: las de solo personal (v43) no tienen vehículo y tienen que salir
      LEFT JOIN vehicles v ON v.id = al.vehicle_id
+     LEFT JOIN trabajos tt ON tt.id = al.trabajo_id
      WHERE al.trabajo_id = ? AND al.deleted_at IS NULL
      ORDER BY al.estado = 'cancelada', al.fecha_inicio, al.id`,
     [id]
@@ -296,8 +302,18 @@ async function leerAsignacionesDelTrabajo(id) {
     [id]
   );
   const persona = ({ asignacion_id, rol, ...p }) => p;
-  return asigs.map(a => ({
+  return asigs.map(({ revision_material_exenta, trabajo_tipo, revision_inicio, ...a }) => ({
     ...a,
+    // Solo la ve quien ya ve la ambulancia entera: NO está en `ambulanciaAjena`
+    revision_material: (() => {
+      const exigida = revisionMaterial.exigeRevision({
+        solo_personal: !!Number(a.solo_personal), trabajo: { tipo: trabajo_tipo },
+      });
+      return {
+        exigida,
+        inicio_pendiente: exigida && !Number(revision_material_exenta) && !Number(revision_inicio),
+      };
+    })(),
     horario_propio: !!Number(a.horario_propio),
     solo_personal: !!Number(a.solo_personal),
     responsables: miembros.filter(m => m.asignacion_id === a.id && m.rol === 'responsable').map(persona),
@@ -743,6 +759,11 @@ async function listTrabajos(req, res, next) {
                     AND NOT EXISTS (SELECT 1 FROM trabajo_usuarios tu2
                                      WHERE tu2.trabajo_id = t.id AND tu2.user_id = au.user_id)) AS num_usuarios,
               ${revision ? A_REVISAR : 'NULL'} AS asignaciones_a_revisar,
+              -- Ambulancias con material que faltaba en alguna revisión (v50).
+              -- Sin parámetros: no descoloca los del SELECT.
+              ${revision ? `(SELECT COUNT(*) FROM asignaciones_libres fm
+                              JOIN asignacion_revisiones_material rm ON rm.asignacion_id = fm.id
+                             WHERE fm.trabajo_id = t.id AND fm.deleted_at IS NULL AND rm.faltan > 0)` : 'NULL'} AS asignaciones_falta_material,
               -- «Sin cerrar»: desde cuándo debería estar terminado, o NULL
               CASE WHEN ${SQL_SIN_CERRAR} THEN ${SQL_FIN_PREVISTO_TRABAJO} END AS sin_cerrar_desde,
               -- Lo que lo tiene abierto: ambulancias sin finalizar (0 = solo

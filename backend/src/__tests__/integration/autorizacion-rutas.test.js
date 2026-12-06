@@ -56,6 +56,7 @@ const ACCESO = {
   'DELETE /push/subscribe':      ['abierta', 'solo borra si es suya'],
   'POST /push/test':             ['abierta', 'aviso a uno mismo'],
   'GET /asignaciones/catalogo-material': ['abierta', 'buscador del cierre: id, nombre y presentación de los productos activos, sin stock (v45)'],
+  'GET /asignaciones/revision-material/productos': ['abierta', 'lista de material a revisar: id y nombre (v50)'],
   'POST /errores-cliente':       ['abierta', 'con sesión: errores que vio la app, atribuidos a quien los manda'],
 
   // ── Listados filtrados por usuario ──────────────────────────
@@ -75,6 +76,7 @@ const ACCESO = {
   'GET /asignaciones/:id':                            ['controlador', 'asignaciones.controller (rolEnAsignacion)'],
   'POST /asignaciones/:id/activar':                   ['controlador', 'asignaciones.controller (rolEnAsignacion)'],
   'POST /asignaciones/:id/llegada':                   ['controlador', 'asignaciones.controller (rolEnAsignacion)'],
+  'POST /asignaciones/:id/revision-material':         ['controlador', 'asignaciones.controller (puedeOperar)'],
   'POST /asignaciones/:id/fin-servicio':              ['controlador', 'asignaciones.controller (rolEnAsignacion)'],
   'POST /asignaciones/:id/jornadas/:jornadaId/inicio': ['controlador', 'asignaciones.controller (cargarJornada → rolEnAsignacion)'],
   'POST /asignaciones/:id/jornadas/:jornadaId/fin':   ['controlador', 'asignaciones.controller (cargarJornada → rolEnAsignacion)'],

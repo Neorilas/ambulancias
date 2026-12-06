@@ -9,6 +9,10 @@ import { errorMotivo } from '../../utils/motivo.js';
 import { finEventoPrevisto } from '../../utils/trabajos.js';
 import MaterialGastado from '../../components/asignaciones/MaterialGastado.jsx';
 import { MATERIAL_VACIO, materialCompleto, textoMaterial, cuerpoMaterial } from '../../utils/materialGastado.js';
+import RevisionMaterial from '../../components/asignaciones/RevisionMaterial.jsx';
+import {
+  revisionVacia, revisionLista, cuerpoRevision, faltanDe, revisionInicioPendiente,
+} from '../../utils/revisionMaterial.js';
 import { esFalloDeRed, mensajeFalloSubida, DURACION_AVISO_FALLO_SUBIDA_MS } from '../../utils/subidaFotos.js';
 import {
   IMAGEN_TIPOS_FIN,
@@ -37,10 +41,15 @@ async function trabajoQuePuedoCerrar(trabajoId) {
  * Secciones (SECCIONES, extensible igual que en InicioAsignacion):
  *   1. material — material gastado en el servicio (obligatorio): «No», o
  *                 productos del almacén con cantidad y/o texto libre (v45)
- *   2. exterior — 4 caras del vehículo (orden libre)
- *   3. km       — foto del cuadro + kilómetros finales
- *   4. motivo   — solo si es anticipada y no hay motivo guardado
- *   5. confirm  — resumen y envío
+ *   2. revision — revisión de material (v50): casillas de lo que queda en la
+ *                 ambulancia, nota si falta algo. Solo si la asignación la
+ *                 exige (con ambulancia, no «Logística nave»). Va dentro del
+ *                 cuerpo de `finalizar`: así no queda una revisión de fin
+ *                 colgando de una asignación sin cerrar.
+ *   3. exterior — 4 caras del vehículo (orden libre)
+ *   4. km       — foto del cuadro + kilómetros finales
+ *   5. motivo   — solo si es anticipada y no hay motivo guardado
+ *   6. confirm  — resumen y envío
  *
  * El motivo de fin anticipado se pide en «Fin evento/servicio»
  * (AsignacionDetalle), que es lo que de verdad termina antes de tiempo. Aquí
@@ -85,6 +94,12 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
     return () => { vivo = false; };
   }, []);
   const materialListo = materialCompleto(material);
+  // Revisión de material (v50)
+  const conRevision = !!asignacion?.revision_material?.exigida;
+  const [revision, setRevision] = useState(revisionVacia);
+  const [productosRev, setProductosRev] = useState([]);
+  const [intentoRev, setIntentoRev] = useState(false);
+  const revisionOk = !conRevision || revisionLista(revision, productosRev);
   const [uploading, setUploading] = useState(false);
   const [progress,  setProgress]  = useState({});
   // Fotos ya subidas, guardadas por File. Si el cierre falla a mitad (red mala,
@@ -117,6 +132,10 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
       { id: 'material', tipo: 'material', titulo: 'Material utilizado',
         subtitulo: 'Qué se ha gastado durante el servicio' },
     ];
+    if (conRevision) base.push(
+      { id: 'revision', tipo: 'revision', titulo: 'Revisión de material',
+        subtitulo: 'Marca lo que queda en la ambulancia' },
+    );
     if (!sinAmbulancia) base.push(
       { id: 'exterior', tipo: 'photos', titulo: 'Estado exterior',
         subtitulo: 'Las cuatro caras del vehículo (orden libre)', fotos: IMAGEN_TIPOS_FIN_EXTERIOR },
@@ -126,7 +145,7 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
     if (pideMotivo) base.push({ id: 'motivo', tipo: 'motivo', titulo: 'Motivo de finalización anticipada' });
     base.push({ id: 'confirm', tipo: 'confirm', titulo: 'Confirmar finalización' });
     return base;
-  }, [pideMotivo, sinAmbulancia]);
+  }, [pideMotivo, sinAmbulancia, conRevision]);
 
   const seccion = secciones[step];
 
@@ -143,6 +162,25 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
 
   // ── Bloqueo: inicio incompleto ──────────────────────────────
   const inicioIncompleto = asignacion?.progreso?.inicio && !asignacion.progreso.inicio.completo;
+  // Falta la revisión de material de inicio: hacerla ahora la falsearía (el
+  // material de la salida ya no se puede ver), así que no se ofrece aquí.
+  if (!inicioIncompleto && revisionInicioPendiente(asignacion)) {
+    return (
+      <div className="space-y-4">
+        <h2 className="text-lg font-semibold text-neutral-900">Finalizar asignación</h2>
+        <div className="card bg-warn-50 border border-warn-200 space-y-2" data-testid="falta-revision-inicio">
+          <p className="text-warn-700 font-medium">Falta la revisión de material de inicio</p>
+          <p className="text-warn-600 text-sm">
+            No puedes finalizar hasta hacerla.
+          </p>
+          <p className="text-warn-600 text-xs">
+            Cierra esta ventana y pulsa <strong>«Revisar material»</strong> en el detalle de la asignación.
+          </p>
+        </div>
+        <button onClick={onCancel} className="btn-secondary w-full">Volver</button>
+      </div>
+    );
+  }
   if (inicioIncompleto) {
     return (
       <div className="space-y-4">
@@ -188,6 +226,7 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
         km_fin:     sinAmbulancia ? null : parseKm(kmFin),
         motivo_fin: pideMotivo ? motivo.trim() : null,
         ...cuerpoMaterial(material),
+        ...(conRevision ? { revision_material: cuerpoRevision(revision, productosRev) } : {}),
       });
       notify.success('Asignación finalizada correctamente');
       const trabajo = await trabajoQuePuedoCerrar(asignacion.trabajo_id);
@@ -429,6 +468,26 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
     );
   }
 
+  // ── Sección: revisión de material (v50) ─────────────────────
+  if (seccion.tipo === 'revision') {
+    return (
+      <div className="space-y-6">
+        <Header />
+        <RevisionMaterial
+          valor={revision} onChange={setRevision} onProductos={setProductosRev}
+          mostrarError={intentoRev}
+        />
+        <div className="flex gap-3">
+          <BotonVolver />
+          <button
+            onClick={() => { setIntentoRev(true); if (revisionOk) setStep(step + 1); }}
+            disabled={!productosRev.length} className="btn-primary flex-1"
+          >Siguiente →</button>
+        </div>
+      </div>
+    );
+  }
+
   // ── Sección: material utilizado ─────────────────────────────
   // Obligatoria siempre, también cuando no se gastó nada: «No» guarda «Sin
   // gasto de material», que dice que se revisó; un campo en blanco no dice
@@ -478,6 +537,16 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
             <p className="text-neutral-700 italic">{motivo.trim() || '—'}</p>
           </div>
         )}
+        {conRevision && (
+          <div className="flex justify-between">
+            <span className="text-neutral-500">Material</span>
+            <span className="font-medium" data-testid="resumen-revision-material">
+              {faltanDe(revision, productosRev).length
+                ? `faltan ${faltanDe(revision, productosRev).length}`
+                : 'todo presente'}
+            </span>
+          </div>
+        )}
         <div>
           <span className="text-neutral-500 block mb-1">Material utilizado</span>
           <p className="text-neutral-700 whitespace-pre-line" data-testid="resumen-material">{textoMaterial(material) || '—'}</p>
@@ -485,7 +554,7 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
       </div>
       <div className="flex gap-3">
         <button onClick={() => setStep(step - 1)} className="btn-secondary flex-1" disabled={uploading}>← Atrás</button>
-        <button onClick={handleFinalizar} className="btn-primary flex-1" disabled={uploading || !materialListo}>
+        <button onClick={handleFinalizar} className="btn-primary flex-1" disabled={uploading || !materialListo || !revisionOk}>
           {uploading ? 'Enviando…' : 'Finalizar asignación'}
         </button>
       </div>

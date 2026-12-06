@@ -356,3 +356,32 @@ describe('TrabajoList: sin cerrar', () => {
     expect(trabajosService.list).toHaveBeenLastCalledWith(expect.objectContaining({ sin_cerrar: undefined }));
   });
 });
+
+// Falta material (v50): el backend manda el recuento solo a quien gestiona
+describe('TrabajoList: «Falta material»', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    trabajosService.list.mockResolvedValue({
+      data: [
+        { id: 1, nombre: 'Trabajo 1', estado: 'finalizado', tipo: 'traslado', identificador: 'T-1',
+          fecha_inicio: '2026-10-11T08:00:00Z', fecha_fin: '2026-10-11T10:00:00Z',
+          num_vehiculos: 1, num_usuarios: 1, asignaciones_falta_material: 1 },
+        { id: 2, nombre: 'Trabajo 2', estado: 'finalizado', tipo: 'traslado', identificador: 'T-2',
+          fecha_inicio: '2026-10-11T08:00:00Z', fecha_fin: '2026-10-11T10:00:00Z',
+          num_vehiculos: 1, num_usuarios: 1, asignaciones_falta_material: 0 },
+        { id: 3, nombre: 'Trabajo 3', estado: 'finalizado', tipo: 'traslado', identificador: 'T-3',
+          fecha_inicio: '2026-10-11T08:00:00Z', fecha_fin: '2026-10-11T10:00:00Z',
+          num_vehiculos: 1, num_usuarios: 1, asignaciones_falta_material: null },
+      ],
+      pagination: { total: 3, totalPages: 1 },
+    });
+  });
+
+  it('marca solo los trabajos con material que faltaba', async () => {
+    montar('/trabajos');
+    await screen.findByText('Trabajo 1');
+    const marcas = screen.getAllByTestId('trabajo-falta-material');
+    expect(marcas).toHaveLength(1);
+    expect(marcas[0]).toHaveTextContent('Falta material');
+  });
+});

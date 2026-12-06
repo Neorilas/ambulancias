@@ -36,6 +36,10 @@ router.get('/alarmas',
 // «Material utilizado» del cierre (v45). Nada de stock. Antes de `/:id`.
 router.get('/catalogo-material', ctrl.catalogoMaterial);
 
+// GET /asignaciones/revision-material/productos  (cualquier sesión) — la lista
+// de equipos que se marcan en la revisión de material (v50). Antes de `/:id`.
+router.get('/revision-material/productos', ctrl.productosRevision);
+
 // GET /asignaciones/:id
 router.get('/:id',
   [param('id').isInt({ min: 1 })],
@@ -129,6 +133,20 @@ router.post('/:id/llegada',
   ctrl.registrarLlegada
 );
 
+// POST /asignaciones/:id/revision-material  (responsables o admin/gestor) —
+// revisión de material de INICIO (v50); la de fin va en el cuerpo de /finalizar.
+router.post('/:id/revision-material',
+  [
+    param('id').isInt({ min: 1 }),
+    body('items').isArray({ min: 1, max: 50 }),
+    body('items.*.producto_id').isInt({ min: 1 }),
+    body('items.*.presente').isBoolean({ strict: true }),
+    body('nota').optional({ nullable: true }).isString().isLength({ max: 2000 }),
+  ],
+  handleValidation,
+  ctrl.registrarRevisionInicio
+);
+
 // POST /asignaciones/:id/fin-servicio  (responsables o admin/gestor; el personal no)
 router.post('/:id/fin-servicio',
   [
@@ -172,6 +190,13 @@ router.post('/:id/finalizar',
     // Productos del almacén gastados (v45): el detalle lo valida el
     // controlador (materialGastado.normalizarItems).
     body('material_items').optional({ nullable: true }).isArray({ max: 50 }),
+    // Revisión de material de fin (v50): el controlador la exige y valida
+    // contra la lista activa; aquí solo la forma.
+    body('revision_material').optional({ nullable: true }).isObject(),
+    body('revision_material.items').optional({ nullable: true }).isArray({ max: 50 }),
+    body('revision_material.items.*.producto_id').optional().isInt({ min: 1 }),
+    body('revision_material.items.*.presente').optional().isBoolean({ strict: true }),
+    body('revision_material.nota').optional({ nullable: true }).isString().isLength({ max: 2000 }),
   ],
   handleValidation,
   ctrl.finalizarAsignacion

@@ -13,6 +13,18 @@ export const asignacionesService = {
   catalogoMaterial() {
     return api.get('/asignaciones/catalogo-material').then(r => r.data.data);
   },
+  /** Lista de equipos a revisar al iniciar y al finalizar (v50): [{ id, nombre }]. */
+  productosRevision() {
+    return api.get('/asignaciones/revision-material/productos').then(r => r.data.data);
+  },
+  /**
+   * Revisión de material de INICIO (v50). Sin conReintentos (es para
+   * subidas): el reintento lo hace el usuario y el backend es idempotente.
+   * La de fin va dentro del cuerpo de `finalizar` (`revision_material`).
+   */
+  registrarRevisionInicio(id, data) {
+    return api.post(`/asignaciones/${id}/revision-material`, data).then(r => r.data.data);
+  },
   get(id) {
     return api.get(`/asignaciones/${id}`).then(r => r.data.data);
   },

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { asignacionesService } from '../../services/asignaciones.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import { useFeatures } from '../../context/FeaturesContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
 import ConfirmDialog from '../../components/common/ConfirmDialog.jsx';
 import {
@@ -34,6 +35,7 @@ const TITULO_REVISAR = {
 export default function AsignacionList() {
   const { notify } = useNotification();
   const { features, isFeatureEnabled } = useFeatures();
+  const { canManageTrabajos } = useAuth();
   // D9: con Trabajos encendido, una ambulancia se da de alta desde su trabajo
   // y este listado queda como vista operativa, sin botón de alta. Se mira la
   // lista REAL de flags y no isFeatureEnabled, que al superadmin le dice que
@@ -248,6 +250,16 @@ export default function AsignacionList() {
                             (backend, `revisar_fin_evento`: 'pegado', 'sin_fin'
                             o null). Solo llega a la oficina que no va en ella
                             ni coordina su trabajo. */}
+                        {/* Falta material en la revisión de inicio o de fin
+                            (v50, `material_faltas` = suma de lo que faltaba). Solo gestión. */}
+                        {canManageTrabajos() && Number(a.material_faltas) > 0 && (
+                          <div className="mt-1">
+                            <span className="badge-red whitespace-nowrap" data-testid="falta-material"
+                                  title="En la revisión de material faltaba algo. En el detalle, qué y por qué">
+                              Falta material
+                            </span>
+                          </div>
+                        )}
                         {a.revisar_fin_evento && (
                           <div className="mt-1">
                             <span className="badge-red whitespace-nowrap"
