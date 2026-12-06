@@ -287,7 +287,22 @@ importarse) **rehace también los mocks** de `config/database` y `web-push`, as�
 que hay que recapturarlos tras cada carga o las aserciones miran a un espía
 huérfano. `config/database.test.js` fija el contrato de fechas
 (pool y sesión en UTC) y para eso hace `jest.unmock` del módulo, que `setup.js`
-mockea para todos los demás.
+mockea para todos los demás. `config/sinRelojDeMysql.test.js` (2026-12) recorre
+`backend/src` y falla si aparece un `NOW()`, `CURDATE()`, `UTC_TIMESTAMP()`…
+en el SQL; `CURRENT_TIMESTAMP` solo pasa como `DEFAULT`/`ON UPDATE`/`STARTS`.
+Quedan 8 columnas `DATETIME` con `DEFAULT CURRENT_TIMESTAMP` (`created_at` de
+`audit_logs`, `error_logs`, `incidencia_comentarios`, `push_subscriptions`, y
+`created_at`/`updated_at` de `vehicle_incidencias` y `vehicle_revisiones`). **Se
+dejan como están, a propósito:** por el pool guardan UTC aunque el servidor
+MySQL cambiara de zona (la sesión se fija a `+00:00`; probado en una MySQL
+aislada con global `+01:00`: el pool sale bien y solo una conexión suelta se
+desplaza 60 min), y PRO ya corre en `+00:00` global y de sistema (comprobado
+2026-12-06; los datos de esas tablas casan con `audit_logs`). Ponerlas desde
+Node en cada INSERT sería churn sin ganancia. El riesgo que queda es una
+escritura **fuera del pool** en una MySQL que no esté en UTC.
+`scripts/seed-local.js` usa ya `fecha.utils`; `reset-password.js` mantiene un
+`NOW()` sobre `refresh_tokens.revoked_at`, que es `TIMESTAMP` y por tanto sale
+bien con cualquier zona.
 
 **Umbrales de cobertura** (`jest.config.js`): 85 % sentencias/líneas/funciones
 y 80 % ramas, globales. Fallar el umbral **rompe el build**, así que un fichero
