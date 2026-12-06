@@ -4,7 +4,9 @@
  *
  * Dos tipos de conversación: `trabajo` (una por trabajo, la ven quienes están
  * en él, `FILTRO_CHAT`, y Administración) y `administracion` (una por
- * empleado: él y todo Administración). Todo `req.user` entra como `user`.
+ * empleado: él y todo Administración). Los de Administración también son
+ * empleados (10.2.0): tienen su propio chat con Administración, que ven los
+ * demás administradores, y reciben las difusiones. Todo `req.user` entra como `user`.
  *
  * Reglas que no se deducen del código:
  *  - Sin acceso = `null` → el controlador responde 404, no 403: todo 403 se
@@ -89,6 +91,7 @@ function formatearMensaje(user, tipo, r) {
     autor: autorVisible(user, tipo, r),
     propio: r.autor_id != null && r.autor_id === user.id,
     como_administracion: Number(r.como_administracion) === 1,
+    difusion: r.difusion_id != null,
     created_at: r.created_at,
   };
 }
@@ -117,7 +120,8 @@ async function accesoConversacion(user, conversacionId) {
     return {
       conv, trabajo: null, empleado, cerrado: false,
       puedeEscribir: activo,
-      comoAdministracion: admin,
+      // En SU chat un admin escribe como empleado, no como Administración
+      comoAdministracion: admin && conv.empleado_id !== user.id,
       motivoSoloLectura: activo ? null : 'Este usuario está dado de baja: el chat es de solo lectura',
     };
   }
@@ -170,23 +174,18 @@ async function abrirDeTrabajo(user, trabajoId) {
 
 /**
  * Get-or-create del chat de un empleado con Administración.
- * Empleado: el suyo (`empleadoId` ausente o el propio). Administración: el de
- * `empleadoId`, que no puede ser de Administración. `{ id }` o `null`.
+ * Cualquiera: el suyo (`empleadoId` ausente o el propio; también un admin).
+ * Administración: además el de cualquier usuario, admins incluidos. `{ id }` o `null`.
  */
 async function abrirAdministracion(user, empleadoId) {
   const admin = esAdministracion(user);
   let objetivo;
-  if (admin) {
-    if (!empleadoId) return null;
+  if (admin && empleadoId && Number(empleadoId) !== user.id) {
+    // El de cualquier usuario, también el de otro administrador
     const [us] = await query(
       'SELECT id FROM users WHERE id = ? AND deleted_at IS NULL', [empleadoId]);
-    if (!us[0] || us[0].id === user.id) return null;
-    const [roles] = await query(
-      `SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-        WHERE ur.user_id = ? AND r.nombre IN (${ROLES_ADMINISTRACION_CHAT.map(() => '?').join(',')}) LIMIT 1`,
-      [empleadoId, ...ROLES_ADMINISTRACION_CHAT]);
-    if (roles[0]) return null;
-    objetivo = empleadoId;
+    if (!us[0]) return null;
+    objetivo = us[0].id;
   } else {
     if (empleadoId && Number(empleadoId) !== user.id) return null;
     objetivo = user.id;
@@ -292,7 +291,8 @@ async function listar(user, { vista } = {}) {
       `SELECT c.id AS conversacion_id, c.empleado_id, c.ultimo_mensaje_at, ${SQL_ULTIMO},
               e.nombre AS emp_nombre, e.apellidos AS emp_apellidos, e.activo AS emp_activo, e.deleted_at AS emp_deleted_at,
               (SELECT COUNT(*) FROM chat_mensajes nm
-                WHERE nm.conversacion_id = c.id AND nm.como_administracion = 0
+                WHERE nm.conversacion_id = c.id
+                  AND (nm.como_administracion = 0 OR c.empleado_id = ?)
                   AND nm.id > COALESCE(cl.ultimo_leido_id, 0)
                   AND (nm.autor_id IS NULL OR nm.autor_id <> ?)) AS no_leidos
          FROM chat_conversaciones c
@@ -301,8 +301,8 @@ async function listar(user, { vista } = {}) {
          ${JOIN_ULTIMO}
         WHERE c.tipo = 'administracion'
         ORDER BY (no_leidos > 0) DESC, c.ultimo_mensaje_at DESC, e.apellidos ASC, e.nombre ASC`,
-      [uid, uid]);
-    return rows.map(r => ({
+      [uid, uid, uid]);
+    const lista = rows.map(r => ({
       conversacion_id: r.conversacion_id,
       tipo: 'administracion',
       empleado_id: r.empleado_id,
@@ -311,6 +311,13 @@ async function listar(user, { vista } = {}) {
       no_leidos: Number(r.no_leidos) || 0,
       empleado_activo: Number(r.emp_activo) === 1 && r.emp_deleted_at == null,
     }));
+    // Su propio chat con Administración, fijo arriba (aunque aún no exista)
+    const i = lista.findIndex(c => c.empleado_id === uid);
+    const propio = i >= 0 ? lista.splice(i, 1)[0] : {
+      conversacion_id: null, tipo: 'administracion', empleado_id: uid,
+      ultimo_mensaje: null, no_leidos: 0, empleado_activo: true,
+    };
+    return [{ ...propio, titulo: 'Administración (tu chat)' }, ...lista];
   }
 
   if (v === 'trabajos') {
@@ -353,7 +360,7 @@ async function mensajes(user, conversacionId, { antes, despues } = {}) {
   if (!acc) return null;
 
   const tope = CHAT_PAGINA + 1; // uno de más para saber si hay más
-  let sql = `SELECT m.id, m.texto, m.autor_id, m.como_administracion, m.created_at, u.nombre, u.apellidos
+  let sql = `SELECT m.id, m.texto, m.autor_id, m.como_administracion, m.difusion_id, m.created_at, u.nombre, u.apellidos
                FROM chat_mensajes m LEFT JOIN users u ON u.id = m.autor_id
               WHERE m.conversacion_id = ?`;
   const params = [conversacionId];
@@ -381,9 +388,11 @@ async function mensajes(user, conversacionId, { antes, despues } = {}) {
       tipo: acc.conv.tipo,
       titulo: acc.conv.tipo === 'trabajo'
         ? trabajo.nombre
-        : (esAdministracion(user) ? nombreCompleto(acc.empleado || {}) : 'Administración'),
+        : (esAdministracion(user) && acc.conv.empleado_id !== user.id
+          ? nombreCompleto(acc.empleado || {}) : 'Administración'),
       puede_escribir: acc.puedeEscribir,
       solo_lectura: !acc.puedeEscribir,
+      motivo_solo_lectura: acc.motivoSoloLectura || null,
       se_borra_at: acc.cerrado ? seBorraEl(acc.conv.archivada_at) : null,
     };
     if (acc.conv.tipo === 'administracion' && acc.empleado) {
@@ -552,8 +561,8 @@ async function noLeidos(user) {
        LEFT JOIN chat_lecturas cl ON cl.conversacion_id = c.id AND cl.user_id = ?
       WHERE m.id > COALESCE(cl.ultimo_leido_id, 0)
         AND (m.autor_id IS NULL OR m.autor_id <> ?)
-        ${admin ? 'AND m.como_administracion = 0' : 'AND c.empleado_id = ?'}`,
-    admin ? [uid, uid] : [uid, uid, uid]);
+        ${admin ? 'AND (m.como_administracion = 0 OR c.empleado_id = ?)' : 'AND c.empleado_id = ?'}`,
+    [uid, uid, uid]);
   const [deTrabajos] = await query(
     `SELECT COUNT(*) AS n
        FROM chat_mensajes m
@@ -572,13 +581,10 @@ async function noLeidos(user) {
 // Difusión
 // ============================================================
 
-const SQL_NO_ADMIN = `NOT EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
-                                    WHERE ur.user_id = u.id
-                                      AND r.nombre IN (${ROLES_ADMINISTRACION_CHAT.map(() => '?').join(',')}))`;
-
 /**
- * «Mensaje a todos»: una copia en el chat individual de cada empleado activo
- * sin rol de Administración (incluidos los sin rol). `{ destinatarios }`.
+ * «Mensaje a todos»: una copia en el chat individual con Administración de
+ * cada usuario activo menos el autor, administradores incluidos (10.2.0:
+ * antes solo a los que no eran de Administración). `{ destinatarios }`.
  */
 async function difundir(user, texto) {
   if (user.impersonadoPor) {
@@ -587,7 +593,6 @@ async function difundir(user, texto) {
   if (!esAdministracion(user)) throw new ChatError(403, 'Solo Administración puede mandar un mensaje a todos');
   const limpio = limpiarTexto(texto);
   const t = ahora();
-  const roles = ROLES_ADMINISTRACION_CHAT;
 
   const { difusionId, destinatarios } = await transaction(async (conn) => {
     const [dif] = await conn.query(
@@ -597,14 +602,14 @@ async function difundir(user, texto) {
     await conn.query(
       `INSERT IGNORE INTO chat_conversaciones (tipo, empleado_id, created_at)
        SELECT 'administracion', u.id, ? FROM users u
-        WHERE u.activo = 1 AND u.deleted_at IS NULL AND ${SQL_NO_ADMIN}`,
-      [t, ...roles]);
+        WHERE u.activo = 1 AND u.deleted_at IS NULL AND u.id <> ?`,
+      [t, user.id]);
     const [msgs] = await conn.query(
       `INSERT INTO chat_mensajes (conversacion_id, autor_id, como_administracion, difusion_id, texto, created_at)
        SELECT c.id, ?, 1, ?, ?, ?
          FROM chat_conversaciones c JOIN users u ON u.id = c.empleado_id
-        WHERE c.tipo = 'administracion' AND u.activo = 1 AND u.deleted_at IS NULL AND ${SQL_NO_ADMIN}`,
-      [user.id, difusionId, limpio, t, ...roles]);
+        WHERE c.tipo = 'administracion' AND u.activo = 1 AND u.deleted_at IS NULL AND u.id <> ?`,
+      [user.id, difusionId, limpio, t, user.id]);
     await conn.query(
       `UPDATE chat_conversaciones c JOIN chat_mensajes m ON m.conversacion_id = c.id AND m.difusion_id = ?
           SET c.ultimo_mensaje_id = m.id, c.ultimo_mensaje_at = ?
