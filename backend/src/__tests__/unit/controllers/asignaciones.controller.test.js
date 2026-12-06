@@ -30,9 +30,10 @@ jest.mock('../../../services/avisosAsignacion.service', () => ({
 const {
   listAsignaciones, listAlarmas, getAsignacion, createAsignacion, updateAsignacion,
   catalogoMaterial, deleteAsignacion, activarAsignacion, registrarLlegada, registrarFinServicio, finalizarAsignacion, uploadEvidencia,
-  crearIncidenciaDesdeAsignacion, rolEnAsignacion, esCoordinador, leerMiembros,
+  crearIncidenciaDesdeAsignacion, rolEnAsignacion, esCoordinador,
   registrarRevisionInicio, productosRevision,
 } = require('../../../controllers/asignaciones.controller');
+const { leerMiembros } = require('../../../services/asignaciones.service');
 const avisos = require('../../../services/avisosAsignacion.service');
 const { deleteFile } = require('../../../middleware/upload.middleware');
 const { logAudit } = require('../../../services/auditoria.service');
@@ -355,7 +356,7 @@ describe('asignaciones.controller', () => {
       });
 
       it('en SQL (listado, «A revisar» e informe), la misma regla', () => {
-        const { SQL_REVISAR_FIN_EVENTO } = require('../../../controllers/asignaciones.controller');
+        const { SQL_REVISAR_FIN_EVENTO } = require('../../../services/revisionFinEvento.service');
         // Las dos ramas de «pegado» (evento y jornadas) excluyen las de solo personal
         expect(SQL_REVISAR_FIN_EVENTO.match(/al\.solo_personal = 0\s+AND al\.finalizado_at <=/g)).toHaveLength(2);
         expect(SQL_REVISAR_FIN_EVENTO.match(/THEN 'pegado'/g)).toHaveLength(2);
