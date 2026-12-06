@@ -115,7 +115,7 @@ async function test(req, res, next) {
     const resumen = await push.notificarUsuario(req.user.id, {
       titulo: 'Aviso de prueba',
       cuerpo: 'Si has oído esto, los avisos funcionan en este dispositivo.',
-      url:    '/mis-asignaciones',
+      url:    '/perfil',
       // Tag FIJO, no uno por envío. Con un tag distinto cada vez las pruebas se
       // apilan en la bandeja y Android deja de alertar de las siguientes del
       // montón; con el mismo tag (y `renotify` en el service worker) la nueva

@@ -309,7 +309,7 @@ const PERMISOS_V55 = [
   ['ver_informes',         'Informes para administración'],
   ['ver_facturas',         'Facturas de proveedores y de mantenimiento'],
   ['gestionar_almacen',    'Almacén de material'],
-  ['ver_mapa_flota',       'Mapa de flota y recorridos (además del flag menu_flota)'],
+  ['ver_mapa_flota',       'Mapa de flota y recorridos'],
   ['inicio_en_trabajos',   'Entrar en la app por la lista de Trabajos'],
   ['ver_panel_gestion',    'Menú de gestión, Dashboard y lista de Trabajos'],
   ['reponer_material',     'Reposición del material gastado'],
