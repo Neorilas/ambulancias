@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
@@ -57,30 +57,36 @@ const ultimaCarga = () => act(() => trabajosService.listCalendario.mock.results.
 
 describe('TrabajoList: el calendario sobrevive a abrir un trabajo', () => {
   beforeEach(() => {
+    // Solo Date: userEvent y las promesas siguen con relojes reales. Las 10:00 UTC
+    // son el mismo día en Madrid y en UTC.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-15T10:00:00Z'));
     vi.clearAllMocks();
     trabajosService.list.mockResolvedValue({ data: [], pagination: { total: 0, totalPages: 1 } });
   });
 
+  afterEach(() => vi.useRealTimers());
+
   it('«‹» desde la ficha vuelve al calendario, al mismo día, y no a la lista', async () => {
     const user = userEvent.setup();
-    // Hoy, en la hora del dispositivo: es el mes que abre el calendario
-    const hoy = new Date();
-    const a = (h) => new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate(), h).toISOString();
+    // Hoy (fijado en beforeEach): 15 de septiembre de 2026, el mes que abre el calendario
+    const a = (h) => new Date(2026, 8, 15, h).toISOString();
     trabajosService.listCalendario.mockResolvedValue([
       { id: 5, nombre: 'Maratón', identificador: 'T-5', estado: 'programado', fecha_inicio: a(10), fecha_fin: a(12) },
     ]);
 
     montar('/trabajos');
-    await user.click(await screen.findByRole('button', { name: 'Calendario' }));
+    await act(() => trabajosService.list.mock.results[0].value);
+    await user.click(screen.getByRole('button', { name: 'Calendario' }));
     await ultimaCarga();
-    await user.click(screen.getByRole('button', { name: String(hoy.getDate()) }));
+    await user.click(screen.getByRole('button', { name: '15' }));
     await user.click(screen.getByRole('button', { name: /Maratón/ }));
     expect(screen.getByText('ficha /trabajos/5')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '‹ volver' }));
     await ultimaCarga();
     expect(screen.getByRole('button', { name: 'Calendario' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: String(hoy.getDate()) })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '15' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: /Maratón/ })).toBeInTheDocument();
 
     // Mirar el calendario no deja rastro en el historial: un «atrás» más
@@ -133,11 +139,10 @@ describe('TrabajoList: el calendario sobrevive a abrir un trabajo', () => {
 
   it('un mes o un día mal formados en la URL se ignoran', async () => {
     trabajosService.listCalendario.mockResolvedValue([]);
-    const hoy = new Date();
 
     montar('/trabajos?vista=calendario&mes=2026-13&dia=2026-02-30');
     await ultimaCarga();
-    expect(trabajosService.listCalendario).toHaveBeenCalledWith({ year: hoy.getFullYear(), month: hoy.getMonth() + 1 });
+    expect(trabajosService.listCalendario).toHaveBeenCalledWith({ year: 2026, month: 9 });
     expect(screen.queryByRole('button', { pressed: true, name: /^\d+$/ })).not.toBeInTheDocument();
   });
 });
