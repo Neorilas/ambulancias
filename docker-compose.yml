@@ -71,6 +71,12 @@ services:
       # ── CORS ─────────────────────────────────────────────────────────────────
       CORS_ORIGIN: ${CORS_ORIGIN}
 
+      # ── Versión mínima de la app (contrato front/back) ──────────────────────
+      # Vacía = no se exige nada. Con valor (p. ej. 9.3.0), toda app por debajo
+      # recibe 426 APP_DESACTUALIZADA y se le pide recargar. Se sube en el .env
+      # del servidor para poder retirar un formato viejo (MAPA_CODIGO §9).
+      APP_VERSION_MINIMA: ${APP_VERSION_MINIMA:-}
+
       # ── Avisos Web Push (VAPID) ─────────────────────────────────────────────
       # Salen del .env del servidor, que NO está en el repo (es público). Se
       # generan una sola vez por entorno con `npx web-push generate-vapid-keys`

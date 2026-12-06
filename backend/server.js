@@ -17,6 +17,7 @@ const path     = require('path');
 const { testConnection } = require('./src/config/database');
 const routes            = require('./src/routes/index');
 const { errorHandler, notFound } = require('./src/middleware/error.middleware');
+const { tokenVersionApp } = require('./src/middleware/versionApp.middleware');
 const logger            = require('./src/utils/logger.utils');
 
 const app  = express();
@@ -49,7 +50,7 @@ app.use(helmet({
 app.use(cors({
   origin:      process.env.CORS_ORIGIN?.split(',') || 'http://localhost:5173',
   methods:     ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-App-Version'],
   credentials: true,
   // El frontend vive en vapss.net y la API en api.vapss.net, así que toda
   // llamada con Authorization lleva antes su preflight. Sin maxAge el
@@ -63,7 +64,11 @@ app.use(cors({
 app.use(compress());
 
 // Logging HTTP
-app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev', {
+// Al final de cada línea, la versión de la app que llama (X-App-Version, «-»
+// si no la manda): para medir cuántas apps viejas quedan antes de subir
+// APP_VERSION_MINIMA (versionApp.middleware.js).
+morgan.token('version-app', tokenVersionApp);
+app.use(morgan(process.env.NODE_ENV === 'production' ? ':remote-addr - :remote-user [:date[clf]] ":method :url HTTP/:http-version" :status :res[content-length] ":referrer" ":user-agent" app=:version-app' : 'dev', {
   stream: { write: (msg) => logger.http(msg.trim()) },
 }));
 

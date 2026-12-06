@@ -49,7 +49,7 @@ equipo de 0..N personas que ve la ficha. Listo pero oculto tras los flags
 ### 2.1 Cadena de una petición
 
 `server.js` → helmet/cors/compress/morgan/json → `/uploads` estático →
-`routes/index.js` (aplica `apiLimiter`, monta `/auth /users /vehicles /trabajos
+`routes/index.js` (aplica `apiLimiter` y `exigirVersionMinima` (§2.3), monta `/auth /users /vehicles /trabajos
 /asignaciones /admin /features /push /flota /informes /facturas /almacen /reposicion`) → `routes/*.routes.js` (middleware por ruta) →
 `controllers/*.controller.js` → `config/database.js` (`query`) → MySQL.
 Errores: `middleware/error.middleware.js` (5xx van a `error_logs`, origen
@@ -133,6 +133,7 @@ de los listados, cuatro parámetros). El estado derivado vive en
 | `ownership.middleware.js` | `tieneElVehiculoAsignado`, `requireVehicleUploadAccess`, `requireTrabajoEvidenciaAccess`, `requireAsignacionEvidenciaAccess` | Quién puede subir fotos a qué. Solo cuentan los **responsables**: nunca el personal de una asignación ni el equipo de un trabajo. En trabajos se mira el estado de la fila `trabajo_vehiculos`, no el del trabajo. Van antes de `processAndSave`: un 403 no deja la foto huérfana en disco |
 | `upload.middleware.js` | Multer (memoria) + Sharp. `subirPdf(campo)` es el gemelo de `subirImagen` para las facturas (§2.8): sin Sharp y **sin `fileFilter`**, el PDF lo valida el controlador por su cabecera | Límites en `constants.UPLOAD`. **multer 2.x** desde 2026-10-04: la 1.4.5-lts tenía caídas del proceso con un multipart roto, y `npm audit` no las veía porque una versión prerelease no casa con el rango de los avisos (test `integration/subida-multipart.test.js`). Las rutas usan `subirImagen(campo)`, no `multerUpload.single`: convierte en **400** lo que no es `MulterError` (multipart mal formado, cuerpo cortado, petición abortada), que salía de busboy como `Error` genérico y acababa en 500 y en `error_logs` como fallo del servidor — una vía para llenar la tabla saltándose el tope de `/errores-cliente`. Detrás va siempre `reabrirContexto` (§6.3) |
 | `rateLimiter.middleware.js` | `apiLimiter`, login, `uploadLimiter`, `pushLimiter`, `cspReportLimiter`, `erroresClienteLimiter` | Límite **por usuario**, no por IP. `cspReportLimiter` es por IP, con cupo propio y **antes** de `apiLimiter`: los informes CSP llegan sin token y no pueden gastar el cupo anónimo de la IP (dejaría sin login a los técnicos de esa red) |
+| `versionApp.middleware.js` | `exigirVersionMinima`, `tokenVersionApp` (morgan) | Contrato de versión con la app (2026-12-06, v9.3.0). Montado en `routes/index.js` tras `apiLimiter`. Lee `X-App-Version` y la compara con `APP_VERSION_MINIMA` (env, **leída en cada petición**). Vacía = no exige nada (el valor por defecto). Por debajo → **426** `{ code: 'APP_DESACTUALIZADA', version_minima }`. **Sin cabecera o ilegible cuenta como «muy vieja»**, pero solo con la mínima puesta: las apps de antes de v9.3.0 no la mandan, y son justo las que hay que echar. Comparación numérica (`9.10.0` > `9.2.0`), sufijos `-beta`/`+x` ignorados. Exentas (`EXENTAS`): `/csp-report`, `/errores-cliente` (los errores de una app vieja interesan), `/auth/logout`, y los `OPTIONS`; `/health` vive fuera del router. La actualización en sí no pasa por la API (el SW sale del hosting del front). Cómo se usa, §9 |
 | `auditoria403.middleware.js` | `auditarAccesosDenegados` | Montado en `routes/index.js` tras `apiLimiter`: **todo** 403 a un usuario autenticado se audita como `access_denied` (con el `message` como `motivo`), también los que decide el controlador. `requirePermission`/`requireFeature` auditan con más detalle y marcan `req._accesoDenegadoAuditado` para no duplicar |
 | `features.middleware.js` | `requireFeature(key)`, `featureActiva(key)` | Feature flags como control de acceso REAL, no solo como menú. superadmin bypassa; un fallo de BD **deniega**; el 403 se audita como `access_denied` |
 | `validate.middleware.js` | wrapper de express-validator | |
@@ -1386,6 +1387,23 @@ prueba `__tests__/component/components/Sidebar.test.jsx`.
 `services/api.js`: instancia axios, adjunta el token, refresca en 401 y
 reintenta. Todos los servicios cuelgan de ella.
 
+**Contrato de versión (2026-12-06, v9.3.0).** El interceptor de petición pone
+`X-App-Version` = `VERSION_APP` (`utils/version.js`) en **todas** las
+peticiones, y el refresco (`axios.post` directo, fuera de la instancia) la
+lleva a mano. Si el backend contesta **426 `APP_DESACTUALIZADA`**
+(§2.3): no se reintenta ni se reporta, el error sale con
+`esAppDesactualizada`, y `utils/appDesactualizada.js` pide al SW que busque
+versión nueva (si la hay se instala sola y `SWUpdater` recarga, como siempre)
+y lanza el evento `app-desactualizada`, que pinta
+`components/common/AvisoAppDesactualizada` (montado en `App.jsx` junto a
+`SWUpdater`, también en el login): «Hay una versión nueva» con «Recargar»
+(`recargarConVersionNueva`: `update()` + `SKIP_WAITING` + `reload`). **No
+cierra la sesión**: un 426 en el refresco tampoco pasa por `clearAuth`, la
+versión nueva sigue con el mismo token. **Trampa:** la cabecera tiene que
+estar en `allowedHeaders` del `cors` de `server.js`; si no, el preflight
+falla y el navegador bloquea **todas** las peticiones desde `app.vapss.net`
+(otro origen). Una cabecera nueva de la app, lo mismo.
+
 **Trampa: con mala cobertura, la sesión se quedaba colgada** (incidente
 2026-09-27). El refresco va con `axios.post` directo, no con la instancia,
 así que **no hereda su `timeout: 30000`**. Por eso lleva el suyo,
@@ -1526,7 +1544,7 @@ reloj del móvil adelantado, como mucho se refresca una vez de más por foto.
 | `components/camera/` | `CameraCapture` (orden forzado de fotos) + `PhotoSilhouette` + `useCameraStream` (stream, orientación, flash/linterna, gran angular en exteriores) + la revisión de cada foto: `analizarFoto` (Blob → píxeles) y `detectorVehiculo` (carga de TensorFlow y del modelo). Ver §3.5. **Solo en `npm run dev`**: botón «Saltar fotos (local)» (`fotosDePrueba.js`), ver §3.6 |
 | `utils/calidadFoto.js`, `utils/encuadreVehiculo.js` | Lo que DECIDE si una foto merece aviso (borrosa, movida, oscura, quemada / ambulancia cortada, lejos o ausente). Puro, sin navegador, con tests. §3.5 |
 | `components/flota/MapaLeaflet.jsx` | El mapa. **Leaflet a pelo, sin `react-leaflet`**: la 5.x exige React 19 y aquí vamos por el 18, así que habría que quedarse clavado en la 4.x hasta migrar React, y lo que necesita esta pantalla son tres llamadas. El mapa se crea UNA vez, los marcadores se reutilizan por clave (recrearlos cerraría el popup que el usuario tuviera abierto) y el encuadre automático se hace **solo la primera vez**: rehacerlo en cada refresco daría un salto cada 30 s. Teselas de OpenStreetMap, sin clave; la atribución no es opcional, es la condición de uso |
-| `components/common/` | `Modal`, `ConfirmDialog`, `StatusBadge`, `LoadingSpinner`, `Toast`, `InstallPWAButton`, `SWUpdater`, `ProtectedRoute`, `ComentariosIncidencia`, `VehicleExpirationAlerts`, `AvisosPush`, `AlarmaSinIniciar` (§2.5) |
+| `components/common/` | `Modal`, `ConfirmDialog`, `StatusBadge`, `LoadingSpinner`, `Toast`, `InstallPWAButton`, `SWUpdater`, `AvisoAppDesactualizada` (426, §3.3), `ProtectedRoute`, `ComentariosIncidencia`, `VehicleExpirationAlerts`, `AvisosPush`, `AlarmaSinIniciar` (§2.5) |
 | `components/common/VehicleExpirationAlerts.jsx` | Las alertas flotantes de caducidad (abajo a la derecha, solo admin/superadmin). **Arrancan plegadas** (2026-10-17, pedido del usuario: tapaban la pantalla en cada carga): solo se ven «Gestionar» y el botón rojo `bg-bad-600` «Ver N alertas»; las tarjetas salen al pulsarlo. El plegado vive en memoria, no en `localStorage`: cada recarga vuelve a plegarlas, y como `Layout` no se desmonta al navegar, lo abierto sigue abierto entre páginas |
 | `components/common/AvisosPush.jsx` | Además del alta/baja, el bloque plegable «¿Suena demasiado flojo o llega tarde?»: `AjustesDelTelefono` elige entre `AjustesIPhone` y `AjustesAndroid` según `esIOS()`. Son instrucciones del SISTEMA OPERATIVO, no ajustes de la app — están aquí porque el volumen y el tono no se pueden tocar desde el código (§2.5) |
 | `components/common/PermisoCamara.jsx`, `PasosDesbloqueoCamara.jsx` | La tarjeta «Cámara de este dispositivo» del perfil y los pasos para desbloquearla por navegador; los pasos los usa también la pantalla de error de `CameraCapture` (§3.5 «Permiso de cámara») |
@@ -3520,7 +3538,7 @@ solo actúa en el navegador no es un control de acceso.
 
 | Si cambias… | Toca |
 |---|---|
-| La versión que enseña la app | `frontend/package.json` → `version` (se sube a mano con cada cambio: mayor/menor/parche, regla en `CLAUDE.md` → «Versión») → `vite.config.js` la inyecta como `__APP_VERSION__` → `utils/version.js` (`VERSION_APP`, «desarrollo» fuera de Vite) → pie de `components/Layout/Sidebar.jsx`. El backend no la tiene: su `/health` da `commit`, y su `version` es siempre 1.0.0 (`npm_package_version` no existe con `node server.js`). |
+| La versión que enseña la app | `frontend/package.json` → `version` (se sube a mano con cada cambio: mayor/menor/parche, regla en `CLAUDE.md` → «Versión») → `vite.config.js` la inyecta como `__APP_VERSION__` → `utils/version.js` (`VERSION_APP`, «desarrollo» fuera de Vite) → pie de `components/Layout/Sidebar.jsx`. El backend no la tiene: su `/health` da `commit`, y su `version` es siempre 1.0.0 (`npm_package_version` no existe con `node server.js`). La misma versión viaja en cada petición (`X-App-Version`, §3.3) y el backend puede exigir una mínima (`APP_VERSION_MINIMA`, §2.3 y §9). |
 | La pantalla en la que se entra en la app | Solo `rutaPortada` (`utils/portada.js`), que usa `PortadaInicio` (`App.jsx`). A ella llegan `/`, el `*`, los rebotes de `ProtectedRoute` y el login sin destino (`DESTINO_POR_DEFECTO` de `utils/destinoLogin.js`). No mandar a una ruta que `ProtectedRoute` rechace para ese usuario: bucle (§3.2); el último destino es `/perfil`, sin flag, y si falló la carga de flags la portada enseña el error. Una ruta nueva candidata a portada se añade también a `__tests__/component/pages/Portada.test.jsx`. La impersonación («Ver como») va aparte, a `/dashboard` (`recargarComoOtraIdentidad`) |
 | Colores grises o un fondo de panel | Si debe seguir el tema oscuro: variables de `index.css` (`:root` y `html[data-tema="oscuro"]`) + escalas de `tailwind.config.js`; paneles con `bg-superficie`. Reiniciar `npm run dev` tras tocar la config (§3.4 «Tema oscuro») |
 | Las facturas (un campo, quién las ve, el popup de subida) | Backend: `facturas.controller` (`COLUMNAS` + `DESDE`, nunca `SELECT *`) y `facturas.routes` (`ocultarSalvoRoles`). Frontend: `components/facturas/SubirFactura.jsx` lo usan **dos sitios**, la pantalla `Facturas` (proveedores) y la ficha del vehículo (`TabRevisiones`, mantenimiento, cargado con `lazy()`); lo compartido en `utils/facturas.js`. Quién las ve en la ficha va por rol (`veFacturas` en `VehicleHistory`), igual que el backend. Un chunk nuevo solo de administración, a `globIgnores` de `vite.config.js` (§2.8) |
@@ -3608,6 +3626,23 @@ solo actúa en el navegador no es un control de acceso.
 | Cabeceras o caché de la PWA (`.htaccess`) | Lo mismo en `deploy/app-web/Caddyfile`, que sirve `app.vapss.net` desde el Hetzner (§9, «Dos direcciones»). Probarlo en local con `docker run caddy:2-alpine` montando `deploy/app-web` y `dist-app` |
 
 ## 9. Entornos y despliegue
+
+**Versión mínima de la app (`APP_VERSION_MINIMA`, desde 2026-12-06,
+v9.3.0).** Front y back se despliegan por separado y una PWA abierta puede
+seguir días con una versión vieja; por eso el backend arrastra formatos
+antiguos (`user_id` suelto en `leerMiembros`, `coordinador_user_id` en
+`leerCoordinadores`…). Para retirar uno:
+1. Publicar el frontend que ya no lo manda y apuntar su versión (p. ej. 9.5.0).
+2. Medir cuántas apps viejas quedan: cada línea del log de morgan en PRO
+   acaba en `app=<versión>` (`app=-` = app de antes de v9.3.0 u otro cliente),
+   `docker logs ambulancia-backend --since 24h | grep -o 'app=[^ ]*' | sort | uniq -c`.
+3. Poner `APP_VERSION_MINIMA=9.5.0` en el `.env` del servidor (lo pasa
+   `docker-compose.yml`) y recrear el contenedor del backend. Desde ahí, una
+   app por debajo recibe 426 y se le pide recargar (§3.3).
+4. Solo entonces quitar el formato viejo del backend.
+Vacía (lo normal) = no se exige nada. **Ojo, sin cabecera = muy vieja**: con
+la mínima puesta, cualquier cliente que no mande `X-App-Version` (un `curl`,
+un script) recibe 426 salvo en las rutas exentas (§2.3).
 
 `develop → PRE`, `master → PRODUCCIÓN`. Workflows:
 `.github/workflows/deploy-backend.yml` (empaqueta `backend database

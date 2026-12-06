@@ -11,6 +11,7 @@ const { recibirInforme } = require('../controllers/csp.controller');
 const { recibirErrores } = require('../controllers/erroresCliente.controller');
 const { authenticate }   = require('../middleware/auth.middleware');
 const { auditarAccesosDenegados } = require('../middleware/auditoria403.middleware');
+const { exigirVersionMinima } = require('../middleware/versionApp.middleware');
 
 const authRoutes     = require('./auth.routes');
 const usersRoutes    = require('./users.routes');
@@ -40,6 +41,12 @@ router.post('/csp-report',
 
 // Aplicar rate limit global a toda la API
 router.use(apiLimiter);
+
+// Versión mínima de la app (APP_VERSION_MINIMA; vacía = no exige nada). Por
+// debajo, 426 APP_DESACTUALIZADA. Tras el limitador, para que no sea una
+// puerta sin cupo; /csp-report ya ha salido arriba y /errores-cliente y
+// /auth/logout están exentos (versionApp.middleware.js).
+router.use(exigirVersionMinima);
 
 // Todo 403 a un usuario autenticado queda en la auditoría (access_denied)
 router.use(auditarAccesosDenegados);

@@ -67,6 +67,12 @@ describe('api service', () => {
       expect(result.headers.Authorization).toBe('Bearer test-token');
     });
 
+    it('manda la versión de la app en X-App-Version, con o sin sesión', () => {
+      expect(reqFulfilled({ headers: {} }).headers['X-App-Version']).toBe('desarrollo');
+      localStorage.setItem(PREFIJO + 'accessToken', 'test-token');
+      expect(reqFulfilled({ headers: {} }).headers['X-App-Version']).toBe('desarrollo');
+    });
+
     it('does not add Authorization when no token', () => {
       const config = { headers: {} };
       const result = reqFulfilled(config);
@@ -312,7 +318,7 @@ describe('api service', () => {
       expect(axios.post).toHaveBeenCalledWith(
         expect.stringContaining('/auth/refresh'),
         { refreshToken: 'rt' },
-        { timeout: REFRESH_TIMEOUT_MS },
+        { timeout: REFRESH_TIMEOUT_MS, headers: { 'X-App-Version': 'desarrollo' } },
       );
     });
 
@@ -359,6 +365,49 @@ describe('api service', () => {
       await expect(resRejected(error)).rejects.toBe(error);
       expect(error.esLimiteDePeticiones).toBe(true);
       expect(error.response.data.message).toContain('15 minutos');
+    });
+
+    it('un 426 APP_DESACTUALIZADA avisa, no reintenta ni reporta, y no toca la sesión', async () => {
+      localStorage.setItem(PREFIJO + 'accessToken', 'at');
+      localStorage.setItem(PREFIJO + 'refreshToken', 'rt');
+      const aviso = vi.fn();
+      window.addEventListener('app-desactualizada', aviso);
+      api.mockClear();
+      const { appDesactualizada } = await import('../../../utils/appDesactualizada.js');
+
+      const error = {
+        response: { status: 426, data: { code: 'APP_DESACTUALIZADA' } },
+        config: { url: '/vehicles', headers: {} },
+      };
+      await expect(resRejected(error)).rejects.toBe(error);
+      expect(error.esAppDesactualizada).toBe(true);
+      expect(appDesactualizada()).toBe(true);
+      expect(aviso).toHaveBeenCalledTimes(1);
+      expect(api).not.toHaveBeenCalled();
+      expect(localStorage.getItem(PREFIJO + 'accessToken')).toBe('at');
+      window.removeEventListener('app-desactualizada', aviso);
+    });
+
+    it('un 426 sin el código del contrato se trata como cualquier error', async () => {
+      const error = { response: { status: 426, data: {} }, config: { url: '/x', headers: {} } };
+      await expect(resRejected(error)).rejects.toBe(error);
+      expect(error.esAppDesactualizada).toBeUndefined();
+    });
+
+    it('un 426 en el refresco no cierra la sesión: avisa de la versión nueva', async () => {
+      localStorage.setItem(PREFIJO + 'refreshToken', 'rt-old');
+      localStorage.setItem(PREFIJO + 'accessToken', 'at-old');
+      axios.post.mockRejectedValueOnce(Object.assign(new Error('upgrade'), {
+        response: { status: 426, data: { code: 'APP_DESACTUALIZADA' } },
+      }));
+      const { appDesactualizada } = await import('../../../utils/appDesactualizada.js');
+
+      await expect(resRejected({
+        response: { status: 401 }, config: { url: '/trabajos', headers: {} },
+      })).rejects.toThrow('upgrade');
+      expect(appDesactualizada()).toBe(true);
+      expect(localStorage.getItem(PREFIJO + 'refreshToken')).toBe('rt-old');
+      expect(localStorage.getItem(PREFIJO + 'accessToken')).toBe('at-old');
     });
 
     it('no cierra la sesión cuando el refresh devuelve 429', async () => {

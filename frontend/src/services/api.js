@@ -11,8 +11,17 @@ import {
 } from '../utils/impersonacion.js';
 import { reportarErrorDePeticion } from '../utils/reporteErrores.js';
 import { urlLoginVolviendo } from '../utils/destinoLogin.js';
+import { VERSION_APP } from '../utils/version.js';
+import { esAppDesactualizada, avisarAppDesactualizada } from '../utils/appDesactualizada.js';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
+
+// Contrato de versión con el backend: cada petición dice qué versión de la app
+// la manda, y el backend puede exigir una mínima (APP_VERSION_MINIMA → 426
+// APP_DESACTUALIZADA, utils/appDesactualizada.js). Va también en el refresco,
+// que no pasa por la instancia. Tiene que estar en `allowedHeaders` del cors
+// de backend/server.js: si no, el navegador bloquea todo desde app.vapss.net.
+export const CABECERA_VERSION = 'X-App-Version';
 
 // El refresco va con axios «a pelo» (fuera de la instancia, para no pasar por
 // su propio interceptor) y por eso no hereda el timeout de abajo. Sin uno
@@ -56,6 +65,7 @@ export function tokenCaducaPronto(token, ahoraMs = Date.now()) {
 // ── Request interceptor: añadir Authorization header ──────────────────────
 api.interceptors.request.use(
   (config) => {
+    config.headers[CABECERA_VERSION] = VERSION_APP;
     const token = getItem('accessToken');
     if (
       token && config.data instanceof FormData && tokenCaducaPronto(token)
@@ -82,7 +92,8 @@ function refrescar() {
   if (!refrescoEnCurso) {
     refrescoEnCurso = (async () => {
       const { data } = await axios.post(
-        `${API_BASE}/auth/refresh`, { refreshToken: getItem('refreshToken') }, { timeout: REFRESH_TIMEOUT_MS },
+        `${API_BASE}/auth/refresh`, { refreshToken: getItem('refreshToken') },
+        { timeout: REFRESH_TIMEOUT_MS, headers: { [CABECERA_VERSION]: VERSION_APP } },
       );
       const { accessToken, refreshToken: newRefresh } = data.data;
       setItem('accessToken',  accessToken);
@@ -100,8 +111,11 @@ function refrescar() {
         // nada de la sesión, y echar al login a quien está sin cobertura le
         // obliga a teclear la contraseña al recuperarla. Solo un rechazo real
         // del servidor (4xx) cierra la sesión.
+        // Un 426 (app desactualizada) tampoco: la sesión vale, lo que sobra es
+        // la versión; se avisa y la versión nueva sigue con el mismo token.
         const status = refreshErr.response?.status;
-        if (status >= 400 && status < 500 && status !== 429) clearAuth();
+        if (esAppDesactualizada(refreshErr)) avisarAppDesactualizada();
+        else if (status >= 400 && status < 500 && status !== 429) clearAuth();
         throw refreshErr;
       })
       .finally(() => { refrescoEnCurso = null; });
@@ -128,6 +142,14 @@ api.interceptors.response.use(
           `${error.response.data.message || 'Demasiadas solicitudes.'} ` +
           `Vuelve a intentarlo en ${minutos <= 1 ? 'un minuto' : `${minutos} minutos`}.`;
       }
+      return Promise.reject(error);
+    }
+
+    // 426 APP_DESACTUALIZADA: esta versión de la app ya no vale. Ni se
+    // reintenta ni se reporta (no es un fallo); se avisa para recargar.
+    if (esAppDesactualizada(error)) {
+      error.esAppDesactualizada = true;
+      avisarAppDesactualizada();
       return Promise.reject(error);
     }
 
