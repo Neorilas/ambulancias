@@ -40,9 +40,10 @@ no serviría de nada (y alguien puede escribir datos de un paciente).
 - Restaurar un dump deja el chat vacío: es lo esperado. Un dump anterior a la
   v53 no trae tablas de chat y el runner de migraciones las crea al arrancar el
   backend (`CREATE TABLE IF NOT EXISTS`, sin depender de datos de chat).
-- Trampa: el script instalado en el Hetzner es una copia
-  (`/usr/local/sbin/backup-ambulancia.sh`); hasta que se reinstale con este
-  cambio, los dumps siguen llevando el chat entero.
+- Instalado en el Hetzner el 2026-12-06 (sha256 igual al del repo); la
+  versión anterior quedó en `/usr/local/sbin/backup-ambulancia.sh.antes-chat`.
+  Trampa: lo instalado es una copia: cada cambio del script en el repo hay que
+  reinstalarlo a mano (§2).
 
 Ficheros en `scripts/backup/`:
 
