@@ -6,6 +6,8 @@
 #
 # - BD: dump comprimido en ${BACKUP_DIR}/db, se guardan RETENCION_DIAS días en
 #   local y se sube a DESTINO_REMOTO/db.
+# - PDF de las facturas: fuera del dump; cada uno se saca UNA vez a
+#   ${BACKUP_DIR}/facturas/factura_<id>.pdf y se sube a DESTINO_REMOTO/facturas.
 # - Fotos: NO se copian en local (duplicaría el disco y no protege de perderlo);
 #   van directas a DESTINO_REMOTO/uploads, solo las nuevas.
 # - La subida es con rclone a un remoto cifrado (crypt sobre Drive): en Drive
@@ -73,8 +75,8 @@ log "=== backup de ${STACK_NAME} ==="
 # Las facturas van SIN el PDF (decisión del usuario, 2026-12-06): el PDF está
 # en facturas.contenido (MEDIUMBLOB) y era casi todo el peso de cada dump. Van
 # las filas (proveedor, número, fecha, importe, vehículo…) con `contenido`
-# vacío, para que el listado tenga sentido tras restaurar; el PDF no se
-# recupera desde el backup (docs/BACKUPS.md §1.2). mysqldump no sabe saltarse
+# vacío, para que el listado tenga sentido tras restaurar; el PDF se sube
+# aparte, una sola vez por factura (1b, docs/BACKUPS.md §1.2). mysqldump no sabe saltarse
 # una columna: la tabla se ignora en el dump principal y va ANTES, como
 # estructura (--no-data) + INSERTs hechos con QUOTE() columna a columna. La
 # lista de columnas sale de information_schema: las nuevas entran solas.
@@ -175,6 +177,38 @@ else
   log "AVISO: ${BACKEND_C} no responde; los dumps no se podrán descargar desde /admin hasta la próxima pasada" >&2
 fi
 
+# ── 1b. PDF de las facturas, uno por fichero ───────────────────────────────
+# Una factura no se edita nunca (si está mal se borra y se sube otra, con id
+# nueva): basta sacar cada PDF una vez. El fichero local hace de «ya está» y
+# se sube con --ignore-existing, como las fotos. Con LENGTH(contenido) > 0: tras
+# restaurar un dump las filas llegan sin PDF, y esas ya están en el remoto.
+# Se lee en HEX y se decodifica aquí (xxd): el cliente mysql no saca binario
+# limpio. Se comprueba contra `tamano` y la cabecera %PDF- antes de darlo por bueno.
+FACT_DIR="${BACKUP_DIR}/facturas"
+mkdir -p "$FACT_DIR"
+mysql_bd() { # consulta sobre la BD de la app, sin cabeceras, separada por tabuladores
+  docker exec "$MYSQL_C" sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysql -uroot -N -B "$MYSQL_DATABASE" -e "$1"' sh "$1"
+}
+FACT_IDS=""
+if [ -n "$(mysql_bd "SHOW TABLES LIKE 'facturas'")" ]; then
+  FACT_IDS=$(mysql_bd "SELECT id FROM facturas WHERE LENGTH(contenido) > 0 ORDER BY id")
+fi
+FACT_NUEVAS=0
+for id in $FACT_IDS; do
+  case "$id" in *[!0-9]*|'') fallo "id de factura raro: ${id}" ;; esac
+  PDF="${FACT_DIR}/factura_${id}.pdf"
+  [ -s "$PDF" ] && continue
+  TAM=$(mysql_bd "SELECT tamano FROM facturas WHERE id = ${id}")
+  mysql_bd "SELECT HEX(contenido) FROM facturas WHERE id = ${id}" | xxd -r -p > "${PDF}.parcial"
+  [ "$(stat -c %s "${PDF}.parcial")" = "$TAM" ] \
+    || fallo "el PDF de la factura ${id} no cuadra con su tamaño (${TAM} bytes)"
+  [ "$(head -c 5 "${PDF}.parcial")" = "%PDF-" ] \
+    || fallo "lo sacado de la factura ${id} no es un PDF"
+  mv "${PDF}.parcial" "$PDF"
+  FACT_NUEVAS=$((FACT_NUEVAS + 1))
+done
+log "PDF de facturas: ${FACT_NUEVAS} nuevos ($(find "$FACT_DIR" -name 'factura_*.pdf' | wc -l) en ${FACT_DIR})"
+
 # ── 2. Copia fuera del servidor ────────────────────────────────────────────
 if [ -z "$DESTINO_REMOTO" ]; then
   log "AVISO: sin DESTINO_REMOTO. La BD solo está en este disco y las fotos en NINGÚN sitio." >&2
@@ -207,6 +241,15 @@ TAM_LOCAL=$(stat -c %s "$DUMP")
 TAM_REMOTO=$(rclone --config "$RCLONE_CONF" lsf --format s --files-only   "${DESTINO_REMOTO}/db/$(basename "$DUMP")")
 [ "$TAM_REMOTO" = "$TAM_LOCAL" ]   || fallo "el dump de hoy no está en el remoto o no cuadra (${TAM_REMOTO:-nada} frente a ${TAM_LOCAL} bytes)"
 log "BD subida a ${DESTINO_REMOTO}/db/"
+
+subir "${FACT_DIR}/" "${DESTINO_REMOTO}/facturas/"
+# Son pocos: se comprueba que en el remoto están por lo menos todos los locales
+# (puede haber más: los de facturas borradas se quedan, a propósito).
+N_LOCAL=$(find "$FACT_DIR" -name 'factura_*.pdf' | wc -l)
+N_REMOTO=$(rclone --config "$RCLONE_CONF" lsf --files-only "${DESTINO_REMOTO}/facturas/" | grep -c '^factura_[0-9]*\.pdf$' || true)
+[ "$N_REMOTO" -ge "$N_LOCAL" ] \
+  || fallo "en el remoto hay ${N_REMOTO} PDF de facturas y en local ${N_LOCAL}"
+log "PDF de facturas subidos a ${DESTINO_REMOTO}/facturas/ (${N_REMOTO} en el remoto)"
 
 subir "${UPLOADS}/" "${DESTINO_REMOTO}/uploads/"
 log "fotos subidas a ${DESTINO_REMOTO}/uploads/ ($(du -sh "$UPLOADS" | cut -f1) en origen)"
