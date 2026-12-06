@@ -2944,8 +2944,10 @@ RevisionMaterial.jsx` + `utils/revisionMaterial.js`, y los dos asistentes.
   «la última revisión del vehículo» de la v50, y una revisión posterior
   completa no quita la marca sola. Push `avisarFaltaMaterial` a
   administradores **solo la primera vez** que la asignación trae faltas: si la
-  de inicio ya avisó, la de fin no repite (la ficha y las marcas sí la
-  reflejan). Sin incidencia automática. Auditoría: `revision_material_inicio`
+  de inicio ya avisó y sigue sin reponer, la de fin no repite (la ficha y las
+  marcas sí la reflejan). Si la falta de inicio ya se marcó «Repuesto» (v51),
+  lo que falte al cerrar es un problema nuevo y sí avisa (hallazgo de la
+  revisión del 2026-12-06: antes se callaba). Sin incidencia automática. Auditoría: `revision_material_inicio`
   (en el cierre, dentro de `details` de `finalize_asignacion`).
 - **TRAMPA, tests con cola de mocks:** `getAsignacionCompleta` no hace
   consultas nuevas sin revisión: el `COUNT(*)` va como columna de la primera

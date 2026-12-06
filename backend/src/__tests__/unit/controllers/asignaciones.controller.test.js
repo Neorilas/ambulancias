@@ -3576,6 +3576,17 @@ describe('asignación dentro de un trabajo (v33)', () => {
         }));
       });
 
+      it('falta algo y la falta de inicio ya se repuso: avisa (es un problema nuevo)', async () => {
+        cierre({ num_revisiones_material: 1, revisionesRows: { cab: [{ ...ya, faltan: 1, repuesto_at: new Date('2026-12-06T10:00:00Z') }] } });
+        query.mockResolvedValueOnce([progresoCompletoRows()]);
+        mockProductosRevision();
+        query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+        mockGuardarRevision();
+        mockAsignacionCompleta({ estado: 'finalizada' });
+        await finalizar({ revision_material: REV_FALTA });
+        expect(avisos.avisarFaltaMaterial).toHaveBeenCalledTimes(1);
+      });
+
       it('solo personal: cierra sin revisión', async () => {
         cierre({ solo_personal: 1, vehicle_id: null });
         query.mockResolvedValueOnce([[]]);   // getProgreso: sin fotos

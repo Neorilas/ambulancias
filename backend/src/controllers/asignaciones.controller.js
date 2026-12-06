@@ -2115,7 +2115,11 @@ async function finalizarAsignacion(req, res, next) {
         .filter(p => revisionFin.items.some(i => i.producto_id === Number(p.id) && !i.presente))
         .map(p => p.nombre);
       revisionAudit = { faltan: nombresFaltan, nota: revisionFin.nota };
-      if (revisionFin.faltan > 0 && !(asig.revision_material.inicio?.faltan > 0)) {
+      // «Solo la primera vez»: no se repite el aviso mientras la falta de
+      // inicio siga sin reponer. Si ya se marcó «Repuesto» (v51), lo que
+      // falte al cerrar es un problema nuevo y sí se avisa.
+      const inicioPendiente = asig.revision_material.inicio?.faltan > 0 && !asig.revision_material.inicio?.repuesto_at;
+      if (revisionFin.faltan > 0 && !inicioPendiente) {
         avisos.avisarFaltaMaterial(asig, 'fin', nombresFaltan, revisionFin.nota);
       }
     }
