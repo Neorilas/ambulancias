@@ -20,6 +20,7 @@ on:
       - 'database/**'
       - 'docker-compose.yml'
       - 'scripts/dependencias-obsoletas.mjs'
+      - 'scripts/espejos.test.mjs'
       - '.github/workflows/deploy-backend.yml'
   workflow_dispatch:
 
@@ -115,6 +116,12 @@ jobs:
         env:
           TZ: Europe/Madrid
         run: npm test
+
+      # Reglas copiadas a mano entre backend y frontend (MAPA_CODIGO.md §8,
+      # «Una regla que comparten backend y frontend»). Sin npm ci: solo Node.
+      # Aquí para que un cambio SOLO del backend no se despliegue descuadrado.
+      - name: Reglas espejo frontend ↔ backend
+        run: node --test scripts/espejos.test.mjs
 
       - name: Dependencias sin vulnerabilidades altas
         working-directory: backend

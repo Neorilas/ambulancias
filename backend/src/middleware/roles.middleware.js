@@ -122,7 +122,8 @@ const isGestor      = (user) => hasRole(user, ROLES.GESTOR);
  * tabla `roles` y se puede repartir, pero para el código no lleva vehículo, y
  * su portador se queda sin poder subir evidencia (403 en `ownership`). Por eso
  * un rol de campo nuevo se añade también en `config/constants.js`, aquí y en
- * el `isOperacional` del frontend.
+ * `ROLES_DE_CAMPO` de `frontend/src/utils/constants.js` (lo vigila
+ * `scripts/espejos.test.mjs`).
  */
 const tieneRolDeCampo = (user) =>
   hasRole(user, ROLES.TECNICO) || hasRole(user, ROLES.ENFERMERO) ||

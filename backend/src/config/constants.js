@@ -119,6 +119,10 @@ module.exports = {
   // del trabajo o la de su ambulancia que acabe más tarde). Mismo margen que
   // los cierres tardíos de Informes. Lo calcula `listTrabajos`.
   TRABAJO_SIN_CERRAR_MINUTOS: 30,
+  // Tope de tramos de un horario por días (v39): dos meses con un tramo al
+  // día, de sobra. Lo usa services/jornadas.service.js (leerHorario). Espejo
+  // en frontend/src/utils/constants.js (scripts/espejos.test.mjs).
+  MAX_TRAMOS: 62,
   // Mantenimiento por kilómetros (2026-10-12, petición del usuario): toca cada
   // 15.000 km contados desde el último realizado, no desde los múltiplos de
   // 15.000 (si el taller manda volver en 5.000, el siguiente cuenta desde ahí).
