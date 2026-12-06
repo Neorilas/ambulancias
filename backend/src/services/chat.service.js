@@ -393,6 +393,92 @@ async function mensajes(user, conversacionId, { antes, despues } = {}) {
   return out;
 }
 
+// ============================================================
+// Participantes
+// ============================================================
+
+const ADMINISTRACION = { id: null, nombre: 'Administración', detalle: null, administracion: true, tu: false };
+
+/**
+ * Quiénes están en una conversación (la cabecera «N participantes»). `null`
+ * si no la ve (404), con la misma puerta que los mensajes.
+ *  - Trabajo: los miembros ACTUALES por la misma regla que da acceso
+ *    (`FILTRO_CHAT`, aquí desplegada como en `idsMiembrosTrabajo`), con su
+ *    ambulancia o «Coordinador», más el rótulo genérico «Administración»
+ *    (ve todos los chats de trabajo; sus nombres ya salen en sus mensajes).
+ *    Quien ya no tiene acceso no sale.
+ *  - Administración, visto por el empleado: «Administración» y él. NUNCA los
+ *    nombres de los admins (decisión del usuario), igual que `autorVisible`.
+ *  - Administración, visto por un admin: el empleado, «Administración» y los
+ *    admins que han escrito.
+ * Cada uno: { id, nombre, detalle, administracion, tu }.
+ */
+async function participantes(user, conversacionId) {
+  const acc = await accesoConversacion(user, conversacionId);
+  if (!acc) return null;
+  const persona = (id, nombre, detalle) => ({
+    id, nombre: nombre || 'Usuario eliminado', detalle: detalle || null, administracion: false, tu: id === user.id,
+  });
+
+  if (acc.conv.tipo === 'administracion') {
+    const emp = acc.empleado;
+    if (!esAdministracion(user)) {
+      return [ADMINISTRACION, persona(user.id, nombreCompleto(emp || user), null)];
+    }
+    const [admins] = await query(
+      `SELECT DISTINCT u.id, u.nombre, u.apellidos
+         FROM chat_mensajes m JOIN users u ON u.id = m.autor_id
+        WHERE m.conversacion_id = ? AND m.como_administracion = 1
+        ORDER BY u.apellidos, u.nombre`,
+      [conversacionId]);
+    return [
+      persona(emp?.id ?? null, emp ? nombreCompleto(emp) : null, acc.puedeEscribir ? 'Empleado' : 'Empleado · dado de baja'),
+      ADMINISTRACION,
+      ...admins.map(a => persona(a.id, nombreCompleto(a), 'Administración · ha escrito')),
+    ];
+  }
+
+  const tid = acc.conv.trabajo_id;
+  const [rows] = await query(
+    `SELECT u.id, u.nombre, u.apellidos, m.coordinador, m.ambulancia
+       FROM (
+         SELECT tco.user_id, 1 AS coordinador, NULL AS ambulancia
+           FROM trabajo_coordinadores tco WHERE tco.trabajo_id = ?
+         UNION ALL
+         SELECT aup.user_id, 0, COALESCE(v.alias, v.matricula)
+           FROM asignaciones_libres alp
+           JOIN asignacion_usuarios aup ON aup.asignacion_id = alp.id
+           LEFT JOIN vehicles v ON v.id = alp.vehicle_id
+          WHERE alp.trabajo_id = ? AND alp.deleted_at IS NULL
+            AND alp.estado IN ('programada','activa')
+         UNION ALL
+         SELECT tu.user_id, 0, NULL FROM trabajo_usuarios tu WHERE tu.trabajo_id = ?
+         UNION ALL
+         SELECT tvr.user_id, 0, COALESCE(v.alias, v.matricula)
+           FROM trabajo_vehiculos tvp
+           JOIN trabajo_vehiculo_responsables tvr ON tvr.trabajo_vehiculo_id = tvp.id
+           LEFT JOIN vehicles v ON v.id = tvp.vehicle_id
+          WHERE tvp.trabajo_id = ?
+       ) m
+       JOIN users u ON u.id = m.user_id AND u.activo = 1 AND u.deleted_at IS NULL
+      ORDER BY u.apellidos, u.nombre, u.id`,
+    [tid, tid, tid, tid]);
+
+  // Una fila por persona: «Coordinador» delante y luego sus ambulancias.
+  const porId = new Map();
+  for (const r of rows) {
+    if (!porId.has(r.id)) porId.set(r.id, { r, coordinador: false, ambulancias: new Set() });
+    const p = porId.get(r.id);
+    if (Number(r.coordinador) === 1) p.coordinador = true;
+    if (r.ambulancia) p.ambulancias.add(r.ambulancia);
+  }
+  const personas = [...porId.values()].map(({ r, coordinador, ambulancias }) => {
+    const detalle = [coordinador ? 'Coordinador' : null, ...ambulancias].filter(Boolean).join(' · ');
+    return persona(r.id, nombreCompleto(r), detalle);
+  });
+  return [...personas, ADMINISTRACION];
+}
+
 /**
  * Escribe un mensaje. Lanza ChatError (403 impersonando, 409 solo lectura,
  * 422 texto inválido); `null` si no ve la conversación (404).
@@ -590,5 +676,5 @@ module.exports = {
   ChatError,
   esAdministracion, limpiarTexto, autorVisible,
   accesoConversacion, abrirDeTrabajo, abrirAdministracion,
-  listar, mensajes, enviar, marcarLeido, noLeidos, difundir, archivarYPurgar,
+  listar, mensajes, participantes, enviar, marcarLeido, noLeidos, difundir, archivarYPurgar,
 };

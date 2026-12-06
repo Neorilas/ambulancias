@@ -10,7 +10,7 @@ vi.mock('../../../context/AuthContext.jsx', () => ({
 vi.mock('../../../services/chat.service.js', () => ({
   chatService: {
     listar: vi.fn(), noLeidos: vi.fn(), abrirTrabajo: vi.fn(), abrirAdministracion: vi.fn(),
-    mensajes: vi.fn(), enviar: vi.fn(), leido: vi.fn(), difundir: vi.fn(),
+    mensajes: vi.fn(), participantes: vi.fn(), enviar: vi.fn(), leido: vi.fn(), difundir: vi.fn(),
   },
   EVENTO_CHAT: 'chat:no-leidos',
 }));
@@ -49,6 +49,7 @@ describe('Chat', () => {
     chatService.listar.mockResolvedValue([ADMON, TRABAJO]);
     chatService.mensajes.mockResolvedValue({ mensajes: [], hay_mas: false });
     chatService.leido.mockResolvedValue();
+    chatService.participantes.mockResolvedValue([]);
     usersService.list.mockResolvedValue({ data: [] });
   });
 
@@ -123,6 +124,44 @@ describe('Chat', () => {
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
     expect(await screen.findByText('Voy para allá', { selector: 'p' })).toBeInTheDocument();
     await waitFor(() => expect(caja).toHaveValue(''));
+  });
+
+  it('cabecera: «N participantes» se despliega con la lista y se pliega', async () => {
+    chatService.mensajes.mockResolvedValue({
+      mensajes: [], hay_mas: false,
+      conversacion: { id: 11, tipo: 'trabajo', titulo: 'Maratón', puede_escribir: true, solo_lectura: false },
+    });
+    chatService.participantes.mockResolvedValue([
+      { id: 5, nombre: 'Ana Ruiz', detalle: 'Coordinador · SVB-1', administracion: false, tu: true },
+      { id: 7, nombre: 'Pepe Sol', detalle: 'SVB-1', administracion: false, tu: false },
+      { id: null, nombre: 'Administración', detalle: null, administracion: true, tu: false },
+    ]);
+    const user = userEvent.setup();
+    montar('/chat?c=11');
+    const boton = await screen.findByRole('button', { name: /3 participantes/ });
+    expect(chatService.participantes).toHaveBeenCalledWith(11);
+    expect(boton).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('list', { name: 'Participantes' })).not.toBeInTheDocument();
+    await user.click(boton);
+    const lista = await screen.findByRole('list', { name: 'Participantes' });
+    expect(within(lista).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(lista).getByText('Coordinador · SVB-1')).toBeInTheDocument();
+    expect(within(lista).getByText('(tú)')).toBeInTheDocument();
+    expect(within(lista).getByText('Administración')).toBeInTheDocument();
+    await user.click(boton);
+    expect(screen.queryByRole('list', { name: 'Participantes' })).not.toBeInTheDocument();
+  });
+
+  it('sin participantes (error o sin acceso) no hay contador', async () => {
+    chatService.mensajes.mockResolvedValue({
+      mensajes: [], hay_mas: false,
+      conversacion: { id: 11, tipo: 'trabajo', titulo: 'Maratón', puede_escribir: true, solo_lectura: false },
+    });
+    chatService.participantes.mockRejectedValue({ response: { status: 404 } });
+    montar('/chat?c=11');
+    await screen.findByLabelText('Mensaje');
+    await waitFor(() => expect(chatService.participantes).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: /participante/ })).not.toBeInTheDocument();
   });
 
   it('404 en la conversación: «Ya no tienes acceso a este chat»', async () => {

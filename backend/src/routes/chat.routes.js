@@ -41,6 +41,7 @@ router.post('/administracion/:userId/conversacion',
 router.get('/conversaciones/:id/mensajes',
   [id('id'), query('antes').optional().isInt({ min: 1 }), query('despues').optional().isInt({ min: 0 })],
   handleValidation, ctrl.mensajes);
+router.get('/conversaciones/:id/participantes', [id('id')], handleValidation, ctrl.participantes);
 router.post('/conversaciones/:id/mensajes', chatLimiter, [id('id'), texto], handleValidation, ctrl.enviar);
 router.post('/conversaciones/:id/leido',
   [id('id'), body('hasta_id').optional().isInt({ min: 0 })], handleValidation, ctrl.leido);

@@ -14,6 +14,7 @@
  * POST /chat/administracion/:userId/conversacion { id } (Administración)
  * GET  /chat/conversaciones/:id/mensajes?antes=&despues=
  *                                             { mensajes, hay_mas, conversacion? }
+ * GET  /chat/conversaciones/:id/participantes { participantes: [...] }
  * POST /chat/conversaciones/:id/mensajes      201 { mensaje }
  * POST /chat/conversaciones/:id/leido         204
  * POST /chat/difusiones                       { destinatarios }
@@ -76,6 +77,13 @@ async function mensajes(req, res) {
   } catch (err) { return fallo(res, err, 'mensajes'); }
 }
 
+async function participantes(req, res) {
+  try {
+    const lista = await chat.participantes(req.user, Number(req.params.id));
+    return lista ? success(res, { participantes: lista }) : noEncontrado(res);
+  } catch (err) { return fallo(res, err, 'participantes'); }
+}
+
 async function enviar(req, res) {
   try {
     const mensaje = await chat.enviar(req.user, Number(req.params.id), req.body.texto);
@@ -99,5 +107,5 @@ async function difundir(req, res) {
 
 module.exports = {
   listarConversaciones, noLeidos, abrirTrabajo, abrirAdministracion,
-  mensajes, enviar, leido, difundir,
+  mensajes, participantes, enviar, leido, difundir,
 };
