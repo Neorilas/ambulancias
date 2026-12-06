@@ -9,6 +9,7 @@ import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
 import CalendarioTrab from '../../components/calendar/CalendarioTrab.jsx';
 import { formatDateTime } from '../../utils/dateUtils.js';
 import { esDiaValido } from '../../utils/calendario.js';
+import { TRABAJO_TIPOS, TIPO_LABELS } from '../../utils/constants.js';
 import { ambulanciasDeFila, sinCerrar } from '../../utils/trabajos.js';
 import { useEstadoEnUrl, useBuscadorEnUrl, paginaDeUrl } from '../../hooks/useNavegacion.js';
 import TrabajoForm from './TrabajoForm.jsx';
@@ -160,11 +161,9 @@ export default function TrabajoList() {
             </select>
             <select className="input w-auto" value={filters.tipo} onChange={e => setFilter('tipo', e.target.value)}>
               <option value="">Todos los tipos</option>
-              <option value="traslado">Traslado</option>
-              <option value="cobertura_evento">Cobertura evento</option>
-              <option value="botiquin">Botiquín</option>
-              <option value="logistica_nave">Logística nave</option>
-              <option value="otro">Otro</option>
+              {Object.values(TRABAJO_TIPOS).map(tipo => (
+                <option key={tipo} value={tipo}>{TIPO_LABELS[tipo]}</option>
+              ))}
             </select>
             <button
               type="button"

@@ -1,0 +1,178 @@
+/**
+ * scripts/espejos.test.mjs
+ *
+ * Reglas copiadas a mano entre backend (CommonJS) y frontend (ESM). Este test
+ * importa LAS DOS copias y compara datos y comportamiento: si alguien cambia
+ * una y no la otra, se pone en rojo y no se despliega ninguno de los dos lados
+ * (corre en el job `comprobar` de deploy-backend.yml y en el `build` de
+ * deploy-frontend.yml).
+ *
+ * Sin dependencias: `node --test scripts/espejos.test.mjs` desde la raíz del
+ * repo, sin `npm ci`. Por eso solo importa módulos PUROS de los dos lados:
+ *   - backend: nada que acabe pidiendo `config/database`, `logger.utils` ni un
+ *     paquete de node_modules (en el job del frontend no hay backend/node_modules).
+ *   - frontend: nada que importe `dateUtils.js` (date-fns) ni React (en el job
+ *     del backend no hay frontend/node_modules).
+ * Si una regla compartida vive en un módulo con dependencias, se saca su dato
+ * a `config/constants.js` / `utils/constants.js` (como MAX_TRAMOS y
+ * FLOTA_ESTADOS) o la función pura a un util sin dependencias.
+ *
+ * Fuera, a propósito (MAPA_CODIGO.md §8, «Una regla que comparten backend y
+ * frontend»): `finEventoPrevisto` y `rolEnAsignacion` (el lado del backend vive
+ * en asignaciones.controller.js, que pide BD) y el comportamiento de
+ * errorHorario/leerHorario (formas de entrada distintas; solo se compara el tope).
+ */
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const requireBack = createRequire(new URL('../backend/package.json', import.meta.url));
+const front = (ruta) => import(new URL(`../frontend/src/${ruta}`, import.meta.url));
+
+const bC   = requireBack('./src/config/constants.js');
+const bKm  = requireBack('./src/utils/km.utils.js');
+const bMot = requireBack('./src/utils/motivo.utils.js');
+const bMap = requireBack('./src/utils/mapas.utils.js');
+const bMat = requireBack('./src/utils/matricula.utils.js');
+const bFlo = requireBack('./src/utils/flota.utils.js');
+const bRol = requireBack('./src/middleware/roles.middleware.js');
+
+const fC   = await front('utils/constants.js');
+const fKm  = await front('utils/kmUtils.js');
+const fMot = await front('utils/motivo.js');
+const fMap = await front('utils/mapas.js');
+const fMat = await front('utils/matricula.js');
+
+const ordenado = (lista) => [...lista].sort();
+const claves = (tipos) => tipos.map(t => t.key);
+
+describe('constantes', () => {
+  test('ROLES', () => assert.deepEqual(fC.ROLES, bC.ROLES));
+  test('PERMISSIONS', () => assert.deepEqual(fC.PERMISSIONS, bC.PERMISSIONS));
+  test('TRABAJO_ESTADOS', () => assert.deepEqual(fC.TRABAJO_ESTADOS, bC.TRABAJO_ESTADOS));
+  test('TRABAJO_TIPOS', () => assert.deepEqual(fC.TRABAJO_TIPOS, bC.TRABAJO_TIPOS));
+
+  test('cada tipo y cada estado de trabajo tiene su texto en pantalla', () => {
+    // Mismo orden: TrabajoForm y el filtro de TrabajoList pintan las <option> en el de TRABAJO_TIPOS
+    assert.deepEqual(Object.keys(fC.TIPO_LABELS), Object.values(bC.TRABAJO_TIPOS));
+    assert.deepEqual(ordenado(Object.keys(fC.ESTADO_LABELS)), ordenado(Object.values(bC.TRABAJO_ESTADOS)));
+    assert.deepEqual(ordenado(Object.keys(fC.ESTADO_COLORS)), ordenado(Object.values(bC.TRABAJO_ESTADOS)));
+  });
+
+  test('fotos: tipos y orden de inicio, fin y general', () => {
+    assert.deepEqual(claves(fC.IMAGEN_TIPOS_INICIO), bC.IMAGEN_TIPOS_INICIO);
+    assert.deepEqual(claves(fC.IMAGEN_TIPOS_FIN), bC.IMAGEN_TIPOS_FIN);
+    assert.deepEqual(claves(fC.IMAGEN_TIPOS_GENERAL), bC.IMAGEN_TIPOS_GENERAL);
+    // Todo tipo del ENUM (incluido el histórico 'niveles_liquidos') tiene nombre en pantalla
+    assert.deepEqual(ordenado(Object.keys(fC.IMAGEN_TIPO_BY_KEY)), ordenado(bC.IMAGEN_TIPOS));
+  });
+
+  test('minutos y umbrales', () => {
+    assert.equal(fC.INICIO_ANTICIPADO_MAX_MINUTOS, bC.INICIO_ANTICIPADO_MAX_MINUTOS);
+    // Mismo número, distinto nombre: el backend usa INICIO_TARDIO_MINUTOS en finalizarJornada
+    assert.equal(fC.FIN_JORNADA_ANTICIPADO_MINUTOS, bC.INICIO_TARDIO_MINUTOS);
+    assert.equal(fC.MANTENIMIENTO_INTERVALO_KM, bC.MANTENIMIENTO_INTERVALO_KM);
+    assert.equal(fC.MANTENIMIENTO_AVISO_KM, bC.MANTENIMIENTO_AVISO_KM);
+    assert.equal(fC.MAX_TRAMOS, bC.MAX_TRAMOS);
+  });
+
+  test('chat', () => {
+    // El orden no significa nada (solo se usa con includes): se compara como conjunto.
+    // Hoy backend ['administrador','superadmin','gestor'] y frontend [..., 'gestor', 'superadmin'].
+    assert.deepEqual(ordenado(fC.ROLES_ADMINISTRACION_CHAT), ordenado(bC.ROLES_ADMINISTRACION_CHAT));
+    assert.equal(fC.CHAT_TEXTO_MAX, bC.CHAT_TEXTO_MAX);
+    assert.equal(fC.CHAT_PAGINA, bC.CHAT_PAGINA);
+    assert.equal(fC.CHAT_ARCHIVO_DIAS, bC.CHAT_ARCHIVO_DIAS);
+  });
+
+  test('estados del mapa de flota', () => assert.deepEqual(fC.FLOTA_ESTADOS, bFlo.ESTADOS));
+});
+
+describe('roles: personal de campo sin mando', () => {
+  test('esOperacional (front) = isOperacional (back) para TODAS las combinaciones de roles', () => {
+    const todos = Object.values(bC.ROLES);
+    for (let mascara = 0; mascara < 2 ** todos.length; mascara++) {
+      const roles = todos.filter((_, i) => mascara & (1 << i));
+      assert.equal(fC.esOperacional(roles), bRol.isOperacional({ roles }), `roles: ${roles.join(',') || '(ninguno)'}`);
+    }
+    assert.equal(fC.esOperacional(undefined), bRol.isOperacional({}));
+    assert.equal(fC.esOperacional(['rol_inventado']), bRol.isOperacional({ roles: ['rol_inventado'] }));
+  });
+
+  test('ROLES_DE_CAMPO son los que reconoce tieneRolDeCampo', () => {
+    for (const rol of Object.values(bC.ROLES)) {
+      assert.equal(fC.ROLES_DE_CAMPO.includes(rol), bRol.tieneRolDeCampo({ roles: [rol] }), rol);
+    }
+  });
+});
+
+describe('km: lo que el frontend manda y el backend acepta', () => {
+  // Lo que hace el backend con un km que llega en el body:
+  // customSanitizer(limpiarMilesKm).isInt({ min: 0 }). La regex es la de
+  // validator.isInt con sus opciones por defecto (allow_leading_zeroes): no se
+  // importa validator para no depender de backend/node_modules.
+  const aceptaBackend = (valor) => {
+    const limpio = bKm.limpiarMilesKm(valor);
+    return /^[-+]?[0-9]+$/.test(String(limpio)) && Number(limpio) >= 0 ? Number(limpio) : null;
+  };
+
+  const IGUALES = ['45.000', '1.234.567', '45000', ' 45.000 ', '0', '007', '+5',
+    '4.5', '45.5', '1.000.00', '12,5', 'abc', '', '-3', 45000, -3, 4.5];
+  for (const valor of IGUALES) {
+    test(`${JSON.stringify(valor)}`, () => assert.equal(fKm.parseKm(valor), aceptaBackend(valor)));
+  }
+
+  // DIFERENCIAS QUE YA EXISTEN (docs/planes/espejos-front-back.md): el frontend
+  // convierte con Number() y acepta lo que el backend rechazaría si le llegara
+  // el texto. Como el frontend manda el NÚMERO, el backend lo guarda. Pendiente
+  // de decisión del usuario; mientras, el test las fija para que no crezcan.
+  const DIFERENCIAS = [
+    ['   ', 0], ['5.0', 5], ['1e3', 1000], ['0x1A', 26],
+  ];
+  for (const [valor, front] of DIFERENCIAS) {
+    test(`diferencia conocida ${JSON.stringify(valor)}`, () => {
+      assert.equal(fKm.parseKm(valor), front);
+      assert.equal(aceptaBackend(valor), null);
+    });
+  }
+});
+
+describe('motivo de fin anticipado', () => {
+  test('mismo mínimo', () => assert.equal(fMot.MOTIVO_MIN_CARACTERES, bMot.MOTIVO_MIN_CARACTERES));
+  const CASOS = [undefined, null, 42, '', '    ', 'hola', 'aaaaa', 'a a a a a', 'aaaaA', '11111',
+    '  ab  ', 'abcde', 'ÁáÁáÁ', 'ñññññ', 'Se puso enfermo el paciente', 'ab ab'];
+  for (const motivo of CASOS) {
+    test(`${JSON.stringify(motivo)}`, () => assert.equal(fMot.errorMotivo(motivo), bMot.errorMotivo(motivo)));
+  }
+});
+
+describe('enlace de Google Maps', () => {
+  test('mismo largo máximo', () => assert.equal(fMap.MAX_ENLACE_MAPS, bMap.MAX_ENLACE_MAPS));
+  const CASOS = [
+    'https://maps.app.goo.gl/abc123', 'https://goo.gl/maps/abc', 'https://goo.gl/otra',
+    'https://www.google.com/maps/place/Retiro', 'https://google.es/maps', 'https://google.es/mapsx',
+    'https://www.google.com/search?q=maps', 'https://maps.google.com/?q=40,-3', 'https://maps.google.es',
+    'http://maps.google.com/', 'https://usuario:clave@maps.google.com/', 'https://maps.google.com:8443/',
+    'https://maps.google.com.evil.com/', 'https://evil.com/maps', 'javascript:alert(1)', 'no es un enlace',
+    '  https://maps.app.goo.gl/abc  ', '', null, 123, `https://maps.google.com/${'x'.repeat(500)}`,
+    'HTTPS://MAPS.GOOGLE.COM/',
+  ];
+  for (const url of CASOS) {
+    test(`${JSON.stringify(url).slice(0, 60)}`, () => assert.equal(fMap.esEnlaceGoogleMaps(url), bMap.esEnlaceGoogleMaps(url)));
+  }
+});
+
+describe('matrícula', () => {
+  const CASOS = ['1234BCD', '1234 bcd', '1234-BCD', '1234.bcd', '1234_BCD', '1234AEI', '1234ABC',
+    'M1234AB', 'M-1234-AB', 'MA1234', 'M1234', 'ABC1234', '123BCD', '12345BCD', '', '   ',
+    null, undefined, 1234, 'UVI-1', 'Ambulancia 1234BCD'];
+  for (const valor of CASOS) {
+    test(`${JSON.stringify(valor)}`, () => {
+      assert.equal(fMat.normalizarMatricula(valor), bMat.normalizarMatricula(valor));
+      assert.equal(fMat.esMatricula(valor), bMat.esMatricula(valor));
+    });
+  }
+  // MENSAJE_FORMATO no se compara: cada lado lo escribe para su sitio
+  // («va en el campo de arriba» en el formulario, «en el campo Nombre» en la API).
+  // extraerMatricula y estaCruzado son solo del backend (lo dice matricula.utils.js).
+});

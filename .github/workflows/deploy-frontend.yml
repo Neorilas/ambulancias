@@ -26,6 +26,7 @@ on:
     paths:
       - 'frontend/**'
       - 'scripts/dependencias-obsoletas.mjs'
+      - 'scripts/espejos.test.mjs'
       - '.github/workflows/deploy-frontend.yml'
       - 'deploy/app-web/**'
   workflow_dispatch:
@@ -91,6 +92,11 @@ jobs:
       - name: Tests
         working-directory: frontend
         run: npm test
+
+      # Las mismas reglas espejo que en deploy-backend.yml: un cambio SOLO del
+      # frontend no se publica descuadrado del backend.
+      - name: Reglas espejo frontend ↔ backend
+        run: node --test scripts/espejos.test.mjs
 
       # Para el deploy si una dependencia de producción tiene una
       # vulnerabilidad alta o crítica conocida (las moderadas solo se ven en

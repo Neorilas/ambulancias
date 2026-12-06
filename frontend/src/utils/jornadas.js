@@ -12,15 +12,15 @@
  */
 
 import { diaEnEspana, formatHora, formatDiaCalendario, sumarDias, toUtcIso, toInputDatetime } from './dateUtils.js';
-import { INICIO_ANTICIPADO_MAX_MINUTOS, FIN_JORNADA_ANTICIPADO_MINUTOS } from './constants.js';
+import { INICIO_ANTICIPADO_MAX_MINUTOS, FIN_JORNADA_ANTICIPADO_MINUTOS, MAX_TRAMOS } from './constants.js';
 
 /** Horas que propone «Rellenar días» si no se dice otra cosa. */
 export const DESDE_POR_DEFECTO = '09:00';
 export const HASTA_POR_DEFECTO = '21:00';
 
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
-/** Tope de tramos de un horario. Espejo de MAX_TRAMOS de backend jornadas.service. */
-export const MAX_TRAMOS = 62;
+/** Tope de tramos de un horario (utils/constants.js, espejo del backend). */
+export { MAX_TRAMOS };
 
 /** ¿El tramo acaba al día siguiente? (hasta ≤ desde) */
 export const pasaMedianoche = (t) => !!t.desde && !!t.hasta && t.hasta <= t.desde;

@@ -14,6 +14,7 @@ import { textoSolapes, textoVehiculoOcupado } from '../../utils/miembrosAsignaci
 import { inicioYaPasado, AVISO_INICIO_PASADO, AVISO_INICIO_PASADO_PERSONAL, toInputDatetime } from '../../utils/dateUtils.js';
 import { esEnlaceGoogleMaps, enlaceBusquedaMaps, MAX_ENLACE_MAPS } from '../../utils/mapas.js';
 import { cruzaDias, horarioDentro, etiquetaDia, textoTramos } from '../../utils/jornadas.js';
+import { TRABAJO_TIPOS, TIPO_LABELS } from '../../utils/constants.js';
 
 /**
  * Alta y edición de un trabajo (v33, el trabajo padre).
@@ -236,11 +237,9 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
           <div>
             <label className="label">Tipo</label>
             <select className="input" value={form.tipo} onChange={set('tipo')}>
-              <option value="traslado">Traslado</option>
-              <option value="cobertura_evento">Cobertura de evento</option>
-              <option value="botiquin">Botiquín</option>
-              <option value="logistica_nave">Logística nave</option>
-              <option value="otro">Otro</option>
+              {Object.values(TRABAJO_TIPOS).map(tipo => (
+                <option key={tipo} value={tipo}>{TIPO_LABELS[tipo]}</option>
+              ))}
             </select>
           </div>
         </div>

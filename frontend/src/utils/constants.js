@@ -1,3 +1,5 @@
+// Sin imports a propósito: scripts/espejos.test.mjs lo carga con Node a pelo,
+// también en la CI del backend, donde no hay frontend/node_modules.
 export const ROLES = {
   SUPERADMIN:    'superadmin',
   ADMINISTRADOR: 'administrador',
@@ -24,6 +26,21 @@ export const ROL_LABELS = {
 };
 
 export const labelRol = (nombre) => ROL_LABELS[nombre] || nombre;
+
+// Roles que salen de servicio con la ambulancia y roles de mando. Espejo de
+// tieneRolDeCampo / isOperacional de backend/src/middleware/roles.middleware.js
+// (scripts/espejos.test.mjs los compara con todas las combinaciones de roles).
+export const ROLES_DE_CAMPO = [ROLES.TECNICO, ROLES.ENFERMERO, ROLES.MEDICO, ROLES.TES_CONDUCTOR];
+export const ROLES_DE_MANDO = [ROLES.SUPERADMIN, ROLES.ADMINISTRADOR, ROLES.GESTOR];
+
+/**
+ * ¿Personal de campo SIN mando? Los roles no son excluyentes: un
+ * administrador o un gestor que además es técnico manda como gestión.
+ */
+export function esOperacional(roles) {
+  const lista = roles || [];
+  return lista.some(r => ROLES_DE_CAMPO.includes(r)) && !lista.some(r => ROLES_DE_MANDO.includes(r));
+}
 
 // Chat (§2.12). Espejo de backend/src/config/constants.js: quién es
 // «Administración» en el chat y los límites que el backend también impone.
@@ -109,6 +126,11 @@ export const INICIO_ANTICIPADO_MAX_MINUTOS = 30;
 // que es quien manda (finalizarJornada).
 export const FIN_JORNADA_ANTICIPADO_MINUTOS = 30;
 
+// Tope de tramos de un horario por días. Espejo de MAX_TRAMOS de
+// backend/src/config/constants.js. Vive aquí, y no en utils/jornadas.js, para
+// que scripts/espejos.test.mjs pueda leerlo sin date-fns.
+export const MAX_TRAMOS = 62;
+
 // Mantenimiento cada 15.000 km desde el último realizado; se avisa con 2.000
 // km o menos por delante. Espejo de backend/src/config/constants.js.
 export const MANTENIMIENTO_INTERVALO_KM = 15000;
@@ -150,7 +172,7 @@ export const ESTADO_LABELS = {
 
 export const TIPO_LABELS = {
   traslado:         'Traslado',
-  cobertura_evento: 'Cobertura Evento',
+  cobertura_evento: 'Cobertura de evento',
   botiquin:         'Botiquín',
   logistica_nave:   'Logística nave',
   otro:             'Otro',
@@ -168,4 +190,14 @@ export const ASIGNACION_ESTADO_LABELS = {
   activa:     'Activa',
   finalizada: 'Finalizada',
   cancelada:  'Cancelada',
+};
+
+// Estados del mapa de flota: los calcula el backend (utils/flota.utils.js,
+// ESTADOS) y utils/flota.js solo los pinta. Aquí por lo mismo que MAX_TRAMOS.
+export const FLOTA_ESTADOS = {
+  MOVIMIENTO:      'movimiento',
+  PARADO_CONTACTO: 'parado_contacto',
+  APAGADO:         'apagado',
+  SIN_SENAL:       'sin_senal',
+  SIN_GPS:         'sin_gps',
 };

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authService } from '../services/auth.service.js';
-import { ROLES, PERMISSIONS } from '../utils/constants.js';
+import { ROLES, PERMISSIONS, esOperacional } from '../utils/constants.js';
 import { getItem, setItem, removeItem, clear as clearSesion } from '../utils/sessionStorage.js';
 import { vaciarCachesDeSesion } from '../utils/cachesSesion.js';
 import { adminService } from '../services/admin.service.js';
@@ -114,16 +114,10 @@ export function AuthProvider({ children }) {
   const isSuperAdmin = useCallback(() => hasRole(ROLES.SUPERADMIN),    [hasRole]);
   const isAdmin      = useCallback(() => hasRole(ROLES.ADMINISTRADOR), [hasRole]);
   const isGestor     = useCallback(() => hasRole(ROLES.GESTOR),        [hasRole]);
-  // Personal de campo **sin mando**: los roles no son excluyentes y un
-  // administrador o un gestor pueden llevar además el rol `tecnico` porque
-  // también salen de servicio. Manda entonces el rol de gestión, igual que en
-  // el `isOperacional` del backend (middleware/roles.middleware.js).
-  const isOperacional = useCallback(() =>
-    (hasRole(ROLES.TECNICO) || hasRole(ROLES.ENFERMERO) || hasRole(ROLES.MEDICO)
-     || hasRole(ROLES.TES_CONDUCTOR))
-    && !isSuperAdmin() && !isAdmin() && !isGestor(),
-    [hasRole, isSuperAdmin, isAdmin, isGestor]
-  );
+  // Personal de campo **sin mando** (esOperacional, utils/constants.js): un
+  // administrador o un gestor que además lleva `tecnico` manda como gestión,
+  // igual que el `isOperacional` del backend (middleware/roles.middleware.js).
+  const isOperacional = useCallback(() => esOperacional(user?.roles), [user]);
 
   // ── Helper de permiso ─────────────────────────────────────────
   // El superadmin bypassa todos los permisos (igual que en el backend).
