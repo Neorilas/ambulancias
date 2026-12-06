@@ -67,7 +67,7 @@ valor contradictorio hace que el navegador descarte la cabecera. Si se cambia
 uno, se cambia el otro (el Caddy común es compartido: solo ese bloque).
 
 `server.js` además: espera la BD con reintentos, corre `config/migrations.js` al
-arrancar, y lanza el cron `autoActivar` (al arrancar y cada 60 s): pasa a
+arrancar, y lanza el cron `autoActivar` (al arrancar y cada 60 s, con candado: §2.1 «Tareas programadas»): pasa a
 `activo`/`activa` los trabajos/asignaciones programados cuya `fecha_inicio` ya
 llegó. Los trabajos van de dos `UPDATE` masivos: primero sus filas de
 `trabajo_vehiculos` (sin sellar `inicio_real_at`, que es la pulsación del
@@ -76,6 +76,53 @@ tienen vehículos. **Las asignaciones no**: se
 seleccionan primero y se actualizan una a una con el guard `estado =
 'programada'`, porque de cada una hay que mandar un aviso push y hace falta
 saber cuáles ha cambiado de verdad (§2.5).
+
+#### Tareas programadas: candado y registro (v52, 2026-12-06)
+
+Las cuatro tareas de `server.js` —`auto_activar` (60 s), `limpieza_errores`
+(6 h), `buzon_facturas` (apagada por env) y `retencion_asignaciones` (6 h, si
+está encendida)— pasan por `programable(nombre, fn)` de
+`services/tareasProgramadas.service.js`. Siguen dentro del proceso HTTP con
+`setInterval`, con su lógica y sus intervalos de siempre; el envoltorio añade:
+
+- **Sin solape consigo misma**: `setInterval` no espera a la pasada anterior.
+  Un `Set` del proceso guarda las que están en marcha; si la anterior sigue,
+  la nueva se salta (`warn` en el log).
+- **Sin solape entre contenedores**: `GET_LOCK('<base>:tarea:<nombre>', 0)`.
+  Con dos backends vivos (deploy que se solapa, réplica) solo uno hace la
+  pasada y el otro se la salta (`info`, no es un error). Sin esto el aviso
+  push de «asignación activada» o el de «sin iniciar» saldría doble. Los
+  candados de `GET_LOCK` son de **todo el servidor MySQL**, por eso llevan
+  delante `DATABASE()`: otra base del mismo MySQL no se los quita.
+- **Registro**: `tareas_programadas` (v52), una fila por tarea: inicio, fin,
+  `ultimo_ok_at`, `duracion_ms`, `ultimo_error` e `instancia` (hostname del
+  contenedor). `ultima_fin_at` NULL con inicio puesto = en marcha, o el
+  proceso murió a mitad. Fechas de Node (UTC), nunca `NOW()`. Si la tabla no
+  está (v52 sin aplicar), la tarea corre igual y solo avisa en el log.
+- **Nunca lanza** (un rechazo sin dueño en un `setInterval` tira la API por
+  `unhandledRejection`). Si la pasada lanza, lo registra y suelta el candado.
+
+**Trampas:**
+- **El candado es de la CONEXIÓN, no del proceso.** Se pide y se suelta con
+  una conexión dedicada (`pool.getConnection()`), nunca con `query()`: el
+  pool podría dar otra conexión para el `RELEASE_LOCK`, que entonces no
+  suelta nada, y el candado viajaría con esa conexión a la siguiente
+  petición. Si `RELEASE_LOCK` falla, la conexión se **destruye** en vez de
+  volver al pool (MySQL suelta el candado al cerrarla). Si la conexión se
+  cae a mitad de pasada, MySQL suelta el candado solo y otro contenedor puede
+  entrar: es lo que se quiere.
+- Cada pasada en marcha **retiene una conexión del pool** (`DB_POOL_MAX`,
+  10) mientras dura. Con cuatro tareas, como mucho cuatro a la vez; la
+  retención es la larga.
+- `auto_activar` se traga sus propios errores (cada paso con su
+  `try/catch`), así que su `ultimo_error` casi siempre es NULL aunque un paso
+  haya fallado: el detalle está en el log. El buzón devuelve `ok:false` en vez
+  de lanzar; `server.js` lo convierte en error solo para que se registre.
+- Un contenedor que se salta la pasada por el candado **no la recupera**:
+  espera a su siguiente tick. Con 60 s da igual; con la retención (6 h) la
+  hace el que tenga el candado.
+- Pendiente: enseñar `tareas_programadas` en el panel del superadmin. Hoy
+  solo se mira en la BD.
 
 ### 2.2 Rutas → controlador (prefijo `/api/v1`)
 
@@ -155,6 +202,7 @@ de los listados, cuatro parámetros). El estado derivado vive en
 | `services/estadoTrabajo.service.js` | El estado DERIVADO de un trabajo (v33): `sincronizarEstadoTrabajo` (lee sus asignaciones; si no tiene, `trabajo_vehiculos` del modelo v25), `estadoTrabajoDesdeAsignaciones`, `estadoTrabajoDesde` (el antiguo) y `avisarSiPendienteCierre`. Un único sitio porque lo cambian asignaciones, trabajos y el cron (§6.1) |
 | `services/vigilancia.service.js` | Los avisos que no dispara nadie: el cron mira el reloj y avisa de lo que NO ha pasado. `revisarAsignacionesSinIniciar` (marca y manda el push) y `listarAlarmasSinIniciar` (lo que la alarma sonora de la app tiene sonando) |
 | `services/retencion.service.js` | Purga las asignaciones cerradas (o con borrado lógico) hace más de `RETENCION_ASIGNACIONES_MESES`: fotos (fila **y** fichero), miembros y la asignación. Suma 1 a `vehicles.asignaciones_purgadas` por cada una que contaba. **Apagada por defecto (0)**; se enciende en el `.env` solo con el backup externo funcionando, porque lo purgado solo queda en Drive (cifrado). `server.js` la lanza al arrancar y cada 6 h. **Antes de purgar archiva en `informe_mensual` el informe de cada mes que va a tocar; si no puede, esa pasada no purga nada** (§2.7). Detalle y trampas: `docs/BACKUPS.md` §8 |
+| `services/tareasProgramadas.service.js` | Envoltorio de las tareas de `server.js`: `ejecutarTarea(nombre, fn)` / `programable` → sin solape en el proceso, `GET_LOCK` por conexión dedicada entre contenedores y registro en `tareas_programadas` (v52). **Nunca lanza**. Detalle y trampas: §2.1 «Tareas programadas» |
 | `services/limpiezaErrores.service.js` | Purga de `error_logs`: los de la app (`cliente`) a 30 días, los del servidor a 180, por tandas de 5000. **Siempre encendida** (son logs, no datos del servicio; no depende del backup como la retención). `server.js` la lanza al arrancar y cada 6 h. Nunca lanza |
 | `services/informes.service.js` | Informe mensual (§2.7): `calcularInforme` (en vivo), `obtenerInforme` (archivado si lo hay, si no en vivo), `archivarMeses` (lo llama la retención antes de purgar; **lanza** si no puede guardar) y `detalleTecnico` (siempre en vivo; requiere `SQL_REVISAR_FIN_EVENTO` de `asignaciones.controller`) |
 | `services/lectorFacturas.service.js` | Lee el texto de un PDF de factura (`unpdf`, pdf.js sin dependencias nativas) y saca proveedor, número, fecha e importe para el paso 1 de la subida (§2.8). Heurístico: lo dudoso, null. **Nunca lanza** |
@@ -1856,7 +1904,7 @@ trabajo_usuarios, vehicle_images` + eventos de limpieza (las vistas
 `asignaciones_libres.aviso_sin_iniciar_at` (v18 + v19),
 `asignaciones_libres.material_usado` (v21), `asignacion_usuarios` (v23),
 `trabajos.descripcion/ubicacion` + ciclo de vida en `trabajo_vehiculos` +
-`trabajo_vehiculo_responsables` (v25), `asignaciones_libres.llegada_servicio_at` (v26), `asignaciones_libres.fin_servicio_at` (v29), `error_logs.origen/user_agent/ocurrido_at` (v30), `vehicles.asignaciones_purgadas` (v27, contador de la retención), `informe_mensual` (v28, informe de un mes archivado antes de purgarlo, §2.7), `impersonaciones` (v31, sesiones de «Ver como» para poder revocarlas, §6.3), `facturas` (v32, con el PDF dentro, §2.8), `facturas.vehicle_id/revision_id` (v36, facturas de mantenimiento, §2.8), `asignaciones_libres.trabajo_id` + `trabajos.coordinador_user_id/cerrado_at/cerrado_por` + estado `pendiente_cierre` (v33, el trabajo padre), `trabajos.ubicacion_url` (v34, enlace de Google Maps, §6.2), `trabajo_coordinadores` (v35, varios coordinadores, §6.2), `vehicles.km_proximo_mantenimiento` + `vehicle_revisiones.km/km_proximo` (v37, mantenimiento por km, §2.9), `vehicles.aviso_mantenimiento_km` (v38, candado del push de mantenimiento, §2.9), `trabajo_jornadas` + `asignacion_jornadas` + `asignaciones_libres.horario_propio` (v39, jornadas por día, §6.1), estado `previsto` de `trabajos` (v41, trabajo a semanas vista sin ambulancia ni coordinador, §6.2), `trabajos.evento_inicio/evento_fin` (v42, horas del evento dentro del trabajo, §6.2), `asignaciones_libres.solo_personal` + `vehicle_id` NULL (v43, asignación de solo personal sin ambulancia, §6.1), `material_productos` + `material_lotes` + `material_movimientos` (v44, almacén de material, §2.10), `asignacion_material` (v45, productos gastados al cerrar una asignación, §2.10), `trabajos.aviso_cierre_olvidado_at` (v47, candado del recordatorio de trabajo sin cerrar, §6.2), `asignaciones_libres.gasto_material/material_repuesto_at/material_repuesto_por` (v48, reposición del material gastado, §2.11), tipos `botiquin` y `logistica_nave` de `trabajos.tipo` (v49: es un ENUM, así que un tipo nuevo de trabajo pide migración además de `TRABAJO_TIPOS` en `backend/src/config/constants.js` —lo valida `trabajos.routes.js`—, `TRABAJO_TIPOS`/`TIPO_LABELS` en `frontend/src/utils/constants.js` y las `<option>` de `TrabajoForm.jsx` y del filtro de `TrabajoList.jsx`, que están escritas a mano), `schema_migrations` (control). Filas, no tablas: rol `superadmin` (v3),
+`trabajo_vehiculo_responsables` (v25), `asignaciones_libres.llegada_servicio_at` (v26), `asignaciones_libres.fin_servicio_at` (v29), `error_logs.origen/user_agent/ocurrido_at` (v30), `vehicles.asignaciones_purgadas` (v27, contador de la retención), `informe_mensual` (v28, informe de un mes archivado antes de purgarlo, §2.7), `impersonaciones` (v31, sesiones de «Ver como» para poder revocarlas, §6.3), `facturas` (v32, con el PDF dentro, §2.8), `facturas.vehicle_id/revision_id` (v36, facturas de mantenimiento, §2.8), `asignaciones_libres.trabajo_id` + `trabajos.coordinador_user_id/cerrado_at/cerrado_por` + estado `pendiente_cierre` (v33, el trabajo padre), `trabajos.ubicacion_url` (v34, enlace de Google Maps, §6.2), `trabajo_coordinadores` (v35, varios coordinadores, §6.2), `vehicles.km_proximo_mantenimiento` + `vehicle_revisiones.km/km_proximo` (v37, mantenimiento por km, §2.9), `vehicles.aviso_mantenimiento_km` (v38, candado del push de mantenimiento, §2.9), `trabajo_jornadas` + `asignacion_jornadas` + `asignaciones_libres.horario_propio` (v39, jornadas por día, §6.1), estado `previsto` de `trabajos` (v41, trabajo a semanas vista sin ambulancia ni coordinador, §6.2), `trabajos.evento_inicio/evento_fin` (v42, horas del evento dentro del trabajo, §6.2), `asignaciones_libres.solo_personal` + `vehicle_id` NULL (v43, asignación de solo personal sin ambulancia, §6.1), `material_productos` + `material_lotes` + `material_movimientos` (v44, almacén de material, §2.10), `asignacion_material` (v45, productos gastados al cerrar una asignación, §2.10), `trabajos.aviso_cierre_olvidado_at` (v47, candado del recordatorio de trabajo sin cerrar, §6.2), `asignaciones_libres.gasto_material/material_repuesto_at/material_repuesto_por` (v48, reposición del material gastado, §2.11), tipos `botiquin` y `logistica_nave` de `trabajos.tipo` (v49: es un ENUM, así que un tipo nuevo de trabajo pide migración además de `TRABAJO_TIPOS` en `backend/src/config/constants.js` —lo valida `trabajos.routes.js`—, `TRABAJO_TIPOS`/`TIPO_LABELS` en `frontend/src/utils/constants.js` y las `<option>` de `TrabajoForm.jsx` y del filtro de `TrabajoList.jsx`, que están escritas a mano), `tareas_programadas` (v52, última pasada de cada tarea programada, §2.1 «Tareas programadas»), `schema_migrations` (control). Filas, no tablas: rol `superadmin` (v3),
 permisos y su reparto (v4), flags (v9, v20), rol `tes_conductor` (v22),
 email liberado en usuarios ya borrados (v24).
 
@@ -1988,7 +2036,7 @@ los usuarios que ya estaban borrados antes del fix.
 3. Test en `backend/src/__tests__/unit/config/migrations.test.js`.
 4. Probar desde cero con `/verifica` (BD local vacía).
 
-Última migración: **v51_revision_material_repuesto** (tras v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
+Última migración: **v52_tareas_programadas** (tras v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
 y no existe en el código.)
 
@@ -3521,6 +3569,7 @@ solo actúa en el navegador no es un control de acceso.
 | Si cambias… | Toca |
 |---|---|
 | La versión que enseña la app | `frontend/package.json` → `version` (se sube a mano con cada cambio: mayor/menor/parche, regla en `CLAUDE.md` → «Versión») → `vite.config.js` la inyecta como `__APP_VERSION__` → `utils/version.js` (`VERSION_APP`, «desarrollo» fuera de Vite) → pie de `components/Layout/Sidebar.jsx`. El backend no la tiene: su `/health` da `commit`, y su `version` es siempre 1.0.0 (`npm_package_version` no existe con `node server.js`). |
+| Una tarea programada (nueva o su intervalo) | `server.js`, siempre envuelta con `programable('<nombre>', fn)` de `services/tareasProgramadas.service.js` (sin solape + `GET_LOCK` + registro en `tareas_programadas`). Nunca un `setInterval` desnudo: con dos contenedores la pasada saldría doble (§2.1 «Tareas programadas») |
 | La pantalla en la que se entra en la app | Solo `rutaPortada` (`utils/portada.js`), que usa `PortadaInicio` (`App.jsx`). A ella llegan `/`, el `*`, los rebotes de `ProtectedRoute` y el login sin destino (`DESTINO_POR_DEFECTO` de `utils/destinoLogin.js`). No mandar a una ruta que `ProtectedRoute` rechace para ese usuario: bucle (§3.2); el último destino es `/perfil`, sin flag, y si falló la carga de flags la portada enseña el error. Una ruta nueva candidata a portada se añade también a `__tests__/component/pages/Portada.test.jsx`. La impersonación («Ver como») va aparte, a `/dashboard` (`recargarComoOtraIdentidad`) |
 | Colores grises o un fondo de panel | Si debe seguir el tema oscuro: variables de `index.css` (`:root` y `html[data-tema="oscuro"]`) + escalas de `tailwind.config.js`; paneles con `bg-superficie`. Reiniciar `npm run dev` tras tocar la config (§3.4 «Tema oscuro») |
 | Las facturas (un campo, quién las ve, el popup de subida) | Backend: `facturas.controller` (`COLUMNAS` + `DESDE`, nunca `SELECT *`) y `facturas.routes` (`ocultarSalvoRoles`). Frontend: `components/facturas/SubirFactura.jsx` lo usan **dos sitios**, la pantalla `Facturas` (proveedores) y la ficha del vehículo (`TabRevisiones`, mantenimiento, cargado con `lazy()`); lo compartido en `utils/facturas.js`. Quién las ve en la ficha va por rol (`veFacturas` en `VehicleHistory`), igual que el backend. Un chunk nuevo solo de administración, a `globIgnores` de `vite.config.js` (§2.8) |

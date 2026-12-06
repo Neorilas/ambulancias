@@ -157,7 +157,11 @@ async function startServer() {
   const avisosAsignacion = require('./src/services/avisosAsignacion.service');
   const estadoTrabajo = require('./src/services/estadoTrabajo.service');
   const vigilancia       = require('./src/services/vigilancia.service');
-  const autoActivar = async () => {
+  // Todas las tareas de abajo pasan por este envoltorio: sin solape consigo
+  // mismas, candado de MySQL entre contenedores y registro en
+  // tareas_programadas (MAPA_CODIGO.md §2.1 «Tareas programadas»).
+  const { programable } = require('./src/services/tareasProgramadas.service');
+  const autoActivarPasada = async () => {
     try {
       // El instante lo pone Node, no MySQL: fecha_inicio está en UTC y NOW()
       // devolvía la hora del servidor, así que los programados se activaban
@@ -278,6 +282,7 @@ async function startServer() {
       logger.error('Error en vigilancia de trabajos sin cerrar:', err.message);
     }
   };
+  const autoActivar = programable('auto_activar', autoActivarPasada);
   autoActivar();                       // ejecutar al arrancar para no esperar al 1er tick
   setInterval(autoActivar, 60 * 1000); // y luego cada minuto
   logger.info('Cron auto-activación de trabajos y asignaciones iniciado (cada 1 min)');
@@ -289,7 +294,9 @@ async function startServer() {
   // Limpieza de error_logs: siempre encendida (no depende del backup como la
   // retención de asignaciones: son logs, no datos del servicio). Al arrancar y
   // cada 6 h. La función no lanza nunca.
-  const { purgarErroresAntiguos } = require('./src/services/limpiezaErrores.service');
+  const limpiezaErrores = require('./src/services/limpiezaErrores.service');
+  // Sin argumentos: purgarErroresAntiguos(ahora) toma la hora por defecto.
+  const purgarErroresAntiguos = programable('limpieza_errores', () => limpiezaErrores.purgarErroresAntiguos());
   purgarErroresAntiguos();
   setInterval(purgarErroresAntiguos, 6 * 60 * 60 * 1000);
 
@@ -301,9 +308,12 @@ async function startServer() {
   const buzonFacturas = require('./src/services/buzonFacturas.service');
   if (buzonFacturas.configurado()) {
     const cadaMin = parseInt(process.env.FACTURAS_BUZON_MINUTOS, 10) || 60;
-    const pasadaBuzon = () => buzonFacturas.revisarBuzon().then((r) => {
+    const pasadaBuzon = programable('buzon_facturas', () => buzonFacturas.revisarBuzon().then((r) => {
       if (r.ok && r.importadas) logger.info(`Buzón de facturas: ${r.importadas} nuevas`);
-    });
+      // El servicio no lanza: devuelve ok:false. Se convierte en error solo
+      // para que quede en tareas_programadas.ultimo_error.
+      if (!r.ok) throw new Error(r.error || 'pasada del buzón fallida');
+    }));
     setTimeout(pasadaBuzon, 2 * 60 * 1000);
     setInterval(pasadaBuzon, cadaMin * 60 * 1000);
     logger.info(`Buzón de facturas: ${buzonFacturas.config().usuario}, revisión cada ${cadaMin} min`);
@@ -321,8 +331,9 @@ async function startServer() {
   const { RETENCION_ASIGNACIONES_MESES } = require('./src/config/constants');
   if (RETENCION_ASIGNACIONES_MESES > 0) {
     const retencion = require('./src/services/retencion.service');
-    const pasadaRetencion = () => retencion.purgarAsignacionesAntiguas()
-      .catch(err => logger.error('Error en retención de asignaciones:', err.message));
+    // Sin .catch propio: si lanza, el envoltorio lo registra en el log y en
+    // tareas_programadas.ultimo_error.
+    const pasadaRetencion = programable('retencion_asignaciones', () => retencion.purgarAsignacionesAntiguas());
     pasadaRetencion();
     setInterval(pasadaRetencion, 6 * 60 * 60 * 1000);
     logger.info(`Retención de asignaciones: se purgan las cerradas hace más de ${RETENCION_ASIGNACIONES_MESES} meses`);
