@@ -11,7 +11,7 @@ const { success, created, error, notFound, forbidden, paginated, validationError
   require('../utils/response.utils');
 const { ROLES, PAGINATION }           = require('../config/constants');
 const { isAdmin, isSuperAdmin }       = require('../middleware/roles.middleware');
-const { logAudit }                    = require('./admin.controller');
+const { logAudit }                    = require('../services/auditoria.service');
 const { ahora }                       = require('../utils/fecha.utils');
 
 // ============================================================

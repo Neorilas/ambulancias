@@ -19,7 +19,7 @@
 'use strict';
 
 const { query }     = require('../config/database');
-const { logError }  = require('./admin.controller');
+const { logError }  = require('../services/auditoria.service');
 const { haceHoras } = require('../utils/fecha.utils');
 
 const LOTE_MAX          = 20;

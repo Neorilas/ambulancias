@@ -47,7 +47,7 @@ function requirePermission(perm) {
     // Con detalle propio: que auditoria403 no la repita.
     req._accesoDenegadoAuditado = true;
     try {
-      const { logAudit } = require('../controllers/admin.controller');
+      const { logAudit } = require('../services/auditoria.service');
       logAudit({
         userId:   req.user.id,
         userInfo: req.user.username,
@@ -79,7 +79,7 @@ function ocultarSalvoRoles(...allowedRoles) {
     req._accesoDenegadoAuditado = true;
     if (req.user) {
       try {
-        const { logAudit } = require('../controllers/admin.controller');
+        const { logAudit } = require('../services/auditoria.service');
         logAudit({
           userId:     req.user.id,
           userInfo:   req.user.username,

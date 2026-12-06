@@ -9,7 +9,7 @@
  * subir y borrar queden en la auditoría.
  */
 
-jest.mock('../../../controllers/admin.controller', () => ({ logAudit: jest.fn(), logError: jest.fn() }));
+jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn(), logError: jest.fn() }));
 jest.mock('../../../services/buzonFacturas.service', () => ({
   estado: jest.fn(() => ({ configurado: true, buzon: 'facturas@vapss.net', ultima: null })),
   configurado: jest.fn(() => true),
@@ -19,7 +19,7 @@ jest.mock('../../../services/buzonFacturas.service', () => ({
 jest.mock('../../../services/lectorFacturas.service', () => ({ leerFactura: jest.fn() }));
 
 const { query } = require('../../../config/database');
-const { logAudit } = require('../../../controllers/admin.controller');
+const { logAudit } = require('../../../services/auditoria.service');
 const ctrl = require('../../../controllers/facturas.controller');
 const buzon = require('../../../services/buzonFacturas.service');
 const lector = require('../../../services/lectorFacturas.service');

@@ -26,7 +26,7 @@ function auditarAccesosDenegados(req, res, next) {
   res.on('finish', () => {
     if (res.statusCode !== 403 || !req.user || req._accesoDenegadoAuditado) return;
     try {
-      const { logAudit } = require('../controllers/admin.controller');
+      const { logAudit } = require('../services/auditoria.service');
       logAudit({
         userId:   req.user.id,
         userInfo: req.user.username,

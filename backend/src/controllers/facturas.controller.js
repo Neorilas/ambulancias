@@ -22,7 +22,7 @@
 const { query } = require('../config/database');
 const { success, created, error, notFound } = require('../utils/response.utils');
 const { ahora, fechaEnEspana } = require('../utils/fecha.utils');
-const { logAudit } = require('./admin.controller');
+const { logAudit } = require('../services/auditoria.service');
 
 const MAX = { proveedor: 100, numero: 64, notas: 255, nombre: 255 };
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;

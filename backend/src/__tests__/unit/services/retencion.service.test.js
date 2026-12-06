@@ -13,12 +13,12 @@
  */
 
 jest.mock('../../../middleware/upload.middleware', () => ({ deleteFile: jest.fn() }));
-jest.mock('../../../controllers/admin.controller', () => ({ logAudit: jest.fn() }));
+jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn() }));
 jest.mock('../../../services/informes.service', () => ({ archivarMeses: jest.fn() }));
 
 const { query, transaction } = require('../../../config/database');
 const { deleteFile } = require('../../../middleware/upload.middleware');
-const { logAudit }   = require('../../../controllers/admin.controller');
+const { logAudit }   = require('../../../services/auditoria.service');
 const { archivarMeses } = require('../../../services/informes.service');
 const { purgarAsignacionesAntiguas, corteRetencion } = require('../../../services/retencion.service');
 

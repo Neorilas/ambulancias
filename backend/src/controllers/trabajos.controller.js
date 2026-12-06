@@ -28,7 +28,7 @@ const { PAGINATION, TRABAJO_ESTADOS, TRABAJO_ID_PREFIX, PERMISSIONS,
         IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN, TRABAJO_SIN_CERRAR_MINUTOS } =
   require('../config/constants');
 const { hasPermission }               = require('../middleware/roles.middleware');
-const { logAudit }                    = require('./admin.controller');
+const { logAudit }                    = require('../services/auditoria.service');
 const { ahora, fechaEnEspana, anioMesEnEspana, instanteEnEspana, instanteUtc } =
   require('../utils/fecha.utils');
 const { errorMotivo }                 = require('../utils/motivo.utils');

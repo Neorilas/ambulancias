@@ -60,7 +60,7 @@ function requireFeature(key) {
     // Con detalle propio: que auditoria403 no la repita.
     req._accesoDenegadoAuditado = true;
     try {
-      const { logAudit } = require('../controllers/admin.controller');
+      const { logAudit } = require('../services/auditoria.service');
       logAudit({
         userId:   req.user.id,
         userInfo: req.user.username,

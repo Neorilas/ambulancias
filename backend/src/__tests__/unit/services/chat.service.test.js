@@ -1,7 +1,7 @@
 'use strict';
 
 jest.mock('../../../config/database', () => ({ query: jest.fn(), transaction: jest.fn() }));
-jest.mock('../../../controllers/admin.controller', () => ({ logAudit: jest.fn() }));
+jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn() }));
 jest.mock('../../../services/avisosChat.service', () => ({
   avisarMensaje: jest.fn().mockResolvedValue({}),
   avisarDifusion: jest.fn().mockResolvedValue({}),
@@ -9,7 +9,7 @@ jest.mock('../../../services/avisosChat.service', () => ({
 jest.mock('../../../utils/logger.utils', () => ({ info: jest.fn(), error: jest.fn(), warn: jest.fn() }));
 
 const { query, transaction } = require('../../../config/database');
-const { logAudit } = require('../../../controllers/admin.controller');
+const { logAudit } = require('../../../services/auditoria.service');
 const avisos = require('../../../services/avisosChat.service');
 const chat = require('../../../services/chat.service');
 

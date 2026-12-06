@@ -2,7 +2,7 @@
 
 const { query } = require('../../../config/database');
 
-jest.mock('../../../controllers/admin.controller', () => ({
+jest.mock('../../../services/auditoria.service', () => ({
   logAudit: jest.fn(),
   logError: jest.fn(),
 }));
@@ -1337,7 +1337,7 @@ describe('vehicles.controller', () => {
     });
 
     it('queda en la auditoría, con el próximo del vehículo si lo ha movido', async () => {
-      const { logAudit } = require('../../../controllers/admin.controller');
+      const { logAudit } = require('../../../services/auditoria.service');
       query.mockResolvedValueOnce([[{ id: 8, tipo: 'mantenimiento', fecha_revision: '2026-10-12', km: 15300, km_proximo: 30300 }]]);
       query.mockResolvedValueOnce([]);
       query.mockResolvedValueOnce([[]]);
@@ -1356,7 +1356,7 @@ describe('vehicles.controller', () => {
     });
 
     it('sin mover el vehículo, la auditoría no dice que lo moviera', async () => {
-      const { logAudit } = require('../../../controllers/admin.controller');
+      const { logAudit } = require('../../../services/auditoria.service');
       query.mockResolvedValueOnce([[{ id: 8, tipo: 'itv', fecha_revision: '2026-10-12', km: null, km_proximo: null }]]);
       query.mockResolvedValueOnce([]);
       query.mockResolvedValueOnce([[{ id: 8 }]]);
@@ -1370,7 +1370,7 @@ describe('vehicles.controller', () => {
     });
 
     it('la auditoría solo guarda nombres de campos conocidos y el tipo de antes si cambia', async () => {
-      const { logAudit } = require('../../../controllers/admin.controller');
+      const { logAudit } = require('../../../services/auditoria.service');
       query.mockResolvedValueOnce([[{ id: 8, tipo: 'mantenimiento', fecha_revision: '2026-10-12', km: 15300, km_proximo: 30300 }]]);
       query.mockResolvedValueOnce([]);
       query.mockResolvedValueOnce([[{ id: 8 }]]);
@@ -1424,7 +1424,7 @@ describe('vehicles.controller', () => {
     });
 
     it('lo borrado queda en la auditoría con lo que era', async () => {
-      const { logAudit } = require('../../../controllers/admin.controller');
+      const { logAudit } = require('../../../services/auditoria.service');
       query.mockResolvedValueOnce([[{ id: 8, tipo: 'mantenimiento', fecha_revision: '2026-10-12', km: 15300, km_proximo: 20300 }]]);
       query.mockResolvedValueOnce([]);
 
@@ -1437,7 +1437,7 @@ describe('vehicles.controller', () => {
     });
 
     it('la fecha que llega de MySQL como Date queda en la auditoría como día', async () => {
-      const { logAudit } = require('../../../controllers/admin.controller');
+      const { logAudit } = require('../../../services/auditoria.service');
       query.mockResolvedValueOnce([[{ id: 8, tipo: 'itv', fecha_revision: new Date('2026-10-12T00:00:00Z'), km: null, km_proximo: null }]]);
       query.mockResolvedValueOnce([]);
 
