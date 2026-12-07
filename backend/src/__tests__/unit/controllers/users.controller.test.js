@@ -418,6 +418,27 @@ describe('users.controller', () => {
       await updateUser(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
     });
+
+    // Fecha de baja para la anonimización (mapa §6.5)
+    it('al desactivar fija baja_at sin pisar una anterior; al reactivar la borra con su aviso', async () => {
+      const conn = { execute: jest.fn().mockResolvedValue([]) };
+      transaction.mockImplementation(async (cb) => cb(conn));
+      const admin = { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']), username: 'admin' };
+
+      query.mockResolvedValueOnce([[{ id: 2, activo: 1, roles: 'tecnico' }]]);
+      query.mockResolvedValueOnce([[{ id: 2, username: 'tec', activo: 0, roles: 'tecnico' }]]);
+      await updateUser(mockReq({ params: { id: '2' }, body: { activo: false }, user: admin }), mockRes(), mockNext());
+      const [sqlBaja, valsBaja] = conn.execute.mock.calls[0];
+      expect(sqlBaja).toMatch(/activo = \?, baja_at = COALESCE\(baja_at, \?\)/);
+      expect(valsBaja[0]).toBe(0);
+      expect(valsBaja[1]).toBeInstanceOf(Date);
+
+      conn.execute.mockClear();
+      query.mockResolvedValueOnce([[{ id: 2, activo: 0, roles: 'tecnico' }]]);
+      query.mockResolvedValueOnce([[{ id: 2, username: 'tec', activo: 1, roles: 'tecnico' }]]);
+      await updateUser(mockReq({ params: { id: '2' }, body: { activo: true }, user: admin }), mockRes(), mockNext());
+      expect(conn.execute.mock.calls[0][0]).toMatch(/activo = \?, baja_at = NULL, aviso_anonimizar_at = NULL/);
+    });
   });
 
   // ── deleteUser ─────────────────────────────────────────
@@ -433,6 +454,17 @@ describe('users.controller', () => {
       const res = mockRes();
       await deleteUser(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('al borrar fija baja_at (si no la tenía de una desactivación anterior)', async () => {
+      query.mockResolvedValueOnce([[{ id: 2 }]]);
+      const conn = { execute: jest.fn().mockResolvedValue([]) };
+      transaction.mockImplementation(async (cb) => cb(conn));
+      await deleteUser(mockReq({ params: { id: '2' }, user: { id: 1, username: 'admin', roles: ['administrador'], permissions: permisosDe(['administrador']) } }), mockRes(), mockNext());
+      const [sql, vals] = conn.execute.mock.calls[0];
+      expect(sql).toMatch(/baja_at = COALESCE\(baja_at, \?\)/);
+      expect(vals).toHaveLength(3);
+      expect(vals[2]).toBe(2);
     });
 
     it('returns 403 when a non-superadmin deletes a superadmin', async () => {

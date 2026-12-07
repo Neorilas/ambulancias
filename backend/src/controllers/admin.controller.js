@@ -10,9 +10,11 @@ const { query }    = require('../config/database');
 const { success, paginated, error, notFound, forbidden } = require('../utils/response.utils');
 const { PAGINATION, ROLES } = require('../config/constants');
 const { generateImpersonationToken, decodeToken, IMPERSONATION_EXPIRY_MIN } = require('../utils/jwt.utils');
-const { inicioDelDiaEnEspana, haceHoras } = require('../utils/fecha.utils');
+const { inicioDelDiaEnEspana, haceHoras, ahora } = require('../utils/fecha.utils');
 const { logAudit } = require('../services/auditoria.service');
 const permisos = require('../services/permisos.service');
+const { ACCION_REUSO } = require('../services/sesiones.service');
+const anonimizacion = require('../services/anonimizacion.service');
 
 
 // ============================================================
@@ -236,4 +238,94 @@ async function listRolesPermisos(req, res, next) {
   } catch (err) { next(err); }
 }
 
-module.exports = { listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar, listRolesPermisos };
+// ============================================================
+// GET /admin/accesos  — revisión de accesos (hardening T4)
+// ============================================================
+// Usuarios activos con su último acceso (login o refresh, no cada petición),
+// cuántas sesiones tienen abiertas y si son de mando (`sqlDeMando`: por
+// permisos, no por nombre de rol, §6.4); más los reusos de
+// sesión de los últimos DIAS_REUSOS días. «Inactivo» = sin acceso en
+// DIAS_INACTIVO días o nunca (antes de la v57 no se apuntaba: los que no han
+// vuelto a entrar desde entonces salen sin fecha).
+const DIAS_INACTIVO = 90;
+const DIAS_REUSOS   = 30;
+
+async function listAccesos(req, res, next) {
+  try {
+    const momento = ahora();
+    const [usuarios] = await query(
+      `SELECT u.id, u.username, u.nombre, u.apellidos, u.ultimo_acceso_at,
+              (SELECT GROUP_CONCAT(r.nombre ORDER BY r.nombre SEPARATOR ',')
+                 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                WHERE ur.user_id = u.id) AS roles,
+              (SELECT COUNT(*) FROM refresh_tokens rt
+                WHERE rt.user_id = u.id AND rt.revoked = 0 AND rt.expires_at > ?) AS sesiones_abiertas,
+              ${permisos.sqlDeMando('u.id')} AS es_mando
+         FROM users u
+        WHERE u.activo = 1 AND u.deleted_at IS NULL
+        ORDER BY u.ultimo_acceso_at IS NULL, u.ultimo_acceso_at DESC, u.username`,
+      [momento]
+    );
+    const corte = new Date(momento.getTime() - DIAS_INACTIVO * 86400000);
+    const filas = usuarios.map(u => {
+      const roles = u.roles ? u.roles.split(',') : [];
+      return {
+        ...u,
+        roles,
+        sesiones_abiertas: Number(u.sesiones_abiertas) || 0,
+        es_mando: !!Number(u.es_mando),
+        inactivo: !u.ultimo_acceso_at || new Date(u.ultimo_acceso_at) < corte,
+      };
+    });
+
+    const [reusos] = await query(
+      `SELECT id, user_id, user_info, ip_address, user_agent, details, created_at
+         FROM audit_logs
+        WHERE action = ? AND created_at >= ?
+        ORDER BY created_at DESC LIMIT 50`,
+      [ACCION_REUSO, new Date(momento.getTime() - DIAS_REUSOS * 86400000)]
+    );
+
+    return success(res, {
+      usuarios: filas,
+      reusos: reusos.map(r => ({
+        ...r,
+        details: typeof r.details === 'string' ? JSON.parse(r.details) : r.details,
+      })),
+      dias_inactivo: DIAS_INACTIVO,
+      dias_reusos:   DIAS_REUSOS,
+    });
+  } catch (err) { next(err); }
+}
+
+
+// ============================================================
+// GET /admin/anonimizacion — empleados de baja avisados (mapa §6.5)
+// POST /admin/anonimizacion/:id/conservar — aplaza 90 días
+// ============================================================
+async function listAnonimizacion(req, res, next) {
+  try {
+    return success(res, {
+      dias_baja:  anonimizacion.DIAS_BAJA,
+      dias_aviso: anonimizacion.DIAS_AVISO,
+      dias_conservar: anonimizacion.DIAS_CONSERVAR,
+      usuarios: await anonimizacion.listarAvisados(),
+    });
+  } catch (err) { next(err); }
+}
+
+async function conservarEmpleado(req, res, next) {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (!await anonimizacion.conservar(id)) return notFound(res, 'Usuario');
+    logAudit({
+      userId: req.user.id, userInfo: req.user.username,
+      action: 'conservar_datos_usuario', entityType: 'user', entityId: id,
+      details: { dias: anonimizacion.DIAS_CONSERVAR }, ip: req.ip,
+    });
+    return success(res, null, `Datos conservados ${anonimizacion.DIAS_CONSERVAR} días más`);
+  } catch (err) { next(err); }
+}
+
+module.exports = { listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar, listRolesPermisos,
+  listAccesos, listAnonimizacion, conservarEmpleado };

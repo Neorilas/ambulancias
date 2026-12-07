@@ -27,6 +27,9 @@ router.get('/stats', ctrl.getAdminStats);
 // GET /admin/roles-permisos  — qué permisos tiene cada rol (solo lectura, §6.4 del mapa)
 router.get('/roles-permisos', ctrl.listRolesPermisos);
 
+// GET /admin/accesos  — último acceso, sesiones abiertas y reusos de sesión (§2.4 del mapa)
+router.get('/accesos', ctrl.listAccesos);
+
 // GET /admin/audit/users  — usuarios con actividad (para el filtro)
 router.get('/audit/users', ctrl.listAuditUsers);
 
@@ -77,6 +80,14 @@ router.post('/impersonar/:id',
   [param('id').isInt({ min: 1 })],
   handleValidation,
   ctrl.impersonar
+);
+
+// Anonimización de empleados de baja (mapa §6.5): avisados y «Conservar»
+router.get('/anonimizacion', ctrl.listAnonimizacion);
+router.post('/anonimizacion/:id/conservar',
+  [param('id').isInt({ min: 1 })],
+  handleValidation,
+  ctrl.conservarEmpleado
 );
 
 module.exports = router;

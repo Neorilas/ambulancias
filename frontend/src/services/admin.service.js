@@ -5,6 +5,10 @@ export const adminService = {
   rolesPermisos() {
     return api.get('/admin/roles-permisos').then(r => r.data.data);
   },
+  /** { usuarios: [...], reusos: [...], dias_inactivo, dias_reusos } (§2.4 del mapa) */
+  accesos() {
+    return api.get('/admin/accesos').then(r => r.data.data);
+  },
   getStats() {
     return api.get('/admin/stats').then(r => r.data.data);
   },
@@ -49,6 +53,14 @@ export const adminService = {
     } finally {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
+  },
+  /** { dias_baja, dias_aviso, dias_conservar, usuarios: [{ id, nombre, apellidos, borrado, baja_at, ultimo_acceso_at, fecha_prevista }] } */
+  anonimizacion() {
+    return api.get('/admin/anonimizacion').then(r => r.data.data);
+  },
+  /** Aplaza la anonimización de un empleado de baja (mapa §6.5). */
+  conservarEmpleado(userId) {
+    return api.post(`/admin/anonimizacion/${userId}/conservar`).then(r => r.data);
   },
   /** { accessToken, expiraEnMin, user } para ver la app como ese usuario. */
   impersonar(userId) {

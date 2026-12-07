@@ -1,7 +1,8 @@
 'use strict';
 
 const { query } = require('../../../config/database');
-const { listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar, listRolesPermisos } = require('../../../controllers/admin.controller');
+const { listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar, listRolesPermisos,
+  listAccesos, listAnonimizacion, conservarEmpleado } = require('../../../controllers/admin.controller');
 const { verifyAccessToken } = require('../../../utils/jwt.utils');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 
@@ -267,6 +268,91 @@ describe('admin.controller', () => {
       await getAdminStats(mockReq(), mockRes(), next);
 
       expect(next).toHaveBeenCalledWith(expect.any(Error));
+    });
+  });
+  describe('listAccesos', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-12-07T10:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] });
+      query.mockReset();
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it('marca mando e inactivos (>90 días o nunca) y devuelve los reusos con su detalle', async () => {
+      query
+        .mockResolvedValueOnce([[
+          { id: 1, username: 'jefe', roles: 'administrador,tecnico', ultimo_acceso_at: new Date('2026-12-06T08:00:00Z'), sesiones_abiertas: '2', es_mando: 1 },
+          { id: 2, username: 'viejo', roles: 'tecnico', ultimo_acceso_at: new Date('2026-08-01T08:00:00Z'), sesiones_abiertas: 0, es_mando: 0 },
+          { id: 3, username: 'nuevo', roles: null, ultimo_acceso_at: null, sesiones_abiertas: 0, es_mando: 0 },
+        ]])
+        .mockResolvedValueOnce([[
+          { id: 9, user_id: 2, action: 'refresh_reutilizado', details: '{"sucesor_usado":false}' },
+        ]]);
+
+      const res = mockRes();
+      await listAccesos(mockReq(), res, mockNext());
+
+      const { usuarios, reusos, dias_inactivo } = res._json.data;
+      expect(dias_inactivo).toBe(90);
+      expect(usuarios.map(u => [u.username, u.es_mando, u.inactivo])).toEqual([
+        ['jefe', true, false], ['viejo', false, true], ['nuevo', false, true],
+      ]);
+      expect(usuarios[0].roles).toEqual(['administrador', 'tecnico']);
+      expect(usuarios[0].sesiones_abiertas).toBe(2);
+      expect(reusos[0].details).toEqual({ sucesor_usado: false });
+      // Solo activos, sesiones vivas a la hora de Node, reusos de 30 días
+      expect(query.mock.calls[0][0]).toContain('u.activo = 1 AND u.deleted_at IS NULL');
+      expect(query.mock.calls[0][0]).toContain('AS es_mando');
+      expect(query.mock.calls[0][1]).toEqual([new Date('2026-12-07T10:00:00Z')]);
+      expect(query.mock.calls[1][1]).toEqual(['refresh_reutilizado', new Date('2026-11-07T10:00:00Z')]);
+    });
+
+    it('pasa el error a next', async () => {
+      query.mockRejectedValueOnce(new Error('caída'));
+      const next = mockNext();
+      await listAccesos(mockReq(), mockRes(), next);
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
+    });
+  });
+
+  // ── Anonimización de bajas (mapa §6.5) ─────────────────
+  describe('listAnonimizacion', () => {
+    it('devuelve los plazos y los avisados, sin datos de contacto', async () => {
+      query.mockResolvedValueOnce([[{ id: 4, nombre: 'Ana', apellidos: 'Ruiz', borrado: 1,
+        baja_at: new Date('2026-08-01T00:00:00Z'), ultimo_acceso_at: null,
+        aviso_anonimizar_at: new Date('2026-12-01T00:00:00Z') }]]);
+      const res = mockRes();
+      await listAnonimizacion(mockReq(), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res._json.data).toMatchObject({ dias_baja: 90, dias_aviso: 7, dias_conservar: 90 });
+      expect(res._json.data.usuarios[0]).toMatchObject({ id: 4, nombre: 'Ana', borrado: true });
+      expect(res._json.data.usuarios[0]).not.toHaveProperty('dni');
+    });
+
+    it('pasa el error a next', async () => {
+      query.mockRejectedValueOnce(new Error('x'));
+      const next = mockNext();
+      await listAnonimizacion(mockReq(), mockRes(), next);
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
+    });
+  });
+
+  describe('conservarEmpleado', () => {
+    it('aplaza y lo deja en la auditoría', async () => {
+      query.mockResolvedValueOnce([{ affectedRows: 1 }]); // conservar
+      query.mockResolvedValueOnce([{}]);                  // logAudit
+      const res = mockRes();
+      await conservarEmpleado(mockReq({ params: { id: '4' }, user: { id: 1, username: 'root' } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(query.mock.calls[0][1][1]).toBe(4);
+      const audit = query.mock.calls.find(([sql]) => String(sql).includes('INSERT INTO audit_logs'));
+      expect(audit[1]).toEqual(expect.arrayContaining(['conservar_datos_usuario', 'user', 4]));
+    });
+
+    it('404 si no existe o ya está anonimizado', async () => {
+      query.mockResolvedValueOnce([{ affectedRows: 0 }]);
+      const res = mockRes();
+      await conservarEmpleado(mockReq({ params: { id: '4' }, user: { id: 1 } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(404);
     });
   });
 });

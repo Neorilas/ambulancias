@@ -318,6 +318,13 @@ async function startServer() {
   purgarErroresAntiguos();
   setInterval(purgarErroresAntiguos, 6 * 60 * 60 * 1000);
 
+  // Anonimización de empleados de baja (90 días sin entrar, aviso 7 días
+  // antes; mapa §6.5). Siempre encendida. Al arrancar y cada 6 h.
+  const anonimizacion = require('./src/services/anonimizacion.service');
+  const pasadaAnonimizacion = programable('anonimizacion_empleados', () => anonimizacion.pasada(ahora()));
+  pasadaAnonimizacion();
+  setInterval(pasadaAnonimizacion, 6 * 60 * 60 * 1000);
+
   // Chat: sella los chats de trabajos cerrados y borra los archivados hace
   // más de 7 días. Al arrancar y cada 15 min; con candado (programable).
   const chatService = require('./src/services/chat.service');

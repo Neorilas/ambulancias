@@ -8,6 +8,12 @@ jest.mock('../../../services/auditoria.service', () => ({
   logError: jest.fn(),
 }));
 
+jest.mock('../../../services/sesiones.service', () => ({
+  tratarReuso: jest.fn().mockResolvedValue('margen'),
+  marcarUltimoAcceso: jest.fn().mockResolvedValue(undefined),
+}));
+
+const sesiones = require('../../../services/sesiones.service');
 const { login, refresh, logout, me, finImpersonacion } = require('../../../controllers/auth.controller');
 const { logAudit } = require('../../../services/auditoria.service');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
@@ -85,6 +91,7 @@ describe('auth.controller', () => {
       expect(res._json.data.accessToken).toBeDefined();
       expect(res._json.data.refreshToken).toBeDefined();
       expect(res._json.data.user.username).toBe('admin');
+      expect(sesiones.marcarUltimoAcceso).toHaveBeenCalledWith(1);
     });
 
     it('devuelve los permisos en el usuario (el front decide con ellos)', async () => {
@@ -126,6 +133,29 @@ describe('auth.controller', () => {
       const res = mockRes();
       await refresh(mockReq({ body: { refreshToken: 'tok' } }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(401);
+      // El reuso lo trata sesiones.service (margen, revocar, avisar); el 401 es el mismo
+      expect(sesiones.tratarReuso).toHaveBeenCalledWith(expect.objectContaining({ id: 1, user_id: 1 }), expect.any(Object));
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it('al rotar, el viejo apunta al nuevo (rotado_a) y se apunta el último acceso', async () => {
+      query.mockResolvedValueOnce([[{
+        id: 7, user_id: 3, expires_at: new Date(Date.now() + 86400000), revoked: 0,
+        username: 'tec', activo: 1, deleted_at: null, roles: 'tecnico',
+      }]]);
+      const execute = jest.fn()
+        .mockResolvedValueOnce([{ insertId: 8 }])
+        .mockResolvedValueOnce([{ affectedRows: 1 }]);
+      transaction.mockImplementation(async (cb) => cb({ execute }));
+
+      const res = mockRes();
+      await refresh(mockReq({ body: { refreshToken: 'valid' }, ip: '1.1.1.1', headers: { 'user-agent': 'movil' } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(execute.mock.calls[0][0]).toMatch(/^INSERT INTO refresh_tokens/);
+      expect(execute.mock.calls[0][1]).toContain('movil');
+      expect(execute.mock.calls[1][0]).toContain('rotado_a = ?');
+      expect(execute.mock.calls[1][1]).toEqual([expect.any(Date), 8, 7]);
+      expect(sesiones.marcarUltimoAcceso).toHaveBeenCalledWith(3);
     });
 
     it('returns new tokens on valid refresh', async () => {

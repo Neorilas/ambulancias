@@ -2063,6 +2063,46 @@ const TODAS_LAS_MIGRACIONES = [
         FLAGS_RETIRADOS);
     },
   },
+
+  // Sesiones robadas y último acceso (hardening T4). MAPA_CODIGO.md §2.4
+  // «Sesiones robadas». `rotado_a` = id del refresh que sustituyó a este: solo
+  // un token rotado cuenta como reuso (uno de logout no). Sin FK a propósito:
+  // es una pista, no una relación que haya que mantener.
+  {
+    name: 'v57_sesiones_accesos',
+    description: 'Último acceso del usuario y enlace del refresh rotado a su sucesor',
+    async run() {
+      await ensureColumn('users', 'ultimo_acceso_at',
+        `ALTER TABLE users
+           ADD COLUMN ultimo_acceso_at DATETIME NULL DEFAULT NULL
+             COMMENT 'UTC. Último login o refresh; no cada petición'`);
+      await ensureColumn('refresh_tokens', 'rotado_a',
+        `ALTER TABLE refresh_tokens
+           ADD COLUMN rotado_a INT UNSIGNED NULL DEFAULT NULL
+             COMMENT 'id del refresh que lo sustituyó al rotar; NULL = revocado por otra vía'`);
+    },
+  },
+  // v58: anonimización de empleados dados de baja (hardening T1, §6.5 del
+  // mapa). `ultimo_acceso_at` es de la v57_sesiones_accesos (T4, la escriben
+  // login y refresh); se asegura aquí también por si esta rama se integra
+  // antes, porque la anonimización la lee (ensureColumn: no se repite);
+  // `baja_at` lo escriben la baja y la desactivación (deleteUser/updateUser).
+  // Las bajas que ya existían toman como fecha de baja `deleted_at` o, si solo
+  // están desactivadas, `updated_at` (la última vez que se tocó la ficha: igual
+  // o posterior a la desactivación, así que solo puede retrasar la
+  // anonimización, nunca adelantarla). Idempotente.
+  {
+    name: 'v58_anonimizacion',
+    description: 'users: ultimo_acceso_at, baja_at, aviso_anonimizar_at, conservar_hasta, anonimizado_at',
+    async run() {
+      for (const col of ['ultimo_acceso_at', 'baja_at', 'aviso_anonimizar_at', 'conservar_hasta', 'anonimizado_at']) {
+        await ensureColumn('users', col, `ALTER TABLE users ADD COLUMN ${col} DATETIME NULL`);
+      }
+      await query(
+        `UPDATE users SET baja_at = COALESCE(deleted_at, updated_at)
+          WHERE activo = 0 AND baja_at IS NULL`);
+    },
+  },
 ];
 
 // Los 13 flags que borra la v56 (todos menos `menu_chat`).
