@@ -2004,6 +2004,19 @@ determinista es esperar a la promesa del servicio mockeado dentro de `act`
 aplicado toda la cadena de estados y efectos, y se afirma con `getBy*`
 síncrono. Es el helper `montar` de ese test.
 
+Gotcha de tests con **`lazy()`** (2026-12-07): un componente cargado con
+`React.lazy` suspende la primera vez que se pinta en cada fichero de test,
+hasta que vitest resuelve el `import()` dinámico, y eso pasa por RPC al
+proceso principal: aislado es inmediato, con la suite entera puede pasar del
+segundo. `VehicleHistory.revisiones.test.jsx` («subir factura… popup») hacía
+`getByText` del popup `SubirFactura` justo tras el clic y fallaba a veces solo
+en la suite completa. Receta: **precargar el módulo en un `beforeAll`**
+(`beforeAll(() => import('…/SubirFactura.jsx'))`, vale también si está
+simulado con `vi.mock`) y esperar con `findBy*`. Comprobado metiendo 3 s de
+retraso en la fábrica del `vi.mock`: con la precarga pasa incluso con
+`getByText` síncrono. Aplica a lo que se pinte bajo los `lazy()` de
+`App.jsx` (Facturas, Almacén, Reposición) si un test lo afirma en síncrono.
+
 ### 3.5 Revisión de las fotos de evidencia (calidad y encuadre)
 
 Al hacer cada foto, `CameraCapture` la revisa en el propio móvil y, si algo no
