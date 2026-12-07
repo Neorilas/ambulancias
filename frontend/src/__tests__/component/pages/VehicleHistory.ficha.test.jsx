@@ -24,7 +24,7 @@ import { usersService } from '../../../services/users.service.js';
 import { facturasService } from '../../../services/facturas.service.js';
 import { featuresService } from '../../../services/features.service.js';
 import { tabInicial } from '../../../pages/vehicles/VehicleHistory.jsx';
-import { iniciarSesion, ADMIN } from '../../helpers/sesion.js';
+import { iniciarSesion, ADMIN, GESTOR } from '../../helpers/sesion.js';
 import { VEHICULO, montarFicha } from '../../helpers/fichaVehiculo.jsx';
 
 const lento = { timeout: 30000 };
@@ -261,9 +261,16 @@ describe('VehicleHistory · fotos, edición y carga', () => {
     expect(screen.getByTestId('donde')).toHaveTextContent('?tab=revisiones');
   });
 
-  it('con «Ver en el mapa» activo, la ficha lo enlaza', lento, async () => {
-    featuresService.getActive.mockResolvedValue(['menu_flota']);
+  // «Ver en el mapa» va con el permiso `ver_mapa_flota` (v55): administrador sí, gestor no.
+  it('con `ver_mapa_flota` (admin), la ficha enlaza al mapa', lento, async () => {
     montarFicha(['/vehiculos/7']);
     expect(await screen.findByRole('link', { name: 'Ver en el mapa' })).toHaveAttribute('href', '/flota?vehiculo=7');
+  });
+
+  it('un gestor, sin `ver_mapa_flota`, no ve el enlace al mapa', lento, async () => {
+    iniciarSesion(GESTOR);
+    montarFicha(['/vehiculos/7']);
+    await screen.findAllByText('Ambulancia 3');
+    expect(screen.queryByRole('link', { name: 'Ver en el mapa' })).not.toBeInTheDocument();
   });
 });

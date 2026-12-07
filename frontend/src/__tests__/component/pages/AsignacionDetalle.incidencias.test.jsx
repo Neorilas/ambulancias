@@ -38,7 +38,7 @@ import AsignacionDetalle from '../../../pages/asignaciones/AsignacionDetalle.jsx
 import { asignacionesService } from '../../../services/asignaciones.service.js';
 import { vehiclesService } from '../../../services/vehicles.service.js';
 import { usersService } from '../../../services/users.service.js';
-import { iniciarSesion, ADMIN, TECNICO } from '../../helpers/sesion.js';
+import { iniciarSesion, ADMIN, GESTOR, TECNICO } from '../../helpers/sesion.js';
 import { montar } from '../../helpers/montar.jsx';
 
 const H = 3600000;
@@ -413,10 +413,16 @@ describe('AsignacionDetalle — incidencias', () => {
       expect(asignacionesService.get).toHaveBeenCalledTimes(2);
     });
 
-    it('con el mapa de flota abierto para un admin, enseña el recorrido', async () => {
-      flags.activos = ['menu_flota'];
+    // El recorrido va con el permiso `ver_mapa_flota` (v55): administrador sí, gestor no.
+    it('un admin ve el recorrido', async () => {
       await abrir(BASE);
       expect(screen.getByText('recorrido')).toBeInTheDocument();
+    });
+
+    it('un gestor, sin `ver_mapa_flota`, no ve el recorrido', async () => {
+      iniciarSesion(GESTOR);
+      await abrir(BASE);
+      expect(screen.queryByText('recorrido')).not.toBeInTheDocument();
     });
   });
 });
