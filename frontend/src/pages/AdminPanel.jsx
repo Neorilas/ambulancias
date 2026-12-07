@@ -121,6 +121,8 @@ const ACTION_LABEL = {
   material_repuesto_deshecho: 'Devolvió a pendiente el material gastado en un servicio',
   falta_material_repuesta:    'Marcó como repuesto el material que faltaba en una revisión',
   falta_material_repuesta_deshecha: 'Devolvió a pendiente el material que faltaba en una revisión',
+  material_descartado:        'Descartó el aviso de material gastado en un servicio',
+  falta_material_descartada:  'Descartó el aviso de material que faltaba en una revisión',
   // La hace el buzón de facturas@ (user_info «sistema (buzón de facturas)»).
   import_factura:      'Llegó una factura por correo',
 };

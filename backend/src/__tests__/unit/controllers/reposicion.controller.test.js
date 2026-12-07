@@ -122,9 +122,25 @@ describe('reposicion.controller', () => {
       expect(sql).toMatch(/SET material_repuesto_at = \?, material_repuesto_por = \?/);
       expect(sql).toMatch(/material_repuesto_at IS NULL/);
       expect(params[0]).toBeInstanceOf(Date);
-      expect(params.slice(1)).toEqual([9, 501]);
+      expect(params.slice(1)).toEqual([9, 0, 501]);
       expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'material_repuesto', entityId: 501 }));
-      expect(res.json.mock.calls[0][0].data).toEqual({ id: 501, repuesto: true, pendientes: 3 });
+      expect(res.json.mock.calls[0][0].data).toEqual({ id: 501, repuesto: true, descartado: false, pendientes: 3 });
+    });
+
+    it('descartar el gasto: material_descartado = 1 y se audita como descartado', async () => {
+      query
+        .mockResolvedValueOnce([[{ id: 501, material_repuesto_at: null, matricula: '1234ABC' }]])
+        .mockResolvedValueOnce([{ affectedRows: 1 }])
+        .mockResolvedValueOnce([[]])
+        .mockResolvedValueOnce([[{ n: 2 }]])
+        .mockResolvedValueOnce([[{ n: 0 }]]);
+      const res = mockRes();
+      await ctrl.descartar(mockReq({ user: GESTOR, params: { id: '501' } }), res, mockNext());
+      const [sql, params] = query.mock.calls[1];
+      expect(sql).toMatch(/material_descartado = \?/);
+      expect(params.slice(1)).toEqual([9, 1, 501]);
+      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'material_descartado', entityId: 501 }));
+      expect(res.json.mock.calls[0][0].data).toEqual({ id: 501, repuesto: true, descartado: true, pendientes: 2 });
     });
 
     it('si ya estaba repuesto no audita otra vez', async () => {
@@ -226,12 +242,41 @@ describe('reposicion.controller', () => {
       expect(sql).toMatch(/SET repuesto_at = \?, repuesto_por = \?/);
       expect(sql).toMatch(/repuesto_at IS NULL/);
       expect(params[0]).toBeInstanceOf(Date);
-      expect(params.slice(1)).toEqual([9, 77]);
+      expect(params.slice(1)).toEqual([9, 0, 77]);
       expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
         action: 'falta_material_repuesta', entityType: 'asignacion', entityId: 501,
         details: { vehiculo: '1234ABC', momento: 'fin', revision_id: 77 },
       }));
-      expect(res.json.mock.calls[0][0].data).toEqual({ id: 77, repuesto: true, pendientes: 3 });
+      expect(res.json.mock.calls[0][0].data).toEqual({ id: 77, repuesto: true, descartado: false, pendientes: 3 });
+    });
+
+    it('descartar la falta: misma marca que repuesto pero con descartado = 1 y su propia auditoría', async () => {
+      query
+        .mockResolvedValueOnce([[{ id: 77, asignacion_id: 501, momento: 'inicio', matricula: '1234ABC' }]])
+        .mockResolvedValueOnce([{ affectedRows: 1 }])
+        .mockResolvedValueOnce([[]])
+        .mockResolvedValueOnce([[{ n: 0 }]])
+        .mockResolvedValueOnce([[{ n: 1 }]]);
+      const res = mockRes();
+      await ctrl.descartarFalta(mockReq({ user: GESTOR, params: { id: '77' } }), res, mockNext());
+      const [sql, params] = query.mock.calls[1];
+      expect(sql).toMatch(/SET repuesto_at = \?, repuesto_por = \?, descartado = \?/);
+      expect(sql).toMatch(/repuesto_at IS NULL/);
+      expect(params.slice(1)).toEqual([9, 1, 77]);
+      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'falta_material_descartada', entityId: 501 }));
+      expect(res.json.mock.calls[0][0].data).toEqual({ id: 77, repuesto: true, descartado: true, pendientes: 1 });
+    });
+
+    it('deshacer la falta también quita el descartado', async () => {
+      query
+        .mockResolvedValueOnce([[{ id: 77, asignacion_id: 501, momento: 'inicio', matricula: '1234ABC' }]])
+        .mockResolvedValueOnce([{ affectedRows: 1 }])
+        .mockResolvedValueOnce([[]])
+        .mockResolvedValueOnce([[{ n: 0 }]])
+        .mockResolvedValueOnce([[{ n: 2 }]]);
+      await ctrl.desmarcarFaltaRepuesta(mockReq({ user: GESTOR, params: { id: '77' } }), mockRes(), mockNext());
+      expect(query.mock.calls[1][0]).toMatch(/descartado = 0/);
+      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'falta_material_repuesta_deshecha' }));
     });
 
     it('doble marcar: si no cambia ninguna fila no audita ni pisa nada', async () => {

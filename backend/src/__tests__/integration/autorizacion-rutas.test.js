@@ -154,8 +154,10 @@ const ACCESO = {
   'GET /reposicion/pendientes':        ['oculta_gestion'],
   'GET /reposicion/faltas':            ['oculta_gestion'],
   'POST /reposicion/faltas/:id/repuesto':   ['oculta_gestion'],
+  'POST /reposicion/faltas/:id/descartado': ['oculta_gestion'],
   'DELETE /reposicion/faltas/:id/repuesto': ['oculta_gestion'],
   'POST /reposicion/:id/repuesto':     ['oculta_gestion'],
+  'POST /reposicion/:id/descartado':   ['oculta_gestion'],
   'DELETE /reposicion/:id/repuesto':   ['oculta_gestion'],
   // Chat: con sesión y menu_chat; el acceso por conversación lo decide chat.service (404 sin acceso)
   'GET /chat/conversaciones':          ['controlador', 'chat.service (FILTRO_CHAT / Administración)'],

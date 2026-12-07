@@ -40,6 +40,8 @@ describe('reposicion.service', () => {
     ['marcarFaltaRepuesta', 'post', '/reposicion/faltas/7/repuesto'],
     ['deshacerFalta', 'delete', '/reposicion/faltas/7/repuesto'],
     ['deshacer', 'delete', '/reposicion/7/repuesto'],
+    ['descartar', 'post', '/reposicion/7/descartado'],
+    ['descartarFalta', 'post', '/reposicion/faltas/7/descartado'],
   ])('%s llama a su URL y avisa al menú con los pendientes', async (fn, metodo, url) => {
     api[metodo].mockResolvedValue({ data: { data: { pendientes: 5 } } });
     expect(await reposicionService[fn](7)).toEqual({ pendientes: 5 });
