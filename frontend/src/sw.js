@@ -26,8 +26,8 @@ import { ExpirationPlugin } from 'workbox-expiration';
 import { clientsClaim } from 'workbox-core';
 import { leerAviso, rutaDestino, opcionesNotificacion } from './utils/swAvisos.js';
 
-// Carpeta donde vive la app: '/app/' en producción, '/app-pre/' en PRE, '/' en
-// local. Se deduce de dónde se está sirviendo este propio fichero en vez de
+// Carpeta donde vive la app: '/' en producción (app.vapss.net) y en local,
+// '/app-pre/' en PRE. Se deduce de dónde se está sirviendo este propio fichero en vez de
 // leerla de una variable de entorno, que es una cosa menos que pueda quedarse
 // desincronizada con el `base` real del build.
 const BASE = new URL('./', self.location).pathname;

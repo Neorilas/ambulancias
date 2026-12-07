@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { permisosDe } from '../../helpers/permisosPorRol.js';
 
 // La App DE VERDAD, con sus rutas y su ProtectedRoute: lo que se prueba es que
 // la portada (utils/portada.js) y las guardias de App.jsx se entiendan. Si la
@@ -25,6 +26,8 @@ vi.mock('../../../context/AuthContext.jsx', () => ({
     salidaVoluntaria: false,
     hasRole: (r) => estado.roles.includes(r),
     isSuperAdmin: () => estado.roles.includes('superadmin'),
+    // Como el de verdad: el superadmin pasa siempre; el resto, por los permisos de su rol
+    hasPermission: (p) => estado.roles.includes('superadmin') || permisosDe(estado.roles).includes(p),
   }),
 }));
 vi.mock('../../../context/FeaturesContext.jsx', () => ({
@@ -78,6 +81,9 @@ const PANTALLA = {
   '/trabajos': 'pantalla:TrabajoList',
   '/mis-trabajos': 'pantalla:MisTrabajos',
   '/mis-asignaciones': 'pantalla:MisAsignaciones',
+  '/asignaciones': 'pantalla:AsignacionList',
+  '/flota': 'pantalla:MapaFlota',
+  '/dashboard': 'pantalla:Dashboard',
   '/perfil': 'pantalla:Perfil',
 };
 
@@ -116,58 +122,32 @@ async function esperarEn(ruta) {
   expect(saltos).toBeLessThan(5);
 }
 
-// Flags como en PRO (Trabajos encendidos, «Mis asignaciones» apagada, §7 del
-// mapa), como vienen de serie (local, BD nueva), solo el listado de Trabajos,
-// y ninguno.
-const PRO = ['menu_trabajos', 'menu_mis_trabajos', 'menu_dashboard', 'menu_vehiculos', 'menu_usuarios'];
-const DE_SERIE = ['menu_asignaciones', 'menu_mis_asignaciones', 'menu_vehiculos', 'menu_usuarios'];
-const SOLO_TRABAJOS = ['menu_trabajos'];
-const NINGUNO = [];
+// El único flag que queda es el del chat (mapa §7): las pantallas se abren por rol.
+const FLAGS = ['menu_chat'];
 
-const RUTAS = ['/', '/trabajos', '/mis-trabajos', '/mis-asignaciones'];
+const RUTAS = ['/', '/trabajos', '/mis-trabajos', '/mis-asignaciones', '/asignaciones', '/flota', '/dashboard'];
 
-// [roles, flags, dónde acaba entrando por cada una de RUTAS]
+// [roles, dónde acaba entrando por cada una de RUTAS]
 const CASOS = [
-  [['administrador'], PRO,           ['/trabajos', '/trabajos', '/mis-trabajos', '/trabajos']],
-  [['administrador'], DE_SERIE,      ['/mis-asignaciones', '/mis-asignaciones', '/mis-asignaciones', '/mis-asignaciones']],
-  [['administrador'], SOLO_TRABAJOS, ['/trabajos', '/trabajos', '/trabajos', '/trabajos']],
-  [['administrador'], NINGUNO,       ['/perfil', '/perfil', '/perfil', '/perfil']],
-  [['administrador', 'tecnico'], PRO, ['/trabajos', '/trabajos', '/mis-trabajos', '/trabajos']],
-
-  // Al superadmin la guardia le deja pasar siempre.
-  [['superadmin'], PRO,      ['/trabajos', '/trabajos', '/mis-trabajos', '/mis-asignaciones']],
-  [['superadmin'], DE_SERIE, ['/trabajos', '/trabajos', '/mis-trabajos', '/mis-asignaciones']],
-  [['superadmin'], NINGUNO,  ['/trabajos', '/trabajos', '/mis-trabajos', '/mis-asignaciones']],
-
-  [['gestor'], PRO,           ['/mis-trabajos', '/trabajos', '/mis-trabajos', '/mis-trabajos']],
-  [['gestor'], DE_SERIE,      ['/mis-asignaciones', '/mis-asignaciones', '/mis-asignaciones', '/mis-asignaciones']],
-  [['gestor'], SOLO_TRABAJOS, ['/perfil', '/trabajos', '/perfil', '/perfil']],
-  [['gestor'], NINGUNO,       ['/perfil', '/perfil', '/perfil', '/perfil']],
-
-  [['tecnico'], PRO,           ['/mis-trabajos', '/mis-trabajos', '/mis-trabajos', '/mis-trabajos']],
-  [['tecnico'], DE_SERIE,      ['/mis-asignaciones', '/mis-asignaciones', '/mis-asignaciones', '/mis-asignaciones']],
-  [['tecnico'], SOLO_TRABAJOS, ['/perfil', '/perfil', '/perfil', '/perfil']],
-  [['tecnico'], NINGUNO,       ['/perfil', '/perfil', '/perfil', '/perfil']],
+  [['administrador'],            ['/trabajos', '/trabajos', '/mis-trabajos', '/trabajos', '/trabajos', '/flota', '/dashboard']],
+  [['administrador', 'tecnico'], ['/trabajos', '/trabajos', '/mis-trabajos', '/trabajos', '/trabajos', '/flota', '/dashboard']],
+  // /asignaciones y /mis-asignaciones: solo superadmin
+  [['superadmin'],               ['/trabajos', '/trabajos', '/mis-trabajos', '/mis-asignaciones', '/asignaciones', '/flota', '/dashboard']],
+  [['gestor'],                   ['/mis-trabajos', '/trabajos', '/mis-trabajos', '/mis-trabajos', '/mis-trabajos', '/mis-trabajos', '/dashboard']],
+  [['tecnico'],                  ['/mis-trabajos', '/mis-trabajos', '/mis-trabajos', '/mis-trabajos', '/mis-trabajos', '/mis-trabajos', '/mis-trabajos']],
 ];
 
-const nombreFlags = (f) => (
-  f === PRO ? 'flags de PRO'
-    : f === DE_SERIE ? 'flags de serie'
-      : f === SOLO_TRABAJOS ? 'solo menu_trabajos'
-        : 'ningún flag'
-);
-
 describe('Portada con las guardias de verdad: acaba en una pantalla, sin bucle', () => {
-  const filas = CASOS.flatMap(([roles, flags, destinos]) =>
-    RUTAS.map((ruta, i) => [roles.join('+'), nombreFlags(flags), ruta, destinos[i], roles, flags]));
+  const filas = CASOS.flatMap(([roles, destinos]) =>
+    RUTAS.map((ruta, i) => [roles.join('+'), ruta, destinos[i], roles]));
 
-  it.each(filas)('%s con %s entrando por %s → %s', async (_r, _f, ruta, destino, roles, flags) => {
-    entrar(ruta, roles, flags);
+  it.each(filas)('%s entrando por %s → %s', async (_r, ruta, destino, roles) => {
+    entrar(ruta, roles, FLAGS);
     await esperarEn(destino);
   });
 
   it('una URL que no existe también acaba en la portada', async () => {
-    entrar('/no-existe', ['tecnico'], PRO);
+    entrar('/no-existe', ['tecnico'], FLAGS);
     await esperarEn('/mis-trabajos');
   });
 });
@@ -186,16 +166,16 @@ describe('Si no se pudieron cargar los flags', () => {
     expect(estado.reload).toHaveBeenCalledTimes(1);
   });
 
-  it('quien abre una pantalla con flag acaba en ese aviso, no en bucle', async () => {
-    entrar('/mis-asignaciones', ['tecnico'], []);
+  it('quien abre una pantalla con flag (el chat) acaba en ese aviso, no en bucle', async () => {
+    entrar('/chat', ['tecnico'], []);
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cargar la configuración');
     expect(screen.getByTestId('ruta').textContent).toBe('/');
     expect(saltos).toBeLessThan(5);
   });
 
-  it('también para administración', async () => {
+  it('administración abre «Trabajos»: ya no lleva flag', async () => {
     entrar('/trabajos', ['administrador'], []);
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(screen.getByTestId('ruta').textContent).toBe('/');
+    expect(await screen.findByText('pantalla:TrabajoList')).toBeInTheDocument();
+    expect(screen.getByTestId('ruta').textContent).toBe('/trabajos');
   });
 });

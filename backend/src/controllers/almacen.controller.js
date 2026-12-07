@@ -3,7 +3,7 @@
  * Almacén de material (v44): catálogo, lotes con caducidad y movimientos.
  *
  * Solo administradores y superadmin, y oculto para el resto como Facturas
- * (almacen.routes.js, ocultarSalvoRoles). Sustituye al AppSheet
+ * (almacen.routes.js, ocultarSinPermiso). Sustituye al AppSheet
  * «AmbulanciaDB» (MAPA_CODIGO.md §2.10).
  *
  * El stock NO se guarda en ninguna columna: es la suma de `cantidad` (con

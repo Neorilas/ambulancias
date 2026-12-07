@@ -9,7 +9,7 @@ const {
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 
 const gestor   = { id: 10, username: 'gestor',  roles: ['gestor'],   permissions: ['manage_vehicles', 'manage_trabajos'] };
-const tecnico  = { id: 20, username: 'tecnico', roles: ['tecnico'],  permissions: [] };
+const tecnico  = { id: 20, username: 'tecnico', roles: ['tecnico'],  permissions: ['trabajo_de_campo'] };
 const superadm = { id: 1,  username: 'root',    roles: ['superadmin'], permissions: [] };
 
 describe('ownership.middleware', () => {
@@ -115,7 +115,7 @@ describe('ownership.middleware', () => {
       const next = mockNext();
       await requireVehicleUploadAccess(mockReq({
         params: { id: '3' },
-        user: { id: 11, roles: ['gestor', 'tecnico'], permissions: [] },
+        user: { id: 11, roles: ['gestor', 'tecnico'], permissions: ['trabajo_de_campo'] },
       }), mockRes(), next);
       expect(next).toHaveBeenCalledWith();
     });

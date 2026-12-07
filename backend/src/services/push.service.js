@@ -23,6 +23,7 @@ const { query }              = require('../config/database');
 const logger                 = require('../utils/logger.utils');
 const { ahora }              = require('../utils/fecha.utils');
 const { PERMISSIONS, ROLES } = require('../config/constants');
+const permisos               = require('./permisos.service');
 
 // ============================================================
 // Configuración VAPID
@@ -94,9 +95,9 @@ async function suscripcionesDeAdmins(excluirUserId = null) {
        LEFT JOIN permissions p       ON p.id             = rp.permission_id
       WHERE u.activo = 1
         AND u.deleted_at IS NULL
-        AND (p.nombre = ? OR r.nombre IN (?, ?))
+        AND (p.nombre = ? OR r.nombre = ?)
         AND (? IS NULL OR ps.user_id <> ?)`,
-    [PERMISSIONS.MANAGE_TRABAJOS, ROLES.ADMINISTRADOR, ROLES.SUPERADMIN, excluir, excluir]
+    [PERMISSIONS.MANAGE_TRABAJOS, ROLES.SUPERADMIN, excluir, excluir]
   );
   return rows;
 }
@@ -474,11 +475,25 @@ function notificarSuperadmins(aviso) {
 }
 
 /**
- * Avisa a administración: administrador y superadmin, NO el gestor. Es quien
- * ve las alertas de ITV/ITS/mantenimiento (`GET /vehicles/alertas`).
+ * Avisa a los usuarios activos con un permiso (el superadmin, que lo tiene por
+ * código, incluido). Como `notificarRoles`, pero el público lo decide la BD.
+ * Nunca lanza.
+ */
+async function notificarConPermiso(permiso, aviso) {
+  try {
+    return await notificarUsuarios(await permisos.idsConPermiso(permiso), aviso);
+  } catch (err) {
+    logger.error(`Push: fallo al notificar al permiso ${permiso} — ${err.message}`);
+    return { enviados: 0, borrados: 0, fallidos: 0, omitido: 'error' };
+  }
+}
+
+/**
+ * Avisa a quien ve las alertas de ITV/ITS/mantenimiento (`GET /vehicles/alertas`):
+ * el permiso `ver_alertas`, no el gestor.
  */
 function notificarAdministracion(aviso) {
-  return notificarRoles([ROLES.ADMINISTRADOR, ROLES.SUPERADMIN], aviso);
+  return notificarConPermiso(PERMISSIONS.VER_ALERTAS, aviso);
 }
 
 module.exports = {
@@ -488,6 +503,7 @@ module.exports = {
   notificarUsuario,
   notificarUsuarios,
   notificarSuperadmins,
+  notificarConPermiso,
   notificarAdministracion,
   guardarSuscripcion,
   borrarSuscripcion,

@@ -33,7 +33,7 @@ const { IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN } = require('../../../config/const
 
 // ── Personas ────────────────────────────────────────────────
 const admin   = { id: 1,  username: 'admin', roles: ['administrador'],
-                  permissions: ['manage_trabajos', 'view_all_trabajos'] };
+                  permissions: ['manage_trabajos', 'view_all_trabajos', 'revisar_fin_evento'] };
 const resp1   = { id: 20, username: 'ana',   roles: ['tecnico'], permissions: [] };
 const resp2   = { id: 21, username: 'luis',  roles: ['tecnico'], permissions: [] };
 const equipo  = { id: 30, username: 'eva',   roles: ['enfermero'], permissions: [] };

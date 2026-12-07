@@ -12,6 +12,7 @@ const { PAGINATION, ROLES } = require('../config/constants');
 const { generateImpersonationToken, decodeToken, IMPERSONATION_EXPIRY_MIN } = require('../utils/jwt.utils');
 const { inicioDelDiaEnEspana, haceHoras } = require('../utils/fecha.utils');
 const { logAudit } = require('../services/auditoria.service');
+const permisos = require('../services/permisos.service');
 
 
 // ============================================================
@@ -186,14 +187,7 @@ async function impersonar(req, res, next) {
       return forbidden(res, 'No se puede impersonar a otro superadmin');
     }
 
-    const [permRows] = await query(
-      `SELECT DISTINCT p.nombre
-       FROM role_permissions rp
-       JOIN permissions p ON rp.permission_id = p.id
-       JOIN user_roles ur ON rp.role_id = ur.role_id
-       WHERE ur.user_id = ?`,
-      [target.id]
-    );
+    const permisosDelObjetivo = await permisos.permisosDeUsuario(target.id);
 
     const accessToken = generateImpersonationToken(
       { id: target.id, username: target.username, roles }, req.user.id
@@ -227,10 +221,19 @@ async function impersonar(req, res, next) {
         nombre:      target.nombre,
         apellidos:   target.apellidos,
         roles,
-        permissions: permRows.map(r => r.nombre),
+        permissions: permisosDelObjetivo,
       },
     });
   } catch (err) { next(err); }
 }
 
-module.exports = { listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar };
+// ============================================================
+// GET /admin/roles-permisos  — roles con sus permisos (solo lectura)
+// ============================================================
+async function listRolesPermisos(req, res, next) {
+  try {
+    return success(res, await permisos.rolesYPermisos());
+  } catch (err) { next(err); }
+}
+
+module.exports = { listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar, listRolesPermisos };

@@ -1,6 +1,10 @@
 import api from './api.js';
 
 export const adminService = {
+  /** { permisos: [{nombre, descripcion}], roles: [{id, nombre, usuarios, permisos: []}] } */
+  rolesPermisos() {
+    return api.get('/admin/roles-permisos').then(r => r.data.data);
+  },
   getStats() {
     return api.get('/admin/stats').then(r => r.data.data);
   },

@@ -19,7 +19,8 @@ const push   = require('./push.service');
 const logger = require('../utils/logger.utils');
 const { ahora } = require('../utils/fecha.utils');
 const { idsMiembrosTrabajo } = require('./miembrosTrabajo.service');
-const { ROLES_ADMINISTRACION_CHAT, CHAT_PUSH_AGRUPAR_MIN } = require('../config/constants');
+const { PERMISSIONS, CHAT_PUSH_AGRUPAR_MIN } = require('../config/constants');
+const permisos = require('./permisos.service');
 
 const CUERPO_MAX = 120;
 
@@ -28,18 +29,9 @@ function recortar(texto, max = CUERPO_MAX) {
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 }
 
-/** Usuarios activos con rol de Administración (como `notificarRoles`). */
+/** Usuarios activos que son «Administración» en el chat (permiso `chat_administracion`). */
 async function idsAdministracion() {
-  const roles = ROLES_ADMINISTRACION_CHAT;
-  const [rows] = await query(
-    `SELECT DISTINCT u.id
-       FROM users u
-       JOIN user_roles ur ON ur.user_id = u.id
-       JOIN roles r       ON r.id       = ur.role_id
-      WHERE r.nombre IN (${roles.map(() => '?').join(',')})
-        AND u.activo = 1 AND u.deleted_at IS NULL`,
-    roles);
-  return rows.map(r => r.id);
+  return permisos.idsConPermiso(PERMISSIONS.CHAT_ADMINISTRACION);
 }
 
 /**

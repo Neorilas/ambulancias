@@ -32,6 +32,18 @@ Lo que más valor tiene ahí no es el inventario de ficheros, que lo saca
 cualquiera con un grep, sino **los porqués y las trampas**: lo que no se deduce
 leyendo el código es justo lo que hace falta dentro de seis meses.
 
+Dónde va cada nota:
+
+| Qué | Dónde | Cuándo |
+|---|---|---|
+| Lo que hay hoy: dónde está, cómo se conecta, reglas y **trampas vigentes** | `docs/MAPA_CODIGO.md` | En el mismo commit que el cambio |
+| La historia: incidentes resueltos, decisiones con su porqué, lo descartado | `docs/BITACORA.md` (por áreas, numeración del mapa) | Cuando hay una decisión o un incidente |
+| Planes de una tarea en curso | `docs/planes/` (no versionado) | Mientras dura la tarea |
+| Estado entre sesiones, preferencias del usuario, lo que está en PRO | Memoria de Claude | Al terminar la tarea |
+
+Si una trampa viene de un incidente: la trampa, en una línea en el mapa; el
+relato, en la bitácora, enlazado desde esa línea.
+
 ## Git
 
 Puede haber **más de una sesión trabajando sobre este mismo árbol** a la vez.

@@ -12,11 +12,12 @@ const { query, transaction } = require('../../../config/database');
 const { logAudit } = require('../../../services/auditoria.service');
 const avisos = require('../../../services/avisosChat.service');
 const chat = require('../../../services/chat.service');
+const { permisosDe } = require('../../helpers/permisosPorRol');
 
 const TECNICO = { id: 10, username: 'ana', nombre: 'Ana', apellidos: 'Ruiz', roles: ['tecnico'] };
 const SINROL  = { id: 11, username: 'luis', nombre: 'Luis', apellidos: 'Gil', roles: [] };
-const ADMIN   = { id: 1, username: 'admin', nombre: 'Marta', apellidos: 'Sanz', roles: ['administrador'] };
-const GESTOR  = { id: 2, username: 'gestor', nombre: 'Gema', apellidos: 'Paz', roles: ['gestor'] };
+const ADMIN   = { id: 1, username: 'admin', nombre: 'Marta', apellidos: 'Sanz', roles: ['administrador'], permissions: permisosDe(['administrador']) };
+const GESTOR  = { id: 2, username: 'gestor', nombre: 'Gema', apellidos: 'Paz', roles: ['gestor'], permissions: permisosDe(['gestor']) };
 
 const convTrabajo = { id: 5, tipo: 'trabajo', trabajo_id: 100, empleado_id: null, ultimo_mensaje_id: 9, archivada_at: null };
 const convAdm = { id: 6, tipo: 'administracion', trabajo_id: null, empleado_id: 10, ultimo_mensaje_id: 4, archivada_at: null };
@@ -175,7 +176,7 @@ describe('chat.service', () => {
     const conRespuestas = ({ usuario, esAdmin, id = 20 } = {}) => bd({
       extra: (sql) => {
         if (/FROM users WHERE id = \? AND deleted_at IS NULL/.test(sql)) return [[usuario].filter(Boolean)];
-        if (/FROM user_roles ur JOIN roles/.test(sql)) return [[esAdmin ? { 1: 1 } : undefined].filter(Boolean)];
+        if (/FROM users u WHERE u\.id = \? AND EXISTS \(SELECT 1 FROM user_roles ur_p/.test(sql)) return [[esAdmin ? { 1: 1 } : undefined].filter(Boolean)];
         if (/SELECT id FROM chat_conversaciones WHERE empleado_id/.test(sql)) return [[{ id }]];
         return null;
       },

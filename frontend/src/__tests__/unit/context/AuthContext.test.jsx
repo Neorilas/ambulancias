@@ -6,6 +6,7 @@ import { authService } from '../../../services/auth.service';
 import { adminService } from '../../../services/admin.service';
 import { ROLES, PERMISSIONS } from '../../../utils/constants';
 import { PREFIJO } from '../../../utils/sessionStorage.js';
+import { permisosDe } from '../../helpers/permisosPorRol.js';
 
 vi.mock('../../../services/auth.service', () => ({
   authService: {
@@ -135,53 +136,34 @@ describe('AuthContext', () => {
   });
 
   describe('role helpers', () => {
-    function setupUser(roles, permissions = []) {
+    function setupUser(roles, permissions = permisosDe(roles)) {
       const user = { id: 1, roles, permissions };
       localStorage.setItem(PREFIJO + 'user', JSON.stringify(user));
       localStorage.setItem(PREFIJO + 'accessToken', 'tok');
       return renderHook(() => useAuth(), { wrapper });
     }
 
-    it('hasRole returns true for matching role', () => {
-      const { result } = setupUser([ROLES.TECNICO]);
-      expect(result.current.hasRole(ROLES.TECNICO)).toBe(true);
-      expect(result.current.hasRole(ROLES.ADMINISTRADOR)).toBe(false);
+    it('isSuperAdmin: por rol, no por permiso', () => {
+      expect(setupUser([ROLES.SUPERADMIN]).result.current.isSuperAdmin()).toBe(true);
+      // Un administrador con todos los permisos no es superadmin
+      expect(setupUser([ROLES.ADMINISTRADOR]).result.current.isSuperAdmin()).toBe(false);
     });
 
-    it('isSuperAdmin', () => {
-      const { result } = setupUser([ROLES.SUPERADMIN]);
-      expect(result.current.isSuperAdmin()).toBe(true);
-      expect(result.current.isAdmin()).toBe(false);
-    });
-
-    it('isAdmin', () => {
+    it('el contexto ya no expone comprobaciones por nombre de rol', () => {
       const { result } = setupUser([ROLES.ADMINISTRADOR]);
-      expect(result.current.isAdmin()).toBe(true);
+      for (const f of ['hasRole', 'isAdmin', 'isGestor', 'canDeleteAny', 'canAccessGestion']) {
+        expect(result.current[f]).toBeUndefined();
+      }
     });
 
-    it('isGestor', () => {
-      const { result } = setupUser([ROLES.GESTOR]);
-      expect(result.current.isGestor()).toBe(true);
+    it.each([ROLES.TECNICO, ROLES.ENFERMERO, ROLES.MEDICO, ROLES.TES_CONDUCTOR])('isOperacional for %s', (rol) => {
+      expect(setupUser([rol]).result.current.isOperacional()).toBe(true);
     });
 
-    it('isOperacional for tecnico', () => {
-      const { result } = setupUser([ROLES.TECNICO]);
-      expect(result.current.isOperacional()).toBe(true);
-    });
-
-    it('isOperacional for enfermero', () => {
-      const { result } = setupUser([ROLES.ENFERMERO]);
-      expect(result.current.isOperacional()).toBe(true);
-    });
-
-    it('isOperacional for medico', () => {
-      const { result } = setupUser([ROLES.MEDICO]);
-      expect(result.current.isOperacional()).toBe(true);
-    });
-
-    it('isOperacional for tes_conductor', () => {
-      const { result } = setupUser([ROLES.TES_CONDUCTOR]);
-      expect(result.current.isOperacional()).toBe(true);
+    it('isOperacional es por el permiso trabajo_de_campo: un rol propio con él también', () => {
+      expect(setupUser(['rol_propio'], [PERMISSIONS.TRABAJO_DE_CAMPO]).result.current.isOperacional()).toBe(true);
+      // y el nombre del rol sin el permiso no basta
+      expect(setupUser([ROLES.TECNICO], []).result.current.isOperacional()).toBe(false);
     });
 
     it('isOperacional false for admin', () => {
@@ -244,20 +226,24 @@ describe('AuthContext', () => {
       expect(result.current.canManageTrabajos()).toBe(true);
     });
 
-    it('canDeleteAny true for admin', () => {
-      const user = { id: 1, roles: [ROLES.ADMINISTRADOR], permissions: [] };
-      localStorage.setItem(PREFIJO + 'user', JSON.stringify(user));
-      localStorage.setItem(PREFIJO + 'accessToken', 'tok');
-      const { result } = renderHook(() => useAuth(), { wrapper });
-      expect(result.current.canDeleteAny()).toBe(true);
+    it('borrar_registros: el administrador sí, el gestor no (el botón de borrar va por este permiso)', () => {
+      for (const [rol, esperado] of [[ROLES.ADMINISTRADOR, true], [ROLES.GESTOR, false]]) {
+        const user = { id: 1, roles: [rol], permissions: permisosDe([rol]) };
+        localStorage.setItem(PREFIJO + 'user', JSON.stringify(user));
+        localStorage.setItem(PREFIJO + 'accessToken', 'tok');
+        const { result } = renderHook(() => useAuth(), { wrapper });
+        expect(result.current.hasPermission(PERMISSIONS.BORRAR_REGISTROS)).toBe(esperado);
+      }
     });
 
-    it('canDeleteAny false for gestor', () => {
-      const user = { id: 1, roles: [ROLES.GESTOR], permissions: [] };
+    // «Ver como»: el usuario guardado es el impersonado, no el superadmin
+    it('impersonando a un técnico: sin permisos de oficina y sin ser superadmin', () => {
+      const user = { id: 5, roles: [ROLES.TECNICO], permissions: permisosDe([ROLES.TECNICO]) };
       localStorage.setItem(PREFIJO + 'user', JSON.stringify(user));
       localStorage.setItem(PREFIJO + 'accessToken', 'tok');
       const { result } = renderHook(() => useAuth(), { wrapper });
-      expect(result.current.canDeleteAny()).toBe(false);
+      expect(result.current.hasPermission(PERMISSIONS.VER_INFORMES)).toBe(false);
+      expect(result.current.isSuperAdmin()).toBe(false);
     });
   });
 

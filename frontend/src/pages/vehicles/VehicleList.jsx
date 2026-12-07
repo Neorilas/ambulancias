@@ -6,6 +6,7 @@ import { useNotification } from '../../context/NotificationContext.jsx';
 import ConfirmDialog from '../../components/common/ConfirmDialog.jsx';
 import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
 import { formatDate, formatDateTimeShort } from '../../utils/dateUtils.js';
+import { PERMISSIONS } from '../../utils/constants.js';
 import { calcProximaITV, calcProximaITS, diasHasta } from '../../utils/vehicleAlerts.js';
 import VehicleForm from './VehicleForm.jsx';
 import { useEstadoEnUrl, useBuscadorEnUrl, paginaDeUrl } from '../../hooks/useNavegacion.js';
@@ -211,7 +212,7 @@ function VehicleCard({ vehicle, onEdit, onDelete, canEdit, canDelete }) {
 }
 
 export default function VehicleList() {
-  const { canManageVehicles, canDeleteAny, canAccessGestion } = useAuth();
+  const { canManageVehicles, hasPermission } = useAuth();
   const { notify } = useNotification();
 
   const [vehicles,   setVehicles]   = useState([]);
@@ -278,10 +279,10 @@ export default function VehicleList() {
   };
 
   const onEdit = (veh) => { setEditVeh(veh); setShowForm(true); };
-  // Admin, gestor y superadmin: los que pueden abrir las incidencias en la ficha.
-  const verIncidencias = canAccessGestion();
+  // Quien puede abrir las incidencias en la ficha (permiso manage_incidencias).
+  const verIncidencias = hasPermission(PERMISSIONS.MANAGE_INCIDENCIAS);
   const canEdit = canManageVehicles();
-  const canDelete = canDeleteAny();
+  const canDelete = hasPermission(PERMISSIONS.BORRAR_REGISTROS);
 
   return (
     <div className="space-y-4 animate-fade-in">

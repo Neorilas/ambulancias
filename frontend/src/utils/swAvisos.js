@@ -91,7 +91,7 @@ export function opcionesNotificacion(aviso, base) {
  * Compone la ruta que abre el aviso al tocarlo.
  *
  * Las rutas del payload son de la SPA ('/asignaciones?id=4') y no saben en qué
- * carpeta está instalada la app: en producción es '/app/', en PRE '/app-pre/'.
+ * carpeta está instalada la app: en producción es '/', en PRE '/app-pre/'.
  * Sin anteponerla, el clic llevaría a la raíz del dominio.
  *
  * @param {string} base  '/app/', '/app-pre/' o '/'

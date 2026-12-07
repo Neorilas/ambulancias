@@ -1,3 +1,4 @@
+import { permisosDe } from '../../helpers/permisosPorRol.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -77,8 +78,8 @@ function comoUsuario(u) {
   localStorage.setItem(PREFIJO + 'accessToken', 'tok');
   localStorage.setItem(PREFIJO + 'user', JSON.stringify(u));
 }
-const TECNICO = { id: 20, username: 'ana', roles: ['tecnico'], permissions: [] };
-const GESTOR  = { id: 2, username: 'gestor', roles: ['gestor'], permissions: ['manage_trabajos', 'view_all_trabajos'] };
+const TECNICO = { id: 20, username: 'ana', roles: ['tecnico'], permissions: permisosDe(['tecnico']) };
+const GESTOR  = { id: 2, username: 'gestor', roles: ['gestor'], permissions: permisosDe(['gestor']) };
 
 // Dónde se está y el «atrás» del móvil o del navegador
 function Donde() {
@@ -226,7 +227,7 @@ describe('TrabajoDetail', () => {
   });
 
   it('al equipo: «Lo lleva …» y sin botón de acción', async () => {
-    comoUsuario({ id: 30, username: 'eva', roles: ['enfermero'], permissions: [] });
+    comoUsuario({ id: 30, username: 'eva', roles: ['enfermero'], permissions: permisosDe(['enfermero']) });
     trabajosService.get.mockResolvedValue({
       ...TRABAJO, mi_rol: 'equipo', asignaciones: [{ ...MIA, mi_rol: 'equipo' }, AJENA],
     });
@@ -398,7 +399,7 @@ describe('TrabajoDetail', () => {
     });
 
     it('quien está en el equipo sin ambulancia lo ve explicado, sin «Tu ambulancia»', async () => {
-      comoUsuario({ id: 30, username: 'eva', roles: ['enfermero'], permissions: [] });
+      comoUsuario({ id: 30, username: 'eva', roles: ['enfermero'], permissions: permisosDe(['enfermero']) });
       trabajosService.get.mockResolvedValue({ ...SIN_AMB, mi_rol: 'equipo' });
       montar();
       expect(await screen.findByTestId('solo-equipo')).toBeInTheDocument();

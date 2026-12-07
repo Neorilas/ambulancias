@@ -5,13 +5,12 @@ import { vehiclesService } from '../../services/vehicles.service.js';
 import { usersService } from '../../services/users.service.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useNotification } from '../../context/NotificationContext.jsx';
-import { useFeatures } from '../../context/FeaturesContext.jsx';
 import {
   formatDateTime, formatHora, duration, formatMinutos, esProntoParaIniciar, inicioServicioPermitidoDesde,
 } from '../../utils/dateUtils.js';
 import ConfirmDialog from '../../components/common/ConfirmDialog.jsx';
 import { getImageUrl } from '../../utils/imageUtils.js';
-import { IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN } from '../../utils/constants.js';
+import { IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN, PERMISSIONS } from '../../utils/constants.js';
 import ComentariosIncidencia from '../../components/common/ComentariosIncidencia.jsx';
 import EnlaceMaps from '../../components/common/EnlaceMaps.jsx';
 import RecorridoServicio from '../../components/flota/RecorridoServicio.jsx';
@@ -254,14 +253,10 @@ function IncidenciaCard({ inc, vehicleId, users, canManage, onSaved }) {
 // enlace «Ver trabajo».
 export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false }) {
   const { notify } = useNotification();
-  const { user, canManageTrabajos, isSuperAdmin, isAdmin } = useAuth();
-  const { isFeatureEnabled } = useFeatures();
-  // El enlace al trabajo depende de los flags de su pantalla: apagados, el
-  // trabajo se nombra sin enlazar (si no, ProtectedRoute rebotaría).
-  const puedeVerTrabajo = isFeatureEnabled('menu_trabajos') || isFeatureEnabled('menu_mis_trabajos');
+  const { user, canManageTrabajos, hasPermission } = useAuth();
   // El recorrido es el dato del mapa de flota mirado hacia atrás: mismo acceso
   // que /flota (VehicleHistory usa la misma condición). Lo que manda es el backend.
-  const puedeVerMapa = isFeatureEnabled('menu_flota') && (isSuperAdmin() || isAdmin());
+  const puedeVerMapa = hasPermission(PERMISSIONS.VER_MAPA_FLOTA);
   const [asig,    setAsig]    = useState(null);
   const [loading, setLoading] = useState(true);
   const [lightbox, setLightbox] = useState(null);
@@ -791,7 +786,7 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
                     <p className="text-neutral-400 text-xs">Trabajo</p>
                     <p className="font-medium text-neutral-900">{asig.trabajo.nombre}</p>
                   </div>
-                  {!desdeTrabajo && puedeVerTrabajo && (
+                  {!desdeTrabajo && (
                     <Link to={`/trabajos/${asig.trabajo.id}?asignacion=${asig.id}`}
                       className="text-xs font-medium text-primary-600 hover:underline whitespace-nowrap">
                       Ver trabajo →

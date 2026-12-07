@@ -22,6 +22,10 @@ export function AuthProvider({ children }) {
   // true desde «Cerrar sesión» hasta el siguiente login. ProtectedRoute lo
   // mira para no recordar la pantalla de quien se fue (§3.2 del mapa).
   const [salidaVoluntaria, setSalidaVoluntaria] = useState(false);
+  // Mientras /auth/me no ha contestado, los permisos son los guardados, que
+  // pueden ser de antes de un despliegue (v10.2.0 añadió permisos): una ruta
+  // no debe echar a nadie con esos (ProtectedRoute espera en vez de rebotar).
+  const [revalidando, setRevalidando] = useState(false);
   // Se lee una vez: entrar y salir de la impersonación recarga la app entera.
   const [impersonando] = useState(() => impersonacionActiva());
 
@@ -36,6 +40,7 @@ export function AuthProvider({ children }) {
     try { setUser(JSON.parse(storedUser)); }
     catch { clearSesion(); setLoading(false); return; }
     setLoading(false);
+    setRevalidando(true);
 
     // Revalidar contra el servidor: roles y permisos pueden haber cambiado
     // desde el login, y las sesiones abiertas antes de que /auth/me devolviera
@@ -50,7 +55,8 @@ export function AuthProvider({ children }) {
           return updated;
         });
       })
-      .catch(() => { /* sesión offline o token caducado: no bloquea la app */ });
+      .catch(() => { /* sesión offline o token caducado: no bloquea la app */ })
+      .finally(() => setRevalidando(false));
   }, []);
 
   const login = useCallback(async (username, password) => {
@@ -112,12 +118,10 @@ export function AuthProvider({ children }) {
   // ── Helpers de rol ────────────────────────────────────────────
   const hasRole      = useCallback((role) => user?.roles?.includes(role) || false, [user]);
   const isSuperAdmin = useCallback(() => hasRole(ROLES.SUPERADMIN),    [hasRole]);
-  const isAdmin      = useCallback(() => hasRole(ROLES.ADMINISTRADOR), [hasRole]);
-  const isGestor     = useCallback(() => hasRole(ROLES.GESTOR),        [hasRole]);
   // Personal de campo **sin mando** (esOperacional, utils/constants.js): un
   // administrador o un gestor que además lleva `tecnico` manda como gestión,
   // igual que el `isOperacional` del backend (middleware/roles.middleware.js).
-  const isOperacional = useCallback(() => esOperacional(user?.roles), [user]);
+  const isOperacional = useCallback(() => esOperacional(user), [user]);
 
   // ── Helper de permiso ─────────────────────────────────────────
   // El superadmin bypassa todos los permisos (igual que en el backend).
@@ -131,21 +135,14 @@ export function AuthProvider({ children }) {
   const canManageUsers    = useCallback(() => hasPermission(PERMISSIONS.MANAGE_USERS),    [hasPermission]);
   const canManageVehicles = useCallback(() => hasPermission(PERMISSIONS.MANAGE_VEHICLES), [hasPermission]);
   const canManageTrabajos = useCallback(() => hasPermission(PERMISSIONS.MANAGE_TRABAJOS), [hasPermission]);
-  const canDeleteAny      = useCallback(() => isAdmin() || isSuperAdmin(),                [isAdmin, isSuperAdmin]);
-
-  // Solo admin, superadmin y gestor acceden a algo más que "Mis Asignaciones".
-  // El resto de roles (técnico/enfermero/médico) y los usuarios sin rol quedan
-  // acotados exclusivamente a su lista de vehículos asignados.
-  const canAccessGestion  = useCallback(() => isAdmin() || isSuperAdmin() || isGestor(), [isAdmin, isSuperAdmin, isGestor]);
 
   const value = {
-    user, loading, salidaVoluntaria,
+    user, loading, salidaVoluntaria, revalidando,
     login, logout, updateStoredUser,
     impersonando, impersonar, terminarImpersonacion,
-    hasRole, hasPermission,
-    isSuperAdmin, isAdmin, isGestor, isOperacional,
-    canManageUsers, canManageVehicles, canManageTrabajos, canDeleteAny,
-    canAccessGestion,
+    hasPermission,
+    isSuperAdmin, isOperacional,
+    canManageUsers, canManageVehicles, canManageTrabajos,
     isAuthenticated: !!user,
   };
 

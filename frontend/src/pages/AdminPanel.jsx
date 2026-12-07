@@ -13,6 +13,7 @@ import { useNotification } from '../context/NotificationContext.jsx';
 import { useFeatures } from '../context/FeaturesContext.jsx';
 import { PageLoading } from '../components/common/LoadingSpinner.jsx';
 import Modal from '../components/common/Modal.jsx';
+import TabRolesPermisos from '../components/admin/TabRolesPermisos.jsx';
 import { formatDateTime } from '../utils/dateUtils.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -653,6 +654,7 @@ const TABS = [
   { key: 'auditoria', label: 'Auditoría' },
   { key: 'errores',   label: 'Errores' },
   { key: 'backups',   label: 'Backups' },
+  { key: 'roles',     label: 'Roles y permisos' },
 ];
 
 export default function AdminPanel() {
@@ -749,6 +751,7 @@ export default function AdminPanel() {
       {tab === 'auditoria' && <TabAuditoria initialUserId={auditUserId} />}
       {tab === 'errores'   && <TabErrores />}
       {tab === 'backups'   && <TabBackups />}
+      {tab === 'roles'     && <TabRolesPermisos />}
     </div>
   );
 }

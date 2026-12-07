@@ -3,11 +3,11 @@ import Modal from '../../components/common/Modal.jsx';
 import { usersService } from '../../services/users.service.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useNotification } from '../../context/NotificationContext.jsx';
-import { ROLES, labelRol } from '../../utils/constants.js';
+import { ROLES, PERMISSIONS, labelRol } from '../../utils/constants.js';
 
 export default function UserForm({ user, onSaved, onClose }) {
   const isEdit = !!user;
-  const { user: yo, isAdmin, isGestor, isSuperAdmin } = useAuth();
+  const { user: yo, hasPermission, isSuperAdmin } = useAuth();
   const { notify } = useNotification();
 
   const [roles,     setRoles]     = useState([]);
@@ -39,15 +39,18 @@ export default function UserForm({ user, onSaved, onClose }) {
   };
 
   // Mismas reglas que el backend (users.controller.js): el rol superadmin solo
-  // lo reparte otro superadmin, y un gestor solo reparte roles por debajo del
-  // suyo (ni gestor ni administrador). Al gestor el backend ya le manda solo
-  // esos roles en /users/roles; esto es la red de seguridad de la pantalla.
-  const soloGestor = isGestor() && !isAdmin() && !isSuperAdmin();
+  // lo reparte otro superadmin, y quien no puede administrar usuarios (el
+  // gestor) solo reparte roles por debajo del suyo: los que `de_mando` no marca
+  // (lo calcula GET /users/roles). Al gestor el backend ya le manda solo esos
+  // roles; esto es la red de seguridad de la pantalla.
+  const puedeAdministrar = hasPermission(PERMISSIONS.ADMINISTRAR_USUARIOS);
+  const soloGestor = !puedeAdministrar;
   // Un gestor que se edita a sí mismo no toca ninguno de sus roles.
   const esMiFicha  = isEdit && user?.id === yo?.id;
   const rolBloqueado = (roleName) => {
-    if (roleName === ROLES.SUPERADMIN)    return !isSuperAdmin();
-    if (roleName === ROLES.ADMINISTRADOR || roleName === ROLES.GESTOR) return soloGestor;
+    if (roleName === ROLES.SUPERADMIN) return !isSuperAdmin();
+    const rol = roles.find(r => r.nombre === roleName);
+    if (soloGestor && rol?.de_mando) return true;
     if (soloGestor && esMiFicha) return true;
     return false;
   };
@@ -95,7 +98,7 @@ export default function UserForm({ user, onSaved, onClose }) {
         payload.password = form.password;
       } else {
         if (form.password) payload.password = form.password;
-        if (isAdmin()) payload.activo = form.activo;
+        if (puedeAdministrar) payload.activo = form.activo;
       }
 
       if (isEdit) {
@@ -231,7 +234,7 @@ export default function UserForm({ user, onSaved, onClose }) {
         </div>
 
         {/* Estado activo (solo admin) */}
-        {isAdmin() && isEdit && (
+        {puedeAdministrar && isEdit && (
           <label className="flex items-center gap-3 cursor-pointer">
             <input
               type="checkbox"

@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { asignacionesService } from '../../services/asignaciones.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { useFeatures } from '../../context/FeaturesContext.jsx';
 import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
 import {
   formatDateTime, formatDateTimeShort, inicioServicioPermitidoDesde, esProntoParaIniciar,
@@ -17,9 +16,6 @@ import { usePanelEnUrl } from '../../hooks/useNavegacion.js';
 export default function MisAsignaciones() {
   const { notify } = useNotification();
   const { canManageTrabajos } = useAuth();
-  const { isFeatureEnabled } = useFeatures();
-  // El trabajo se enlaza solo si su pantalla está abierta para quien mira
-  const puedeVerTrabajo = isFeatureEnabled('menu_trabajos') || isFeatureEnabled('menu_mis_trabajos');
 
   const [asignaciones, setAsignaciones] = useState([]);
   const [loading,      setLoading]      = useState(true);
@@ -93,14 +89,10 @@ export default function MisAsignaciones() {
                     {a.trabajo_nombre && (
                       <p className="text-[12.5px] text-neutral-500 mt-1.5">
                         Trabajo:{' '}
-                        {puedeVerTrabajo ? (
-                          <Link to={`/trabajos/${a.trabajo_id}?asignacion=${a.id}`}
-                            className="font-medium text-primary-600 hover:underline">
-                            {a.trabajo_nombre}
-                          </Link>
-                        ) : (
-                          <span className="text-neutral-700">{a.trabajo_nombre}</span>
-                        )}
+                        <Link to={`/trabajos/${a.trabajo_id}?asignacion=${a.id}`}
+                          className="font-medium text-primary-600 hover:underline">
+                          {a.trabajo_nombre}
+                        </Link>
                       </p>
                     )}
 

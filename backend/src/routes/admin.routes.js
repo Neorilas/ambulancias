@@ -24,6 +24,9 @@ router.use(requireSuperAdmin);
 // GET /admin/stats
 router.get('/stats', ctrl.getAdminStats);
 
+// GET /admin/roles-permisos  — qué permisos tiene cada rol (solo lectura, §6.4 del mapa)
+router.get('/roles-permisos', ctrl.listRolesPermisos);
+
 // GET /admin/audit/users  — usuarios con actividad (para el filtro)
 router.get('/audit/users', ctrl.listAuditUsers);
 

@@ -7,7 +7,7 @@ import { leerTema, cambiarTema } from '../../utils/tema.js';
 const ES_PRE = import.meta.env.VITE_APP_ENV === 'pre';
 
 export default function Navbar({ onMenuToggle }) {
-  const { user, logout, isAdmin, isGestor, canManageUsers, canManageVehicles } = useAuth();
+  const { user, logout } = useAuth();
   const { notify } = useNotification();
   const navigate   = useNavigate();
   const [showUserMenu, setShowUserMenu] = useState(false);

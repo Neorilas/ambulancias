@@ -7,9 +7,9 @@
 
 'use strict';
 
-const { ROLES, FIN_EVENTO_EN_BASE_MINUTOS, FIN_EVENTO_EXIGIDO_DESDE } = require('../config/constants');
+const { PERMISSIONS, FIN_EVENTO_EN_BASE_MINUTOS, FIN_EVENTO_EXIGIDO_DESDE } = require('../config/constants');
 const { instanteUtc } = require('../utils/fecha.utils');
-const { hasRole } = require('../middleware/roles.middleware');
+const { hasPermission } = require('../middleware/roles.middleware');
 const { rolEnAsignacion, esCoordinador } = require('./asignaciones.service');
 
 /**
@@ -58,9 +58,8 @@ function marcarFinEventoEnBase(asig) {
   return { motivo: 'pegado', minutos: Math.max(0, Math.floor(diffMs / 60000)), umbral_min: FIN_EVENTO_EN_BASE_MINUTOS };
 }
 
-/** Los únicos roles que ven la marca: oficina, no el permiso MANAGE_TRABAJOS. */
-const ROLES_REVISION_FIN_EVENTO = [ROLES.SUPERADMIN, ROLES.ADMINISTRADOR, ROLES.GESTOR];
-const esDeRevision = (user) => ROLES_REVISION_FIN_EVENTO.some(r => hasRole(user, r));
+/** Quién ve la marca: el permiso `revisar_fin_evento` (oficina), no MANAGE_TRABAJOS. */
+const esDeRevision = (user) => hasPermission(user, PERMISSIONS.REVISAR_FIN_EVENTO);
 
 /**
  * Lo mismo que `marcarFinEventoEnBase` + `veRevisionFinEvento` en SQL, para el
@@ -117,4 +116,4 @@ function veRevisionFinEvento(user, asig) {
     && !esCoordinador(asig, user.id);
 }
 
-module.exports = { marcarFinEventoEnBase, ROLES_REVISION_FIN_EVENTO, esDeRevision, SQL_REVISAR_FIN_EVENTO, paramsRevisarFinEvento, veRevisionFinEvento };
+module.exports = { marcarFinEventoEnBase, esDeRevision, SQL_REVISAR_FIN_EVENTO, paramsRevisarFinEvento, veRevisionFinEvento };

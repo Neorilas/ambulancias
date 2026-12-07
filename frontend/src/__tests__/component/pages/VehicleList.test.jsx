@@ -15,6 +15,7 @@ import { NotificationProvider } from '../../../context/NotificationContext.jsx';
 import { AuthProvider }         from '../../../context/AuthContext.jsx';
 import { PREFIJO }              from '../../../utils/sessionStorage.js';
 import VehicleList              from '../../../pages/vehicles/VehicleList.jsx';
+import { permisosDe } from '../../helpers/permisosPorRol.js';
 import { tabInicial }           from '../../../pages/vehicles/VehicleHistory.jsx';
 
 // Esperar a la promesa del servicio dentro de act, no a un findBy* (reloj de 1 s, frágil con la suite entera)
@@ -23,7 +24,7 @@ const cargada = () => act(() => vehiclesService.list.mock.results.at(-1).value);
 function sesion(roles) {
   localStorage.setItem(PREFIJO + 'accessToken', 'tok');
   localStorage.setItem(PREFIJO + 'user', JSON.stringify({
-    id: 1, username: 'u', roles, permissions: ['manage_vehicles'],
+    id: 1, username: 'u', roles, permissions: permisosDe(roles),
   }));
 }
 

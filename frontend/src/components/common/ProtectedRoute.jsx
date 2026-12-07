@@ -4,8 +4,8 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { useFeatures } from '../../context/FeaturesContext.jsx';
 import { PageLoading } from './LoadingSpinner.jsx';
 
-export default function ProtectedRoute({ children, allowedRoles, requiredFeature }) {
-  const { isAuthenticated, loading, hasRole, salidaVoluntaria } = useAuth();
+export default function ProtectedRoute({ children, requiredPermission, soloSuperadmin, requiredFeature }) {
+  const { isAuthenticated, loading, hasPermission, isSuperAdmin, salidaVoluntaria, revalidando } = useAuth();
   const { isFeatureEnabled, loading: cargandoFlags } = useFeatures();
   const location = useLocation();
 
@@ -24,11 +24,13 @@ export default function ProtectedRoute({ children, allowedRoles, requiredFeature
 
   // Quien no puede entrar vuelve a la portada (`/`), que decide entre «Mis
   // trabajos» y «Mis asignaciones» según los flags (PortadaInicio en App.jsx).
-  if (allowedRoles && allowedRoles.length > 0) {
-    const allowed = allowedRoles.some(role => hasRole(role));
-    if (!allowed) {
-      return <Navigate to="/" replace />;
-    }
+  // El acceso lo da un permiso de la BD (el superadmin pasa por código); lo de
+  // `/admin` es solo del superadmin.
+  if (soloSuperadmin && !isSuperAdmin()) return <Navigate to="/" replace />;
+  if (requiredPermission && !hasPermission(requiredPermission)) {
+    // Permisos guardados de antes de /auth/me: esperar, no rebotar (AuthContext)
+    if (revalidando) return <PageLoading />;
+    return <Navigate to="/" replace />;
   }
 
   // Una lista de flags vale con que esté encendido cualquiera de ellos.

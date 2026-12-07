@@ -20,7 +20,8 @@ const CONV_ADM = { id: 6, tipo: 'administracion', trabajo_id: null, empleado_id:
 function bdLecturas(estado = {}) {
   query.mockReset();
   query.mockImplementation(async (sql, params) => {
-    if (/FROM users u\s+JOIN user_roles/.test(sql)) return [[{ id: 1 }, { id: 2 }]];
+    // idsConPermiso(chat_administracion): usuarios activos con el permiso (EXISTS sobre user_roles)
+    if (/FROM users u\s+WHERE u\.activo = 1 AND u\.deleted_at IS NULL AND EXISTS/.test(sql)) return [[{ id: 1 }, { id: 2 }]];
     if (/^\s*INSERT IGNORE INTO chat_lecturas/.test(sql)) {
       for (let i = 0; i < params.length; i += 3) if (!(params[i + 1] in estado)) estado[params[i + 1]] = null;
       return [{}];
@@ -83,14 +84,15 @@ describe('avisosChat.service', () => {
     expect(aviso).toMatchObject({ titulo: 'Administración', cuerpo: 'ok', tag: 'chat-6', url: '/chat?c=6' });
   });
 
-  it('empleado → Administración: a los usuarios con rol de Administración menos el autor, con el nombre del empleado', async () => {
+  it('empleado → Administración: a los usuarios con el permiso chat_administracion menos el autor, con el nombre del empleado', async () => {
     bdLecturas();
     await avisos.avisarMensaje({ conv: CONV_ADM, mensaje: { texto: 'ayuda' }, autorId: 2, autorNombre: 'Ana Ruiz', comoAdministracion: false });
     const [ids, aviso] = push.notificarUsuarios.mock.calls[0];
     expect(ids).toEqual([1]);
     expect(aviso.titulo).toBe('Ana Ruiz');
-    const rolesSql = query.mock.calls.find(c => /JOIN user_roles/.test(c[0]));
-    expect(rolesSql[1]).toEqual(['administrador', 'superadmin', 'gestor']);
+    const permisoSql = query.mock.calls.find(c => /FROM users u\s+WHERE u\.activo = 1/.test(c[0]));
+    expect(permisoSql[0]).toContain("p_p.nombre = 'chat_administracion'");
+    expect(permisoSql[0]).toContain("r_p.nombre = 'superadmin'");
   });
 
   it('agrupa: un segundo mensaje a los 2 min no suena, a los 6 sí, y leer reabre el aviso', async () => {

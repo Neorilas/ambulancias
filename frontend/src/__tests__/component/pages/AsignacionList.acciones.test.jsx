@@ -129,17 +129,11 @@ describe('AsignacionList — acciones, errores y filtros', () => {
     expect(await screen.findByText('Error al activar')).toBeInTheDocument();
   });
 
-  it('el alta suelta abre el formulario vacío; guardar lo cierra y recarga; cerrar solo lo cierra', async () => {
-    const user = userEvent.setup();
+  // D9 (v10.1.3): el alta se hace desde el trabajo; este listado ya no tiene alta suelta.
+  it('no hay alta suelta: ni botón «+ Nueva asignación» ni formulario abierto', async () => {
     await abrir();
-    await user.click(screen.getByRole('button', { name: '+ Nueva asignación' }));
-    expect(screen.getByText('formulario nuevo')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'form-cerrar' }));
+    expect(screen.queryByRole('button', { name: '+ Nueva asignación' })).not.toBeInTheDocument();
     expect(screen.queryByText(/^formulario/)).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '+ Nueva asignación' }));
-    await user.click(screen.getByRole('button', { name: 'form-guardado' }));
-    expect(screen.queryByText(/^formulario/)).not.toBeInTheDocument();
-    expect(asignacionesService.list).toHaveBeenCalledTimes(2);
   });
 
   it('«Editar» abre el formulario con la fila, y no abre el detalle', async () => {
@@ -190,7 +184,6 @@ describe('AsignacionList — acciones, errores y filtros', () => {
 
   it('con Trabajos encendido: columna, enlace que no abre el detalle y «Quitar filtro» de «sin trabajo»', async () => {
     const user = userEvent.setup();
-    flags.activos = ['menu_trabajos'];
     asignacionesService.list.mockResolvedValue(respuesta([fila({ trabajo_id: 40, trabajo_nombre: 'Maratón' })]));
     await abrir('/asignaciones?trabajo_id=sin');
     expect(screen.getByText('Sin trabajo', { selector: '.badge-blue' })).toBeInTheDocument();
@@ -199,7 +192,6 @@ describe('AsignacionList — acciones, errores y filtros', () => {
   });
 
   it('con trabajo_id numérico el filtro dice «Trabajo #N»', async () => {
-    flags.activos = ['menu_trabajos'];
     await abrir('/asignaciones?trabajo_id=40');
     expect(screen.getByText('Trabajo #40')).toBeInTheDocument();
   });

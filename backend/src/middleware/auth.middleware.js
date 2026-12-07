@@ -9,6 +9,7 @@ const { verifyAccessToken }      = require('../utils/jwt.utils');
 const { unauthorized }           = require('../utils/response.utils');
 const { query }                  = require('../config/database');
 const { conContexto }            = require('../utils/contextoPeticion.utils');
+const { permisosDeUsuario }      = require('../services/permisos.service');
 
 /**
  * Middleware: verifica que el request tenga un access token válido
@@ -60,14 +61,7 @@ async function authenticate(req, res, next) {
     }
 
     // Cargar permisos del usuario desde role_permissions
-    const [permRows] = await query(
-      `SELECT DISTINCT p.nombre
-       FROM role_permissions rp
-       JOIN permissions p ON rp.permission_id = p.id
-       JOIN user_roles ur ON rp.role_id = ur.role_id
-       WHERE ur.user_id = ?`,
-      [user.id]
-    );
+    const permisos = await permisosDeUsuario(user.id);
 
     // Impersonación: el token es del usuario impersonado, pero solo vale
     // mientras quien está detrás siga siendo superadmin y esté activo, y
@@ -97,7 +91,7 @@ async function authenticate(req, res, next) {
       nombre:   user.nombre,
       apellidos: user.apellidos,
       roles:    user.roles ? user.roles.split(',') : [],
-      permissions: permRows.map(r => r.nombre),
+      permissions: permisos,
       ...(impersonadoPor && { impersonadoPor, impersonacionJti: decoded.jti }),
     };
 

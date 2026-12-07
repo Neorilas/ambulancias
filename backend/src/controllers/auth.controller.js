@@ -17,6 +17,7 @@ const { success, error, unauthorized } = require('../utils/response.utils');
 const { LOCKOUT }                     = require('../config/constants');
 const logger                          = require('../utils/logger.utils');
 const { ahora }                       = require('../utils/fecha.utils');
+const { permisosDeUsuario }           = require('../services/permisos.service');
 
 // ============================================================
 // Helpers internos
@@ -25,15 +26,7 @@ const { ahora }                       = require('../utils/fecha.utils');
 /** Carga los permisos de un usuario desde role_permissions */
 async function getUserPermissions(userId) {
   try {
-    const [rows] = await query(
-      `SELECT DISTINCT p.nombre
-       FROM user_roles ur
-       JOIN role_permissions rp ON ur.role_id = rp.role_id
-       JOIN permissions p ON rp.permission_id = p.id
-       WHERE ur.user_id = ?`,
-      [userId]
-    );
-    return rows.map(r => r.nombre);
+    return await permisosDeUsuario(userId);
   } catch {
     return []; // si la tabla no existe aún (pre-migración), no romper
   }

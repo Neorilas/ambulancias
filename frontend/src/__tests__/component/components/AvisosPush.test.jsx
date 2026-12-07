@@ -28,8 +28,10 @@ vi.mock('../../../utils/push.js', () => ({
 const auth = { gestiona: true, admin: false, superadmin: false };
 vi.mock('../../../context/AuthContext.jsx', () => ({
   useAuth: () => ({
-    hasPermission: () => auth.gestiona || auth.superadmin,
-    isAdmin:       () => auth.admin,
+    // `admin` = tiene ver_alertas; `gestiona` = tiene manage_trabajos; el superadmin, todo
+    hasPermission: (p) => auth.superadmin
+      || (p === 'manage_trabajos' && auth.gestiona)
+      || (p === 'ver_alertas' && auth.admin),
     isSuperAdmin:  () => auth.superadmin,
   }),
 }));
@@ -102,7 +104,7 @@ describe('AvisosPush', () => {
       expect(await screen.findByText(/500 km para el mantenimiento/i)).toBeInTheDocument();
     });
 
-    it('administrador sin MANAGE_TRABAJOS: el backend le manda los de gestión igual', async () => {
+    it('con ver_alertas y sin MANAGE_TRABAJOS: el backend le manda los de gestión igual', async () => {
       auth.gestiona = false;
       auth.admin = true;
       montar();

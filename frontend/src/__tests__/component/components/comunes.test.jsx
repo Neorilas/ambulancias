@@ -1,17 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-vi.mock('../../../utils/direccionAntigua.js', () => ({
-  DIRECCION_NUEVA: 'https://app.example.test/',
-  darDeBajaServiceWorker: vi.fn(),
-}));
-
-import { darDeBajaServiceWorker } from '../../../utils/direccionAntigua.js';
 import { EstadoBadge, TipoBadge, RolBadge, ActiveBadge } from '../../../components/common/StatusBadge.jsx';
 import ToastContainer from '../../../components/common/Toast.jsx';
 import { NotificationProvider, useNotification } from '../../../context/NotificationContext.jsx';
-import AvisoNuevaDireccion from '../../../components/common/AvisoNuevaDireccion.jsx';
 import { PageLoading } from '../../../components/common/LoadingSpinner.jsx';
 import { ESTADO_LABELS, TIPO_LABELS, labelRol } from '../../../utils/constants.js';
 
@@ -70,17 +63,6 @@ describe('Toast', () => {
     await user.click(screen.getAllByRole('button', { name: '×' })[0]);
     expect(screen.queryByText('algo falló')).not.toBeInTheDocument();
     expect(screen.getByText('hecho')).toBeInTheDocument();
-  });
-});
-
-describe('AvisoNuevaDireccion', () => {
-  beforeEach(() => { darDeBajaServiceWorker.mockClear(); });
-
-  it('da de baja el service worker al abrirse y manda a la dirección nueva', () => {
-    render(<AvisoNuevaDireccion />);
-    expect(darDeBajaServiceWorker).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('alert')).toHaveTextContent('La app ha cambiado de dirección');
-    expect(screen.getByRole('link', { name: 'Abrir app.vapss.net' })).toHaveAttribute('href', 'https://app.example.test/');
   });
 });
 

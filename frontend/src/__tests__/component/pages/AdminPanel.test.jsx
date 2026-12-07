@@ -268,7 +268,7 @@ describe('AdminPanel · errores', () => {
 
 describe('AdminPanel · funcionalidades', () => {
   const FEATS = [
-    { feature_key: 'menu_trabajos', label: 'Trabajos', category: 'menu', enabled: 1, description: 'El menú' },
+    { feature_key: 'menu_chat', label: 'Chat', category: 'menu', enabled: 1, description: 'El menú' },
     { feature_key: 'otra', label: 'Otra', category: 'extras', enabled: 0 },
   ];
 
@@ -289,8 +289,8 @@ describe('AdminPanel · funcionalidades', () => {
     expect(reloadFeatures).toHaveBeenCalled();
     await user.click(botones[0]);
     await flush();
-    expect(featuresService.toggle).toHaveBeenCalledWith('menu_trabajos', false);
-    expect(screen.getByText('menu_trabajos desactivado')).toBeInTheDocument();
+    expect(featuresService.toggle).toHaveBeenCalledWith('menu_chat', false);
+    expect(screen.getByText('menu_chat desactivado')).toBeInTheDocument();
   });
 
   it('error al cambiar avisa y deja el interruptor como estaba', async () => {
