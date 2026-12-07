@@ -690,7 +690,7 @@ const TABS = [
   { key: 'anonimizacion', label: 'Anonimización' },
 ];
 
-// El push de anonimización abre /admin?tab=anonimizacion
+// El push de sesión robada abre /admin?tab=<clave>; cualquier pestaña vale por URL
 const tabInicial = (t) => (TABS.some(x => x.key === t) ? t : 'features');
 
 export default function AdminPanel() {

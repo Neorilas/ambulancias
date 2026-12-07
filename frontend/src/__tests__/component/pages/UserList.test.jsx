@@ -9,7 +9,7 @@ vi.mock('../../../services/auth.service.js', () => ({
   authService: { me: vi.fn(), logout: vi.fn(), finImpersonacion: vi.fn() },
 }));
 vi.mock('../../../services/admin.service.js', () => ({
-  adminService: { impersonar: vi.fn() },
+  adminService: { impersonar: vi.fn(), anonimizacion: vi.fn(), conservarEmpleado: vi.fn() },
 }));
 vi.mock('../../../pages/users/UserForm.jsx', () => ({
   default: ({ user, onSaved, onClose }) => (
@@ -71,6 +71,7 @@ beforeEach(() => {
   usersService.delete.mockReset();
   authService.me.mockReset().mockResolvedValue(null);
   adminService.impersonar.mockReset();
+  adminService.anonimizacion.mockReset().mockResolvedValue({ usuarios: [] });
   original = window.location;
 });
 afterEach(() => { window.location = original; });
@@ -279,5 +280,29 @@ describe('UserList · permisos por rol', () => {
     await user.click(screen.getAllByRole('button', { name: 'Ver como' })[0]);
     await act(async () => {});
     expect(screen.getByText('No se ha podido entrar como ese usuario')).toBeInTheDocument();
+  });
+});
+
+describe('UserList · anonimización de bajas (§6.5)', () => {
+  const AVISADO = { id: 14, nombre: 'Bea', apellidos: 'Sanz', borrado: false,
+    baja_at: '2026-08-01T00:00:00Z', ultimo_acceso_at: null, fecha_prevista: '2026-12-14T10:00:00Z' };
+
+  it('el admin ve a los avisados con «Conservar»', async () => {
+    adminService.anonimizacion.mockResolvedValue({ dias_baja: 90, usuarios: [AVISADO] });
+    await abrir(ADMIN);
+    expect(await screen.findByText('Anonimización de empleados de baja')).toBeInTheDocument();
+    expect(screen.getByText(/Bea Sanz/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Conservar' })).toBeInTheDocument();
+  });
+
+  it('sin avisados no sale nada', async () => {
+    await abrir(ADMIN);
+    expect(adminService.anonimizacion).toHaveBeenCalled();
+    expect(screen.queryByText('Anonimización de empleados de baja')).not.toBeInTheDocument();
+  });
+
+  it('el gestor ni lo pide', async () => {
+    await abrir(GESTOR);
+    expect(adminService.anonimizacion).not.toHaveBeenCalled();
   });
 });

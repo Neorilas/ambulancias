@@ -7,6 +7,7 @@
 const express  = require('express');
 const { body, param, query } = require('express-validator');
 const ctrl     = require('../controllers/users.controller');
+const adminCtrl = require('../controllers/admin.controller');
 const { authenticate }       = require('../middleware/auth.middleware');
 const { requirePermission }  = require('../middleware/roles.middleware');
 const { PERMISSIONS }        = require('../config/constants');
@@ -40,6 +41,16 @@ router.post('/roles',
 );
 
 // GET /users  - listar usuarios (admin o gestor)
+// Anonimización de empleados de baja (mapa §6.5): avisados y «Conservar».
+// Admin y superadmin (no el gestor). Antes de `/:id` para que no la capture.
+router.get('/anonimizacion', soloAdmin, adminCtrl.listAnonimizacion);
+router.post('/anonimizacion/:id/conservar',
+  soloAdmin,
+  [param('id').isInt({ min: 1 }).withMessage('ID inválido')],
+  handleValidation,
+  adminCtrl.conservarEmpleado
+);
+
 router.get('/',
   adminOGestor,
   ctrl.listUsers

@@ -8,7 +8,7 @@
  */
 
 jest.mock('../../../services/push.service', () => ({
-  notificarSuperadmins: jest.fn().mockResolvedValue({ enviados: 1 }),
+  notificarConPermiso: jest.fn().mockResolvedValue({ enviados: 1 }),
 }));
 jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn() }));
 
@@ -47,7 +47,7 @@ describe('anonimizacion.service', () => {
   });
 
   describe('pasada', () => {
-    it('avisa a quien vence en 7 días con las salvaguardas y manda un push al superadmin', async () => {
+    it('avisa a quien vence en 7 días con las salvaguardas y manda un push a quien administra usuarios', async () => {
       query
         .mockResolvedValueOnce([{ affectedRows: 2 }]) // avisar
         .mockResolvedValueOnce([[]]);                 // candidatos a anonimizar
@@ -62,9 +62,9 @@ describe('anonimizacion.service', () => {
       expect(marca).toBe(AHORA);
       expect(AHORA - corte).toBe((anon.DIAS_BAJA - anon.DIAS_AVISO) * DIA);
       expect(ahoraConservar).toBe(AHORA);
-      expect(push.notificarSuperadmins).toHaveBeenCalledWith(expect.objectContaining({
+      expect(push.notificarConPermiso).toHaveBeenCalledWith('administrar_usuarios', expect.objectContaining({
         cuerpo: expect.stringMatching(/2 empleados de baja se anonimizarán en 7 días/),
-        url: '/admin?tab=anonimizacion',
+        url: '/usuarios',
       }));
       expect(transaction).not.toHaveBeenCalled();
     });
@@ -72,7 +72,7 @@ describe('anonimizacion.service', () => {
     it('sin nadie que avisar no manda push', async () => {
       query.mockResolvedValueOnce([{ affectedRows: 0 }]).mockResolvedValueOnce([[]]);
       await anon.pasada(AHORA);
-      expect(push.notificarSuperadmins).not.toHaveBeenCalled();
+      expect(push.notificarConPermiso).not.toHaveBeenCalled();
     });
 
     it('solo busca a anonimizar a quien tiene el aviso dado hace al menos 7 días', async () => {
