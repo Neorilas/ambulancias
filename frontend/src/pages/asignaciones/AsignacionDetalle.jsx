@@ -19,6 +19,7 @@ import PasosAsignacion from '../../components/common/PasosAsignacion.jsx';
 import { estadoVisible, faltaSoloCarroceria } from '../../utils/pasosAsignacion.js';
 import { revisionInicioPendiente } from '../../utils/revisionMaterial.js';
 import { ResumenRevisionMaterial } from '../../components/asignaciones/RevisionMaterial.jsx';
+import { ResumenComprobacionesFin } from '../../components/asignaciones/ComprobacionesFin.jsx';
 import InicioAsignacion from './InicioAsignacion.jsx';
 import FinalizacionAsignacion from './FinalizacionAsignacion.jsx';
 import AsignacionForm from './AsignacionForm.jsx';
@@ -1073,6 +1074,12 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
                     </p>
                   )}
                   <ResumenRevisionMaterial titulo="Fin" revision={asig.revision_material.fin} />
+                </div>
+              )}
+              {asig.comprobaciones_fin && (
+                <div className="col-span-2" data-testid="bloque-comprobaciones-fin">
+                  <p className="text-neutral-400 text-xs mb-0.5">Al dejar la ambulancia</p>
+                  <ResumenComprobacionesFin comprobaciones={asig.comprobaciones_fin} />
                 </div>
               )}
               {asig.notas && (

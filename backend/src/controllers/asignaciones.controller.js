@@ -23,6 +23,7 @@ const estadoTrabajo              = require('../services/estadoTrabajo.service');
 const jornadasSrv                = require('../services/jornadas.service');
 const materialGastado            = require('../services/materialGastado.service');
 const revisionMaterial           = require('../services/revisionMaterial.service');
+const { normalizarComprobaciones } = require('../services/comprobacionesFin.service');
 const encadenados                = require('../services/encadenados.service');
 // Lo que se descubre dentro de la transacción, con las filas bloqueadas: se deshace y se contesta
 const { FichajeRechazado }      = require('../utils/fichajeRechazado');
@@ -1425,6 +1426,16 @@ async function finalizarAsignacion(req, res, next) {
       if (revisionFin.error) return error(res, revisionFin.error, 400);
     }
 
+    // Comprobaciones al dejar la ambulancia (v62): solo con ambulancia, y
+    // todas marcadas. Una app vieja que no las manda recibe el mensaje de
+    // actualizar, como la revisión de material.
+    let comprobaciones = null;
+    if (!asig.solo_personal) {
+      const comp = normalizarComprobaciones(req.body.comprobaciones_fin);
+      if (comp.error) return error(res, comp.error, 400);
+      comprobaciones = comp.valor;
+    }
+
     // Cerrar la asignación y poner al día el vehículo van juntos: si el
     // kilometraje de la flota no avanzara, la ficha del vehículo se quedaría
     // congelada aunque la ambulancia lleve meses saliendo. Y el estado del
@@ -1474,6 +1485,7 @@ async function finalizarAsignacion(req, res, next) {
              motivo_fin     = COALESCE(?, motivo_fin),
              material_usado = ?,
              gasto_material = ?,
+             comprobaciones_fin = ?,
              finalizado_por = ?,
              finalizado_at  = ?
            WHERE id = ? AND estado NOT IN ('finalizada', 'cancelada')`,
@@ -1482,6 +1494,7 @@ async function finalizarAsignacion(req, res, next) {
           // pone el cierre en la pantalla «Reposición» (§2.11).
           [km_fin ?? null, pideMotivo ? motivo : null, material,
             huboGastoMaterial(material, materialItems.length) ? 1 : 0,
+            comprobaciones ? JSON.stringify(comprobaciones) : null,
             req.user.id, cierreAt, asig.id]
         );
         if (resFin?.affectedRows === 0) {
@@ -1600,7 +1613,8 @@ async function finalizarAsignacion(req, res, next) {
       details:  { vehiculo: asig.matricula, km_fin: km_fin ?? null, anticipada: esAnticipada, motivo_fin: pideMotivo ? motivo : undefined, material_usado: material,
         eventos_incompletos: eventosIncompletos.length ? eventosIncompletos : undefined,
         material_items: materialItems.length ? materialItems : undefined,
-        revision_material: revisionAudit },
+        revision_material: revisionAudit,
+        comprobaciones_fin: comprobaciones || undefined },
       ip: req.ip,
     });
     const updated = await getAsignacionCompleta(asig.id);

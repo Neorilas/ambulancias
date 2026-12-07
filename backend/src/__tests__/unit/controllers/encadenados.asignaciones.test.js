@@ -30,6 +30,7 @@ const ADMIN = { id: 1, username: 'admin', roles: ['administrador'], permissions:
 const TEC   = { id: 2, username: 'tec', roles: ['tecnico'], permissions: [] };
 const H = 3600000;
 const REV_OK = { items: [{ producto_id: 1, presente: true }] };
+const COMP_OK = { basura: true, luces: true, climatizacion: true, aparcada: 'nave', enchufada: true };
 const FOTOS = [...IMAGEN_TIPOS_INICIO.map(t => ({ tipo_imagen: t, momento: 'inicio' })),
                ...IMAGEN_TIPOS_FIN.map(t => ({ tipo_imagen: t, momento: 'fin' }))];
 
@@ -97,7 +98,7 @@ describe('trabajos encadenados · asignaciones (v61)', () => {
 
     it('finalizar → 400: se cierra en la raíz', async () => {
       bd({ filas: [tramo({ estado: 'activa' }), raiz()] });
-      const res = await pulsar(finalizarAsignacion, { body: { material_usado: 'x' } });
+      const res = await pulsar(finalizarAsignacion, { body: { comprobaciones_fin: COMP_OK, material_usado: 'x' } });
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res._json.message).toContain('Se cierra en la asignación de la ambulancia');
     });
@@ -188,7 +189,7 @@ describe('trabajos encadenados · asignaciones (v61)', () => {
   });
 
   describe('«Finalizar asignación» de la raíz', () => {
-    const body = { revision_material: REV_OK, km_fin: 1000, material_usado: 'Sin gasto de material', motivo_fin: 'Se acaba antes' };
+    const body = { revision_material: REV_OK, km_fin: 1000, comprobaciones_fin: COMP_OK, material_usado: 'Sin gasto de material', motivo_fin: 'Se acaba antes' };
     const cierraConTodo = async (cadena) => {
       bd({ filas: [raiz(), tramo({ estado: 'activa', llegada_servicio_at: new Date() })], tramos: [tramo()], cadena });
       return pulsar(finalizarAsignacion, { id: RAIZ, body });

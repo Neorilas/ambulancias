@@ -37,6 +37,7 @@ const ahora = () => Date.now();
 // Revisión de material (v50): la lista activa y una revisión correcta de fin
 const PROD_REV = [{ id: 1, nombre: 'Pulsi' }, { id: 2, nombre: 'DESA' }];
 const REV_OK = { items: [{ producto_id: 1, presente: true }, { producto_id: 2, presente: true }] };
+const COMP_OK = { basura: true, luces: true, climatizacion: true, aparcada: 'nave', enchufada: true };
 const FOTOS_INICIO = IMAGEN_TIPOS_INICIO.map(t => ({ tipo_imagen: t, momento: 'inicio' }));
 
 function fila(over = {}) {
@@ -320,7 +321,7 @@ describe('fichaje de jornadas (v39)', () => {
     const cerrada = () => jornada(100, -26, -16, { inicio_real_at: new Date(), fin_real_at: new Date() });
     const finalizar = async () => {
       const res = mockRes();
-      await finalizarAsignacion(req({ revision_material: REV_OK, km_fin: 1000, material_usado: 'Nada', motivo_fin: 'Se acaba antes' }), res, mockNext());
+      await finalizarAsignacion(req({ revision_material: REV_OK, km_fin: 1000, comprobaciones_fin: COMP_OK, material_usado: 'Nada', motivo_fin: 'Se acaba antes' }), res, mockNext());
       return res;
     };
 
@@ -328,7 +329,7 @@ describe('fichaje de jornadas (v39)', () => {
       bd({ jornadas: [cerrada()], fotos: [...FOTOS_INICIO, ...FOTOS_FIN] });
       const next = mockNext();
       const res = mockRes();
-      await finalizarAsignacion(req({ revision_material: REV_OK, km_fin: 1000, material_usado: 'Nada', motivo_fin: 'Se acaba antes' }), res, next);
+      await finalizarAsignacion(req({ revision_material: REV_OK, km_fin: 1000, comprobaciones_fin: COMP_OK, material_usado: 'Nada', motivo_fin: 'Se acaba antes' }), res, next);
       if (next.mock.calls.length) throw next.mock.calls[0][0];
       expect(res.status).toHaveBeenCalledWith(200);
       const sqls = query.mock.calls.map(([sql]) => sql);
@@ -370,7 +371,7 @@ describe('fichaje de jornadas (v39)', () => {
     it('no se finaliza con una jornada abierta', async () => {
       bd({ jornadas: [jornada(100, -2, 8, { inicio_real_at: new Date() })] });
       const res = mockRes();
-      await finalizarAsignacion(req({ revision_material: REV_OK, km_fin: 1000, material_usado: 'Nada' }), res, mockNext());
+      await finalizarAsignacion(req({ revision_material: REV_OK, km_fin: 1000, comprobaciones_fin: COMP_OK, material_usado: 'Nada' }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res._json.message).toContain('Fin de jornada');
     });

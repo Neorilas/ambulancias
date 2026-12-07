@@ -2266,6 +2266,20 @@ const TODAS_LAS_MIGRACIONES = [
              REFERENCES trabajos (id) ON DELETE SET NULL`);
     },
   },
+
+  // Comprobaciones al dejar la ambulancia en el cierre (MAPA_CODIGO.md §6.1):
+  // basura, luces, climatización, nave/calle y enchufada/cortacorrientes.
+  // Aditiva y NULL para todo lo cerrado antes (y para solo personal).
+  {
+    name: 'v62_comprobaciones_fin',
+    description: 'asignaciones_libres.comprobaciones_fin (comprobaciones al dejar la ambulancia)',
+    async run() {
+      await ensureColumn('asignaciones_libres', 'comprobaciones_fin',
+        `ALTER TABLE asignaciones_libres
+           ADD COLUMN comprobaciones_fin JSON NULL DEFAULT NULL
+             COMMENT 'Comprobaciones al dejar la ambulancia en el cierre (v62)'`);
+    },
+  },
 ];
 
 // Los 13 flags que borra la v56 (todos menos `menu_chat`).

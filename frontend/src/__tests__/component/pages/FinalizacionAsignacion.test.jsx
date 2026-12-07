@@ -90,26 +90,36 @@ describe('FinalizacionAsignacion — motivo de fin anticipado', () => {
 
   it('antes de la hora prevista y sin motivo guardado añade el paso del motivo', () => {
     pintar({ ...ASIGNACION, fecha_fin: FUTURO, fin_servicio_at: null });
-    expect(screen.getByText(/Paso 1 de 6/)).toBeInTheDocument();
+    expect(screen.getByText(/Paso 1 de 7/)).toBeInTheDocument();
   });
 
   it('con el motivo ya dejado en «Fin evento/servicio» no lo pide', () => {
     pintar({ ...ASIGNACION, fecha_fin: FUTURO, fin_servicio_at: '2026-10-04T08:00:00.000Z', motivo_fin: 'Traslado cancelado' });
-    expect(screen.getByText(/Paso 1 de 5/)).toBeInTheDocument();
+    expect(screen.getByText(/Paso 1 de 6/)).toBeInTheDocument();
   });
 
   it('pasada la hora prevista no lo pide', () => {
     pintar(ASIGNACION);
-    expect(screen.getByText(/Paso 1 de 5/)).toBeInTheDocument();
+    expect(screen.getByText(/Paso 1 de 6/)).toBeInTheDocument();
   });
 
   // v42: con evento en el trabajo, la hora es su fin, no la vuelta a base
   it('con el evento del trabajo ya acabado no lo pide, aunque la vuelta a base sea después', () => {
     pintar({ ...ASIGNACION, fecha_fin: FUTURO, fin_servicio_at: null,
       trabajo: { evento_fin: new Date(Date.now() - 60000).toISOString() } });
-    expect(screen.getByText(/Paso 1 de 5/)).toBeInTheDocument();
+    expect(screen.getByText(/Paso 1 de 6/)).toBeInTheDocument();
   });
 });
+
+// Paso «Al dejar la ambulancia» (v62): todo marcado, aparcada en la nave
+function comprobar() {
+  for (const n of ['Basura retirada', 'Luces de cruce y de la cabina asistencial apagadas', 'A/A o calefacción apagada']) {
+    fireEvent.click(screen.getByRole('checkbox', { name: n }));
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'En la nave' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Enchufada' }));
+  fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+}
 
 // Avanza desde el paso 0 (material) hasta dejar el wizard en el paso de
 // kilometraje, con las 4 fotos exteriores ya completadas por la cámara mock.
@@ -169,6 +179,7 @@ describe('FinalizacionAsignacion — mínimo de kilometraje', () => {
     // texto depende del locale del entorno, así que solo se comprueba el
     // número en sí.
     fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    comprobar(); // al dejar la ambulancia (v62)
     fireEvent.click(screen.getByRole('button', { name: /Siguiente/ })); // incidencias
     expect(screen.getByText(/^5[.,]?500 km$/)).toBeInTheDocument();
   });
@@ -188,6 +199,7 @@ describe('FinalizacionAsignacion — sin cobertura al enviar', () => {
     irAPasoKm();
     fireEvent.change(screen.getByPlaceholderText('Mín. 1000'), { target: { value: '1200' } });
     fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));    // Incidencias: ninguna nueva
+    comprobar(); // al dejar la ambulancia (v62)
     fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
   }
 
@@ -461,7 +473,7 @@ describe('FinalizacionAsignacion — revisión de material', () => {
 
   it('añade el paso tras el material y bloquea «Siguiente» hasta tenerla completa', async () => {
     pintar(CON);
-    expect(screen.getByText(/Paso 1 de 6/)).toBeInTheDocument();
+    expect(screen.getByText(/Paso 1 de 7/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'No' }));
     fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
 
@@ -497,6 +509,7 @@ describe('FinalizacionAsignacion — revisión de material', () => {
     fireEvent.click(screen.getByRole('button', { name: 'completar cámara' }));
     fireEvent.change(screen.getByPlaceholderText(/Mín\. 1000/), { target: { value: '1200' } });
     fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    comprobar(); // al dejar la ambulancia (v62)
     fireEvent.click(screen.getByRole('button', { name: /Siguiente/ })); // incidencias
     expect(screen.getByTestId('resumen-revision-material')).toHaveTextContent('todo presente');
     fireEvent.click(screen.getByRole('button', { name: 'Finalizar asignación' }));
