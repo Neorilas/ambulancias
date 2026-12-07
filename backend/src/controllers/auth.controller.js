@@ -18,6 +18,7 @@ const { LOCKOUT }                     = require('../config/constants');
 const logger                          = require('../utils/logger.utils');
 const { ahora }                       = require('../utils/fecha.utils');
 const { permisosDeUsuario }           = require('../services/permisos.service');
+const sesiones                        = require('../services/sesiones.service');
 
 // ============================================================
 // Helpers internos
@@ -122,6 +123,8 @@ async function login(req, res, next) {
       [user.id, tokenHash, expiresAt, ip, userAgent?.substring(0, 500) || null]
     );
 
+    await sesiones.marcarUltimoAcceso(user.id);
+
     logger.info(`Login exitoso: ${username} desde ${ip}`);
 
     // Registrar en auditoría
@@ -171,7 +174,7 @@ async function refresh(req, res, next) {
 
     // Buscar token en BD
     const [rows] = await query(
-      `SELECT rt.id, rt.user_id, rt.expires_at, rt.revoked,
+      `SELECT rt.id, rt.user_id, rt.expires_at, rt.revoked, rt.revoked_at, rt.rotado_a,
               u.username, u.activo, u.deleted_at,
               GROUP_CONCAT(r.nombre SEPARATOR ',') AS roles
        FROM refresh_tokens rt
@@ -187,7 +190,12 @@ async function refresh(req, res, next) {
 
     const rt = rows[0];
 
-    if (rt.revoked)                              return unauthorized(res, 'Refresh token revocado');
+    if (rt.revoked) {
+      // Reuso de un token ya rotado: pasado el margen, se cierran todas las
+      // sesiones del usuario y se avisa (sesiones.service). El 401 es el mismo.
+      await sesiones.tratarReuso(rt, { ip: req.ip, userAgent: req.headers?.['user-agent'] });
+      return unauthorized(res, 'Refresh token revocado');
+    }
     if (new Date(rt.expires_at) < ahora())       return unauthorized(res, 'Refresh token expirado');
     if (!rt.activo || rt.deleted_at)             return unauthorized(res, 'Cuenta inactiva');
 
@@ -197,16 +205,20 @@ async function refresh(req, res, next) {
     const { token: newRefreshToken, tokenHash: newTokenHash } = generateRefreshToken();
     const expiresAt = refreshTokenExpiresAt();
 
+    // El viejo apunta al nuevo (`rotado_a`): así un reuso posterior se
+    // distingue de un logout y se sabe si el nuevo se llegó a usar.
+    const userAgent = req.headers?.['user-agent']?.substring(0, 500) || null;
     await transaction(async (conn) => {
-      await conn.execute(
-        'UPDATE refresh_tokens SET revoked = 1, revoked_at = ? WHERE id = ?',
-        [ahora(), rt.id]
+      const [ins] = await conn.execute(
+        'INSERT INTO refresh_tokens (user_id, token_hash, expires_at, ip_address, user_agent) VALUES (?, ?, ?, ?, ?)',
+        [rt.user_id, newTokenHash, expiresAt, req.ip, userAgent]
       );
       await conn.execute(
-        'INSERT INTO refresh_tokens (user_id, token_hash, expires_at, ip_address) VALUES (?, ?, ?, ?)',
-        [rt.user_id, newTokenHash, expiresAt, req.ip]
+        'UPDATE refresh_tokens SET revoked = 1, revoked_at = ?, rotado_a = ? WHERE id = ?',
+        [ahora(), ins?.insertId ?? null, rt.id]
       );
     });
+    await sesiones.marcarUltimoAcceso(rt.user_id);
 
     const accessToken = generateAccessToken({ id: rt.user_id, username: rt.username, roles });
 

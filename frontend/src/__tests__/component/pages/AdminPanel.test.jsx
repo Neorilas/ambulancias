@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 vi.mock('../../../services/admin.service.js', () => ({
   adminService: {
     getStats: vi.fn(), listAudit: vi.fn(), listAuditUsers: vi.fn(),
-    listErrors: vi.fn(), listBackups: vi.fn(), descargarBackup: vi.fn(),
+    listErrors: vi.fn(), listBackups: vi.fn(), descargarBackup: vi.fn(), accesos: vi.fn(),
   },
 }));
 vi.mock('../../../services/features.service.js', () => ({
@@ -311,5 +311,29 @@ describe('AdminPanel · funcionalidades', () => {
     montar(<AdminPanel />, { auth: false });
     await flush();
     expect(screen.getByText('Error al cargar funcionalidades')).toBeInTheDocument();
+  });
+});
+
+describe('AdminPanel · accesos', () => {
+  it('la pestaña «Accesos» carga la revisión de accesos', async () => {
+    adminService.accesos.mockResolvedValue({ usuarios: [], reusos: [], dias_inactivo: 90, dias_reusos: 30 });
+    const user = userEvent.setup();
+    montar(<AdminPanel />, { auth: false });
+    await flush();
+    await abrir(user, 'Accesos');
+    expect(adminService.accesos).toHaveBeenCalled();
+    expect(screen.getByText('Sesiones reutilizadas (30 días)')).toBeInTheDocument();
+  });
+
+  it('?tab=accesos la abre directamente (adonde lleva el push de sesión robada)', async () => {
+    adminService.accesos.mockResolvedValue({ usuarios: [], reusos: [] });
+    window.history.pushState({}, '', '/admin?tab=accesos');
+    try {
+      montar(<AdminPanel />, { auth: false });
+      await flush();
+      expect(adminService.accesos).toHaveBeenCalled();
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
   });
 });

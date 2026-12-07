@@ -2063,6 +2063,25 @@ const TODAS_LAS_MIGRACIONES = [
         FLAGS_RETIRADOS);
     },
   },
+
+  // Sesiones robadas y último acceso (hardening T4). MAPA_CODIGO.md §2.4
+  // «Sesiones robadas». `rotado_a` = id del refresh que sustituyó a este: solo
+  // un token rotado cuenta como reuso (uno de logout no). Sin FK a propósito:
+  // es una pista, no una relación que haya que mantener.
+  {
+    name: 'v57_sesiones_accesos',
+    description: 'Último acceso del usuario y enlace del refresh rotado a su sucesor',
+    async run() {
+      await ensureColumn('users', 'ultimo_acceso_at',
+        `ALTER TABLE users
+           ADD COLUMN ultimo_acceso_at DATETIME NULL DEFAULT NULL
+             COMMENT 'UTC. Último login o refresh; no cada petición'`);
+      await ensureColumn('refresh_tokens', 'rotado_a',
+        `ALTER TABLE refresh_tokens
+           ADD COLUMN rotado_a INT UNSIGNED NULL DEFAULT NULL
+             COMMENT 'id del refresh que lo sustituyó al rotar; NULL = revocado por otra vía'`);
+    },
+  },
 ];
 
 // Los 13 flags que borra la v56 (todos menos `menu_chat`).
