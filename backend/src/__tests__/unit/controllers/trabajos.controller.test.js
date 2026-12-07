@@ -1456,6 +1456,87 @@ describe('trabajos.controller', () => {
       expect(ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos')).params.slice(-1)).toEqual([10]);
     });
 
+    describe('varias ambulancias (encadenar_a por asignación)', () => {
+      const R1 = 11, R2 = 12;
+      const dos = (extra = {}) => hijo({
+        encadenar_a: undefined,
+        asignaciones: [
+          { vehicle_id: 7, responsables: [20], encadenar_a: R2 },
+          { vehicle_id: 8, responsables: [21], encadenar_a: R1 },
+        ],
+        ...extra,
+      });
+      const filas = { [R1]: raizFila({ id: R1, vehicle_id: 8 }), [R2]: raizFila({ id: R2, vehicle_id: 7, user_id: 21 }) };
+      const crearDos = async (cuerpo, { raizEstado, filasRaiz = filas } = {}) => {
+        bd([
+          ['SELECT id FROM trabajos WHERE id = ? AND deleted_at IS NULL', [[{ id: 10 }]]],
+          ['SELECT id FROM vehicles WHERE id IN', (params) => [params.map(id => ({ id }))]],
+          ['FROM users', (params) => [params.map(id => ({ id }))]],
+          ['trabajo_coordinador_apellidos', (params) => [[filasRaiz[params[0]] ?? raizFila({ id: params[0] })]]],
+          ...trabajoBase(),
+        ]);
+        const c = conexion({ insertId: 20, asignaciones: ['programada'], raizEstado });
+        const res = mockRes();
+        await createTrabajo(mockReq({ body: cuerpo, user: admin }), res, mockNext());
+        return { res, ...c };
+      };
+
+      it('dos ambulancias: dos tramos, cada uno con su raíz, dos vueltas movidas y bloqueo en orden de id', async () => {
+        const { res, ejecutadas } = await crearDos(dos());
+        expect(res.status).toHaveBeenCalledWith(201);
+        const ins = ejecutadas.filter(e => e.sql.includes('INSERT INTO asignaciones_libres'));
+        expect(ins.map(e => e.params[7])).toEqual([R2, R1]);
+        const mueven = ejecutadas.filter(e => e.sql.startsWith('UPDATE asignaciones_libres SET fecha_fin = GREATEST(fecha_fin, ?)'));
+        expect(mueven.map(e => e.params)).toEqual([['2026-10-15 21:00:00', R1], ['2026-10-15 21:00:00', R2]]);
+        const bloqueos = ejecutadas.filter(e => e.sql.startsWith('SELECT id, estado FROM asignaciones_libres WHERE id = ?'));
+        expect(bloqueos.map(e => e.params[0])).toEqual([R1, R2]);
+        const orden = ejecutadas.map(e => e.sql);
+        expect(orden.findIndex(q => q.startsWith('SELECT id, estado FROM asignaciones_libres WHERE id = ?')))
+          .toBeLessThan(orden.findIndex(q => q.includes('INSERT INTO trabajos')));
+        expect(res._json.data.avisos_alta.map(a => a.tramo_de)).toEqual([R2, R1]);
+      });
+
+      it('una encadenada y otra con salida propia', async () => {
+        const cuerpo = dos({ asignaciones: [
+          { vehicle_id: 7, responsables: [20], encadenar_a: R2 },
+          { vehicle_id: 9, responsables: [21] },
+        ] });
+        const { res, ejecutadas } = await crearDos(cuerpo);
+        expect(res.status).toHaveBeenCalledWith(201);
+        const ins = ejecutadas.filter(e => e.sql.includes('INSERT INTO asignaciones_libres'));
+        expect(ins.map(e => e.params[7])).toEqual([R2, null]);
+        expect(ejecutadas.filter(e => e.sql.startsWith('SELECT id, estado FROM asignaciones_libres WHERE id = ?'))).toHaveLength(1);
+        expect(res._json.data.avisos_alta[1].tramo_de).toBeUndefined();
+      });
+
+      it('400 si dos ambulancias apuntan a la misma raíz', async () => {
+        const { res, ejecutadas } = await crearDos(dos({ asignaciones: [
+          { vehicle_id: 7, responsables: [20], encadenar_a: R2 },
+          { vehicle_id: 7 + 1, responsables: [21], encadenar_a: R2 },
+        ] }), { filasRaiz: { [R2]: raizFila({ id: R2, vehicle_id: 8 }) } });
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(ejecutadas.some(e => e.sql.includes('INSERT INTO trabajos'))).toBe(false);
+      });
+
+      it('400 si el vehículo no es el de la raíz', async () => {
+        const { res } = await crearDos(dos({ asignaciones: [{ vehicle_id: 9, responsables: [20], encadenar_a: R2 }] }));
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(res.json.mock.calls[0][0].message).toMatch(/misma ambulancia/);
+      });
+
+      it('formato antiguo (encadenar_a arriba) sigue valiendo', async () => {
+        const { res, ejecutadas } = await crearDos(hijo({ encadenar_a: R2 }));
+        expect(res.status).toHaveBeenCalledWith(201);
+        const ins = ejecutadas.find(e => e.sql.includes('INSERT INTO asignaciones_libres'));
+        expect(ins.params[7]).toBe(R2);
+      });
+
+      it('409 si una de las raíces se cerró en el hueco', async () => {
+        const { res } = await crearDos(dos(), { raizEstado: 'finalizada' });
+        expect(res.status).toHaveBeenCalledWith(409);
+      });
+    });
+
     it.each([
       ['encadenar_a sin trabajo_padre_id', { trabajo_padre_id: undefined }, {}, 400, /necesita trabajo_padre_id/],
       ['el padre no existe', {}, { padre: [] }, 404, /Trabajo/],

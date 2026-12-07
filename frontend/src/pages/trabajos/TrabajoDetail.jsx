@@ -165,8 +165,8 @@ export default function TrabajoDetail() {
   const [confirmVolver,  setConfirmVolver]  = useState(false);
   const [volviendo,      setVolviendo]      = useState(false);
   const [otroTrabajo,    setOtroTrabajo]    = useState(false);
-  // Trabajo encadenado (v61): la ambulancia desde la que se encadena
-  const [encadenarDesde, setEncadenarDesde] = useState(null);
+  // Trabajo encadenado (v61): el formulario abierto (con todas las ambulancias del trabajo)
+  const [encadenando, setEncadenando] = useState(false);
 
   // Se llega aquí recién creado desde el alta (`TrabajoList` o el «Añadir
   // otro trabajo» de esta misma ficha): el aviso deja encadenar otra alta sin
@@ -455,10 +455,18 @@ export default function TrabajoDetail() {
         <div className="flex items-center justify-between gap-2">
           <h2 className="font-semibold text-neutral-900">Ambulancias y personal</h2>
           {gestion && !cerrado && (
-            // El formulario lleva la casilla «Solo personal, sin ambulancia» (v43)
-            <button onClick={() => setNuevaAmbulancia(true)} className="btn-secondary text-xs px-2 py-1">
-              + Añadir ambulancia o personal
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {ambulancias.some(puedeEncadenar) && (
+                <button type="button" onClick={() => setEncadenando(true)} className="btn-ghost text-xs px-2 py-1"
+                  data-testid="encadenar-trabajo">
+                  + Trabajo encadenado
+                </button>
+              )}
+              {/* El formulario lleva la casilla «Solo personal, sin ambulancia» (v43) */}
+              <button onClick={() => setNuevaAmbulancia(true)} className="btn-secondary text-xs px-2 py-1">
+                + Añadir ambulancia o personal
+              </button>
+            </div>
           )}
         </div>
         {ambulancias.length === 0 && (
@@ -470,12 +478,6 @@ export default function TrabajoDetail() {
           <div key={a.id} className="space-y-1">
             <Ambulancia a={a} resaltada={a.id === resaltada} refResaltada={refResaltada}
               onAbrir={() => abrirDetalle(a.id)} />
-            {gestion && !cerrado && puedeEncadenar(a) && (
-              <button type="button" onClick={() => setEncadenarDesde(a)} className="btn-ghost text-xs px-2 py-1"
-                data-testid={`encadenar-${a.id}`}>
-                + Trabajo encadenado
-              </button>
-            )}
           </div>
         ))}
       </div>
@@ -513,12 +515,11 @@ export default function TrabajoDetail() {
         <TrabajoForm onSaved={irANuevo} onClose={() => setOtroTrabajo(false)} />
       )}
 
-      {encadenarDesde && (
+      {encadenando && (
         <TrabajoEncadenadoForm
           trabajo={trabajo}
-          ambulancia={encadenarDesde}
-          onSaved={() => { setEncadenarDesde(null); load(); }}
-          onClose={() => setEncadenarDesde(null)}
+          onSaved={() => { setEncadenando(false); load(); }}
+          onClose={() => setEncadenando(false)}
         />
       )}
 

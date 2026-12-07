@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   eventosDeLaCadena, eventoActual, eventoAbierto, eventosSinTerminar, textoFalta, textoTramo,
-  puedeEncadenar, padreSinEvento, payloadEncadenado,
+  puedeEncadenar, padreSinEvento, payloadEncadenado, equipoPrecargado, ambulanciasEncadenables,
 } from '../../../utils/encadenados.js';
 
 const raiz = (over = {}) => ({
@@ -112,18 +112,44 @@ describe('puedeEncadenar y padreSinEvento', () => {
 
 describe('payloadEncadenado', () => {
   const base = { nombre: 'T', asignaciones: [{ vehicle_id: 7 }] };
-  it('con la misma ambulancia manda la vuelta a base', () => {
-    const p = payloadEncadenado(base, { padreId: 10, asignacionId: 1, vehiculoPadre: 7, vuelta: '2026-10-15T15:00' });
-    expect(p).toMatchObject({ trabajo_padre_id: 10, encadenar_a: 1 });
+  const padre = [{ id: 1, vehicle_id: 7 }, { id: 2, vehicle_id: 8 }];
+  it('con la misma ambulancia manda encadenar_a en su asignación y la vuelta a base', () => {
+    const p = payloadEncadenado(base, { padreId: 10, ambulancias: padre, vuelta: '2026-10-15T15:00' });
+    expect(p.trabajo_padre_id).toBe(10);
+    expect(p.asignaciones[0]).toEqual({ vehicle_id: 7, encadenar_a: 1 });
+    expect(p.encadenar_a).toBeUndefined();
     expect(p.vuelta_base).toMatch(/^2026-10-15T\d\d:00/);
   });
-  it('con otra ambulancia no la manda', () => {
-    const p = payloadEncadenado({ ...base, asignaciones: [{ vehicle_id: 8 }] },
-      { padreId: 10, asignacionId: 1, vehiculoPadre: 7, vuelta: '2026-10-15T15:00' });
+  it('con dos ambulancias, cada una a la suya; la que cambia de vehículo, sin encadenar_a', () => {
+    const p = payloadEncadenado({ asignaciones: [{ vehicle_id: 8 }, { vehicle_id: 9 }, { vehicle_id: 7 }] },
+      { padreId: 10, ambulancias: padre, vuelta: '2026-10-15T15:00' });
+    expect(p.asignaciones.map(a => a.encadenar_a)).toEqual([2, undefined, 1]);
+  });
+  it('con otra ambulancia no manda vuelta', () => {
+    const p = payloadEncadenado({ ...base, asignaciones: [{ vehicle_id: 9 }] },
+      { padreId: 10, ambulancias: padre, vuelta: '2026-10-15T15:00' });
     expect(p.vuelta_base).toBeUndefined();
+    expect(p.asignaciones[0].encadenar_a).toBeUndefined();
     expect(p.trabajo_padre_id).toBe(10);
   });
   it('sin vuelta tampoco', () => {
-    expect(payloadEncadenado(base, { padreId: 1, asignacionId: 1, vehiculoPadre: 7, vuelta: '' }).vuelta_base).toBeUndefined();
+    expect(payloadEncadenado(base, { padreId: 1, ambulancias: padre, vuelta: '' }).vuelta_base).toBeUndefined();
+  });
+});
+
+describe('equipoPrecargado y ambulanciasEncadenables', () => {
+  const trabajo = {
+    usuarios: [{ user_id: 1 }, { user_id: 2 }, { user_id: 3 }, { user_id: 4 }],
+    asignaciones: [
+      { id: 1, vehicle_id: 7, estado: 'activa', responsables: [{ id: 1 }], personal: [{ id: 2 }] },
+      { id: 2, vehicle_id: 8, estado: 'programada', responsables: [{ id: 3 }], personal: [] },
+      { id: 3, vehicle_id: 9, estado: 'finalizada', responsables: [{ id: 5 }], personal: [] },
+    ],
+  };
+  it('el equipo no lleva a nadie de ninguna ambulancia', () => {
+    expect(equipoPrecargado(trabajo)).toEqual([4]);
+  });
+  it('solo las abiertas con vehículo', () => {
+    expect(ambulanciasEncadenables(trabajo).map(a => a.id)).toEqual([1, 2]);
   });
 });
