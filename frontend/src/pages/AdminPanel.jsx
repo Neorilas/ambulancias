@@ -14,6 +14,7 @@ import { useFeatures } from '../context/FeaturesContext.jsx';
 import { PageLoading } from '../components/common/LoadingSpinner.jsx';
 import Modal from '../components/common/Modal.jsx';
 import TabRolesPermisos from '../components/admin/TabRolesPermisos.jsx';
+import TabAccesos from '../components/admin/TabAccesos.jsx';
 import { formatDateTime } from '../utils/dateUtils.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -25,6 +26,7 @@ import { formatDateTime } from '../utils/dateUtils.js';
  */
 const ACTION_TONE = {
   access_denied:       'bg-bad-500',
+  refresh_reutilizado: 'bg-bad-500',
   delete_trabajo:      'bg-bad-500',
   delete_asignacion:   'bg-bad-500',
   delete_vehicle:      'bg-bad-500',
@@ -50,6 +52,7 @@ const ACTION_TONE = {
 // Texto legible en español para cada acción registrada
 const ACTION_LABEL = {
   login:               'Inició sesión',
+  refresh_reutilizado: 'Sesión reutilizada (se cerraron todas)',
   logout:              'Cerró sesión',
   access_denied:       'Acceso denegado',
   toggle_feature:      'Cambió una funcionalidad',
@@ -655,11 +658,18 @@ const TABS = [
   { key: 'errores',   label: 'Errores' },
   { key: 'backups',   label: 'Backups' },
   { key: 'roles',     label: 'Roles y permisos' },
+  { key: 'accesos',   label: 'Accesos' },
 ];
+
+// `?tab=accesos` abre esa pestaña: es adonde lleva el push de sesión robada.
+const tabInicial = () => {
+  const pedida = new URLSearchParams(window.location.search).get('tab');
+  return TABS.some(t => t.key === pedida) ? pedida : 'features';
+};
 
 export default function AdminPanel() {
   const { notify } = useNotification();
-  const [tab,    setTab]    = useState('features');
+  const [tab,    setTab]    = useState(tabInicial);
   const [stats,  setStats]  = useState(null);
   const [loading, setLoading] = useState(false);
   const [auditUserId, setAuditUserId] = useState('');
@@ -752,6 +762,7 @@ export default function AdminPanel() {
       {tab === 'errores'   && <TabErrores />}
       {tab === 'backups'   && <TabBackups />}
       {tab === 'roles'     && <TabRolesPermisos />}
+      {tab === 'accesos'   && <TabAccesos />}
     </div>
   );
 }

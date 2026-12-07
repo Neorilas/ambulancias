@@ -5,6 +5,10 @@ export const adminService = {
   rolesPermisos() {
     return api.get('/admin/roles-permisos').then(r => r.data.data);
   },
+  /** { usuarios: [...], reusos: [...], dias_inactivo, dias_reusos } (§2.4 del mapa) */
+  accesos() {
+    return api.get('/admin/accesos').then(r => r.data.data);
+  },
   getStats() {
     return api.get('/admin/stats').then(r => r.data.data);
   },

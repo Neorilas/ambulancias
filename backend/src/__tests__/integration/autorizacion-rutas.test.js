@@ -119,6 +119,7 @@ const ACCESO = {
   'DELETE /asignaciones/:id':          ['denegada'],
   'GET /admin/stats':                  ['denegada'],
   'GET /admin/roles-permisos':         ['denegada'],
+  'GET /admin/accesos':                ['denegada'],
   'GET /admin/audit/users':            ['denegada'],
   'GET /admin/audit':                  ['denegada'],
   'GET /admin/errors':                 ['denegada'],
@@ -171,6 +172,7 @@ const ACCESO = {
 const NIVEL = {
   'GET /admin/stats':                      'superadmin',
   'GET /admin/roles-permisos':             'superadmin',
+  'GET /admin/accesos':                    'superadmin',
   'GET /admin/audit/users':                'superadmin',
   'GET /admin/audit':                      'superadmin',
   'GET /admin/errors':                     'superadmin',

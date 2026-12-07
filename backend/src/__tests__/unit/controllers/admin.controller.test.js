@@ -1,7 +1,7 @@
 'use strict';
 
 const { query } = require('../../../config/database');
-const { listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar, listRolesPermisos } = require('../../../controllers/admin.controller');
+const { listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar, listRolesPermisos, listAccesos } = require('../../../controllers/admin.controller');
 const { verifyAccessToken } = require('../../../utils/jwt.utils');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 
@@ -266,6 +266,49 @@ describe('admin.controller', () => {
       const next = mockNext();
       await getAdminStats(mockReq(), mockRes(), next);
 
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
+    });
+  });
+  describe('listAccesos', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-12-07T10:00:00Z'), doNotFake: ['nextTick', 'setImmediate'] });
+      query.mockReset();
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it('marca mando e inactivos (>90 días o nunca) y devuelve los reusos con su detalle', async () => {
+      query
+        .mockResolvedValueOnce([[
+          { id: 1, username: 'jefe', roles: 'administrador,tecnico', ultimo_acceso_at: new Date('2026-12-06T08:00:00Z'), sesiones_abiertas: '2', es_mando: 1 },
+          { id: 2, username: 'viejo', roles: 'tecnico', ultimo_acceso_at: new Date('2026-08-01T08:00:00Z'), sesiones_abiertas: 0, es_mando: 0 },
+          { id: 3, username: 'nuevo', roles: null, ultimo_acceso_at: null, sesiones_abiertas: 0, es_mando: 0 },
+        ]])
+        .mockResolvedValueOnce([[
+          { id: 9, user_id: 2, action: 'refresh_reutilizado', details: '{"sucesor_usado":false}' },
+        ]]);
+
+      const res = mockRes();
+      await listAccesos(mockReq(), res, mockNext());
+
+      const { usuarios, reusos, dias_inactivo } = res._json.data;
+      expect(dias_inactivo).toBe(90);
+      expect(usuarios.map(u => [u.username, u.es_mando, u.inactivo])).toEqual([
+        ['jefe', true, false], ['viejo', false, true], ['nuevo', false, true],
+      ]);
+      expect(usuarios[0].roles).toEqual(['administrador', 'tecnico']);
+      expect(usuarios[0].sesiones_abiertas).toBe(2);
+      expect(reusos[0].details).toEqual({ sucesor_usado: false });
+      // Solo activos, sesiones vivas a la hora de Node, reusos de 30 días
+      expect(query.mock.calls[0][0]).toContain('u.activo = 1 AND u.deleted_at IS NULL');
+      expect(query.mock.calls[0][0]).toContain('AS es_mando');
+      expect(query.mock.calls[0][1]).toEqual([new Date('2026-12-07T10:00:00Z')]);
+      expect(query.mock.calls[1][1]).toEqual(['refresh_reutilizado', new Date('2026-11-07T10:00:00Z')]);
+    });
+
+    it('pasa el error a next', async () => {
+      query.mockRejectedValueOnce(new Error('caída'));
+      const next = mockNext();
+      await listAccesos(mockReq(), mockRes(), next);
       expect(next).toHaveBeenCalledWith(expect.any(Error));
     });
   });
