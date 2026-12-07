@@ -145,7 +145,7 @@ tablas de abajo listan la ruta **sin** ese prefijo.
 | `/admin` | `admin.routes.js` | `admin.controller.js` | GET `/stats` · GET `/roles-permisos` (qué permisos tiene cada rol, solo lectura; §6.4) · GET `/accesos` (último acceso, sesiones abiertas y reusos de sesión; §2.4 «Sesiones robadas») · GET `/audit` · GET `/audit/users` · GET `/errors` (`?origen=servidor|cliente`, devuelve `stack_trace`) · POST `/impersonar/:id` (§6.3) · GET `/anonimizacion` y POST `/anonimizacion/:id/conservar` (empleados de baja avisados y aplazar 90 días, §6.5) · GET `/backups` y POST `/backups/:nombre/descarga` (`backups.controller.js`: dumps de la BD, `docs/BACKUPS.md` §9; la descarga pide la contraseña con `backupLimiter`, 5 fallos cada 15 min (los aciertos no cuentan), y avisa por push a todos los superadmin) (solo superadmin) |
 | `/features` | `features.routes.js` | `features.controller.js` | GET `/active` (todos) · GET `/` y PUT `/:key` (superadmin) |
 | `/push` | `push.routes.js` | `push.controller.js` | GET `/vapid-public-key` · POST `/estado` (el GET con `?endpoint=` se retiró el 2026-10-12: el endpoint en la query acababa en el log de peticiones, y en PRO no se usaba desde el 22-sep) · POST/DELETE `/subscribe` · POST `/test`. Cualquier autenticado (hasta 2026-09-25 exigía `MANAGE_TRABAJOS`); cada endpoint solo toca las suscripciones del propio usuario. **Todo `/push` da 403 impersonando** (§6.3) |
-| `/almacen` | `almacen.routes.js` | `almacen.controller.js` | GET/POST `/productos` · GET/PUT `/productos/:id` · PUT `/lotes/:id` (corregir caducidad) · POST `/lotes/:id/recuento` · POST `/productos/:id/recuento` (todos los lotes de una vez) · GET/POST `/movimientos`. **Permiso `gestionar_almacen` (administrador y superadmin), y oculto para el resto (gestor incluido): 404 como una ruta inexistente** (`ocultarSinPermiso`), como Facturas. §2.10, §6.4 |
+| `/almacen` | `almacen.routes.js` | `almacen.controller.js` | GET/POST `/productos` · GET/PUT `/productos/:id` · PUT `/lotes/:id` (corregir caducidad) · POST `/lotes/:id/recuento` · POST `/productos/:id/recuento` (todos los lotes de una vez) · GET/POST `/movimientos`. **Permiso `gestionar_almacen` (administrador y superadmin), y oculto para el resto (gestor incluido): 404 como una ruta inexistente** (`ocultarSinPermiso`), como Facturas. §2.10, §6.4 · **Medicación (§2.13, `medicacion.controller.js`, mismo permiso y mismo 404):** GET/POST `/medicamentos` · PUT `/medicamentos/:id` · GET/POST `/medicacion/ubicaciones` · GET/PUT/DELETE `/medicacion/ubicaciones/:id` · POST `/medicacion/ubicaciones/:id/lotes` · POST `/medicacion/lotes/:id/{uso,descarte,recuento,traslado,fecha}` · POST `/medicacion/reposiciones` · POST/DELETE `/medicacion/descartes/:id/cerrar` · POST `/medicacion/sembrar` · GET `/medicacion/{caducidades,pendientes,avisos,movimientos}` |
 | `/reposicion` | `reposicion.routes.js` | `reposicion.controller.js` | GET `/?estado=pendiente|repuesto` · GET `/pendientes` (`{ pendientes }`, contador del menú: gasto + faltas) · GET `/faltas?estado=pendiente|repuesto` · POST/DELETE `/faltas/:id/repuesto` (v51, `:id` = id de la **revisión**; van antes de `/:id/repuesto`) · POST `/faltas/:id/descartado` · POST `/:id/repuesto` · POST `/:id/descartado` (v59) · DELETE `/:id/repuesto` (deshacer, también lo descartado; `:id` = asignación). **Permiso `reponer_material` (administrador, gestor, superadmin); oculto para el resto** (404, `ocultarSinPermiso`; clase `oculta_gestion` en `autorizacion-rutas.test.js`). §2.11 |
 | `/chat` | `chat.routes.js` | `chat.controller.js` → `chat.service` | GET `/conversaciones?vista=administracion|trabajos|archivados` · GET `/no-leidos` (`{ total }`, contador del menú) · POST `/trabajos/:trabajoId/conversacion` · POST `/administracion/conversacion` (empleado) · POST `/administracion/:userId/conversacion` (Administración, `requirePermission(chat_administracion)`) · GET/POST `/conversaciones/:id/mensajes` (`?antes=`/`?despues=`; POST con `chatLimiter`, 409 cerrado, 403 impersonando) · GET `/conversaciones/:id/participantes` (`{ participantes }`, v10.1.0) · POST `/conversaciones/:id/leido` (204) · POST `/difusiones` (Administración, `requirePermission(chat_administracion)`, `chatLimiter`). Todas con `requireFeature('menu_chat')`. Sin acceso: **404**, no 403. §2.12 |
 | `/csp-report` | `index.js` (directo) | `csp.controller.js` | POST público: informes de la CSP del frontend (`report-uri` del `.htaccess`). Solo log (`CSP: <directiva> ha bloqueado …`; la CSP es obligatoria desde 2026-10-12, §9), sin BD, URLs sin query, cada violación una vez por hora |
@@ -952,7 +952,7 @@ ajuste). Porqués y trampas:
   producto (`FOR UPDATE`) por los lotes nuevos; un lote de otro producto da 409.
   Una sola fila de auditoría `recuento_material_producto` con el detalle.
 
-Las ambulancias no tienen inventario: una salida solo dice a cuál fue (vehicle_id). Descartado de forma definitiva; para subir un commit suelto a master, cherry-pick, no merge de SHA. → [Bitácora](BITACORA.md#inventario-por-ambulancia-hecho-y-descartado)
+Las ambulancias no tienen inventario **de material**: una salida solo dice a cuál fue (vehicle_id). La **medicación** sí lleva stock por ubicación (ambulancias y Enfermería), desde el 2026-12-07: §2.13. Descartado de forma definitiva; para subir un commit suelto a master, cherry-pick, no merge de SHA. → [Bitácora](BITACORA.md#inventario-por-ambulancia-hecho-y-descartado)
 
 - **Consumo en el cierre de la asignación (v45, 2026-11-19).** El paso
   «Material utilizado» de `FinalizacionAsignacion` es
@@ -1436,6 +1436,131 @@ Bajo la caja de texto, fijo: «No escribas datos de pacientes».
 - Fuera de v1: adjuntos, enlaces clicables, editar/borrar, «visto», difusión
   a un grupo, SSE.
 
+### 2.13 Medicación: ubicaciones, caducidades, descarte y reposición (2026-12-07, v60, v11.0.0)
+
+Control **manual de administración** de la medicación de las ambulancias y de
+Enfermería, centrado en **descartar lo caducado y reponerlo**. Solo
+administrador y superadmin (`gestionar_almacen`; el gestor no lo ve, 404).
+Reabre solo para la medicación el inventario por ambulancia que se descartó
+(§2.10; relato en [Bitácora](BITACORA.md#medicacion-por-ambulancia-se-reabre-solo-para-medicacion)).
+
+**Dónde está.** Backend: `services/medicacion.service.js` (SQL y reglas
+compartidas, también la usa la migración) → `controllers/medicacion.controller.js`
+(rutas en `almacen.routes.js`, tabla en §2.2). Frontend: pestañas de
+`pages/almacen/Almacen.jsx` (`Stock · Caducidades · Reponer · Historial
+medicación · Movimientos`), componentes en `components/almacen/`
+(`MedicacionUbicacion`, `CaducidadesMedicacion`, `ReponerMedicacion`,
+`HistorialMedicacion`, `FormulariosMedicacion`), lógica pura en
+`utils/medicacion.js`, menú en `services/avisosMedicacion.service.js`.
+Migración **v60_medicacion** (el plan la llamaba v59; la v59 ya era «Descartar»
+de Reposición). Lista mínima de UVI: `config/medicacionMinima.js` (46
+medicamentos; solo la lee la migración).
+
+**Modelo (cuatro tablas, §4).**
+- `medicamentos`: catálogo propio (nombre + tipo de dosis, único el par;
+  «NOLOTIL» inyectable y blíster son dos), `minimo_ambulancia` (0 = no está en
+  la lista de UVI) y `activo`. No es `material_productos`: aquel trae nombres
+  libres del AppSheet y su stock es el del almacén.
+- `medicacion_ubicaciones`: `ambulancia` (con `vehicle_id`) o `enfermeria`
+  (una sola, sin vehículo), `activa`, `usa_minimo`. Tabla propia y no columna en
+  `vehicles` para no arrastrar los dos formularios del vehículo (§8, «Un campo
+  de vehículo»).
+- `medicacion_lotes`: (ubicación, medicamento, caducidad). `caducidad` NULL =
+  «Sin fecha». La unicidad va sobre la columna generada
+  `cad_clave = IFNULL(caducidad,'9999-12-31')`: un UNIQUE normal no impide
+  duplicados con NULL. **Los INSERT no nombran `cad_clave`.**
+- `medicacion_movimientos`: `cantidad` con signo y `tipo` (`carga_inicial`,
+  `alta`, `reposicion`, `uso`, `descarte_caducidad`, `descarte_otro`, `ajuste`,
+  `traslado_salida`, `traslado_entrada`, `cambio_fecha`), `repone_id` (la
+  reposición apunta al descarte que repone), `relacionado_id` (la otra mitad
+  de un traslado o cambio de fecha) y `cierre_*` (descarte cerrado sin reponer).
+
+**Reglas y porqués.**
+- **El stock se calcula, no se guarda** (suma de movimientos, como el almacén
+  §2.10): si fuera una columna, historial y cifra podrían descuadrarse y «por
+  qué hay 3» no tendría respuesta. Toda resta va tras `FOR UPDATE` del lote
+  (`bloquearLoteMed`), nunca deja negativo (409 «De ese lote solo quedan N») y
+  corregir es apuntar un `ajuste`. `apuntar()` es el **único** INSERT de
+  movimientos; `loteDe()` usa `ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)`
+  (sin eso `insertId` no daría el lote que ya existía).
+- **Reposición enlazada al descarte.** `POST /medicacion/reposiciones` reparte
+  la cantidad entre los descartes pendientes de (ubicación, medicamento), del
+  más antiguo al más nuevo, con **una `reposicion` por descarte** (`repone_id`)
+  y todo al mismo lote; lo que sobra va sin enlace (reposición por mínimo).
+  **Exige caducidad** (y que no venga ya caducada): la reposición es justo el
+  punto de control de la fecha. Pendiente de un descarte = lo descartado − lo
+  repuesto con su `repone_id`; 0 si está cerrado. Un descarte se puede **cerrar
+  sin reponer** con motivo (`cierre_*`, con «Deshacer» en el historial; mismo
+  patrón que «Repuesto» de §2.11).
+- **«Bajo mínimo»** (solo ubicaciones con `usa_minimo`): stock **válido** del
+  medicamento (sin caducados; los «Sin fecha» cuentan) < `minimo_ambulancia`.
+  Se calcula en vivo y desaparece al reponer. **Una ubicación que nunca ha
+  tenido lotes no está «bajo mínimo»: está sin cargar** (si no, el contador
+  del menú sería 46 × nº de UVI). Las UVI con 7 adrenalinas caducadas sí están
+  bajo mínimo; al descartarlas aparece por las dos vías y una reposición
+  resuelve las dos.
+- **Umbral «por caducar» = 30 días, fijo en el backend**
+  (`MEDICACION_DIAS_AVISO` en `config/constants.js`). La API lo devuelve en
+  cada respuesta (`dias_aviso`) y **el front no tiene constante propia**. El
+  material del almacén sigue con sus 60 días (solo en el front). **Caducado** =
+  `caducidad < hoy` con hoy = `fechaEnEspana()` (nunca `NOW()`/`CURDATE()`).
+- **VAL y VIR** se reconocen **solo en la migración** (`esValVir(alias)`:
+  quita lo que no es letra/número, mayúsculas, empieza por `VAL` o `VIR`;
+  «VALDEMORO» también caería, riesgo aceptado) y no reciben ubicación. A partir
+  de ahí manda la tabla: cualquier vehículo se añade desde «+ Añadir vehículo…»
+  con `usa_minimo` desmarcado. Un **vehículo nuevo no es ubicación** hasta que
+  se añade (no se toca `createVehicle`: lo usa también el gestor). La migración
+  escribe en el log qué vehículos ha dejado fuera.
+- **La lista mínima no se carga sola.** `POST /medicacion/sembrar` (botón
+  «Cargar lista mínima» en la ubicación, o «Cargar la lista mínima en las
+  vacías» en Reponer) crea lotes «Sin fecha» con `carga_inicial` = mínimo, solo
+  en ubicaciones activas, con `usa_minimo` y que **nunca** han tenido lotes,
+  con la fila de la ubicación bloqueada (un doble clic no duplica). Luego se
+  pone fecha a cada lote («Poner fecha» puede partir un lote: 3 de una fecha y
+  2 de otra, con una pareja `cambio_fecha`).
+- **Traslados** entre ambulancias y Enfermería: pareja `traslado_salida` /
+  `traslado_entrada` enlazada. Una **salida del almacén a una ambulancia no
+  suma sola** en la ambulancia (decisión 6).
+- **Auditoría** (`ACTION_LABEL` de `AdminPanel`): catálogo, ubicaciones,
+  cambio de fecha por UPDATE, cierres/reaperturas de descarte y `sembrar`. Los
+  movimientos **ya son el historial** y no se duplican en `audit_logs`, salvo el
+  **descarte** (`medicacion_descarte`), que es lo que se quiere controlar.
+- **Menú:** «Almacén» lleva un contador rojo = caducados + tarjetas pendientes
+  de reponer (`GET /medicacion/avisos`, sondeo cada 2 min, en cada cambio de
+  ruta y con `EVENTO_MEDICACION`). Lo que está por caducar solo sale en la
+  pestaña. Los contadores de las pestañas salen de `GET /medicacion/ubicaciones`.
+
+**Trampas.**
+- `avisosMedicacion.service.js` va en el bundle común (Sidebar): **no puede
+  importar `almacen.service` ni `utils/medicacion`**. Todo lo demás está en el
+  chunk lazy `Almacen-*.js`.
+- Rutas sin clasificar en `ACCESO` (`autorizacion-rutas.test.js`) tumban el
+  deploy (§8): las 22 nuevas son `oculta`.
+- **Un controlador no importa a otro** (`arquitectura.test.js`): los helpers de
+  validación (`texto`, `entero`, `idOpcional`, `caducidadValida`,
+  `escaparLike`) viven en `utils/validacion.utils.js` y los usan los dos.
+- **Reposición concurrente:** `descartesPendientesBloqueados` lee con
+  `FOR UPDATE` (también las reposiciones por `LEFT JOIN`): una lectura normal
+  vería la foto de antes de esperar el bloqueo y dos reposiciones a la vez
+  repondrían lo mismo dos veces. Cerrar un descarte lleva `cierre_at IS NULL` en
+  el `WHERE`.
+- **Vehículo dado de baja:** su ubicación sigue en BD con su historial, pero no
+  sale en el selector, en los avisos ni en «todas las vacías» (siempre
+  `activa = 1 AND (vehicle_id IS NULL OR v.deleted_at IS NULL)` con `LEFT JOIN
+  vehicles`). Si tenía stock, se pierde de vista; dar de baja un vehículo no pasa
+  por aquí.
+- **`useEstadoEnUrl` comparte claves entre vistas** (`estado`, `tipo`,
+  `ubicacion`): cada vista descarta los valores que no son suyos (p. ej. el
+  `estado=minimo` del stock del material no filtra la medicación). Cambiar de
+  ubicación limpia `q/tipo/estado/retirados` en **una** llamada a `cambiar`. Una
+  ubicación de la URL que ya no está activa cae a Almacén.
+- **En PRO** la v60 solo crea tablas, catálogo y ubicaciones: nada cambia para
+  nadie hasta que un admin carga la lista mínima. Mirar el log del arranque: si
+  el alias de la VAL/VIR no empieza por VAL/VIR, tendrá ubicación con
+  `usa_minimo=1` (se quita desde la pantalla; no tiene stock).
+- `GET /medicacion/movimientos` pagina con `page`/`limit` (como `/movimientos`
+  del material), no `pagina`.
+
 ---
 
 ## 3. Frontend
@@ -1553,6 +1678,8 @@ añada su fila a la tabla «menú por rol» de
 
 | Página / componente | Servicio (`frontend/src/services/`) | Backend |
 |---|---|---|
+| `Almacen` (vistas Stock con selector de ubicación, Caducidades, Reponer, Historial medicación y Movimientos) y sus piezas `components/almacen/{MedicacionUbicacion,CaducidadesMedicacion,ReponerMedicacion,HistorialMedicacion,FormulariosMedicacion}.jsx` | `almacen.service` (métodos `medicacion*`, `medicamentos`, `anadirUbicacion`, `reponerMedicacion`, `cerrarDescarte`, `sembrarMedicacion`…; cada escritura emite `EVENTO_MEDICACION`) + `utils/medicacion.js` (lógica pura) | `/almacen/medicamentos`, `/almacen/medicacion/*` (§2.13) |
+| `Sidebar` (contador rojo de «Almacén» = caducados + pendientes de reponer) | `avisosMedicacion.service` (`avisos()`, `EVENTO_MEDICACION`; **no importa nada de `almacen.service` ni de `utils/medicacion`**: va en el bundle común) | `GET /almacen/medicacion/avisos` |
 | `Chat` y sus piezas, `Sidebar` (contador), `TrabajoDetail` (botón) | `chat.service` (`listar`, `noLeidos`, `abrirTrabajo`, `abrirAdministracion`, `mensajes`, `participantes`, `enviar`, `leido`, `difundir`; tras `enviar`/`leido` emite `EVENTO_CHAT` con el total) + `users.service` (buscador de empleado y «Le llegará a N») | `/chat/*` (§2.2) |
 | `MisAsignaciones`, `AsignacionList`, `AsignacionDetalle`, `AsignacionForm` | `asignaciones.service` (+ `vehicles`, `users` para selectores) | `/asignaciones` |
 | `InicioAsignacion`, `FinalizacionAsignacion` (fotos con `CameraCapture`; material con `MaterialGastado`; revisión de material con `RevisionMaterial`, v50) | `asignaciones.service` → `activar`, `finalizar`, `uploadEvidencia`, `catalogoMaterial`, `productosRevision`, `registrarRevisionInicio`; tras finalizar, `trabajos.service` → `get`, `cerrar` (la última ambulancia ofrece «Cerrar trabajo», §6.2) | `/asignaciones/:id/{activar,finalizar,evidencias,revision-material}`, `/asignaciones/catalogo-material`, `/asignaciones/revision-material/productos`, `GET /trabajos/:id`, `POST /trabajos/:id/cerrar` |
@@ -2115,6 +2242,8 @@ vehicles 1─N vehicle_incidencias (trabajo_id?, reported_by) 1─N incidencia_c
 vehicles 1─N vehicle_revisiones
 material_productos 1─N material_lotes 1─N material_movimientos (cantidad con signo; vehicle_id = salida a esa ambulancia, v44)
 asignaciones_libres 1─N asignacion_material N─1 material_productos (gastado al cerrar; no toca el stock, v45)
+medicamentos 1─N medicacion_lotes N─1 medicacion_ubicaciones N─1 vehicles (v60; vehicle_id NULL = Enfermería; UNIQUE vehicle_id; lote UNIQUE ubicación+medicamento+cad_clave)
+medicacion_lotes 1─N medicacion_movimientos (cantidad con signo); medicacion_movimientos.repone_id → el descarte que repone, relacionado_id → la otra mitad de un traslado / cambio de fecha (v60, §2.13)
 asignaciones_libres 1─N asignacion_revisiones_material (UNIQUE asignación+momento 'inicio'|'fin', ON DELETE CASCADE) 1─N asignacion_revision_material_items N─1 revision_material_productos (v50, revisión de material: §6.1; el item copia el nombre del producto; v51: la cabecera lleva `repuesto_at`/`repuesto_por`, §2.11 «Faltas de la revisión»)
 vehicles 1─N facturas (vehicle_id, v36: de mantenimiento; NULL = de proveedor) ─N:1 vehicle_revisiones (revision_id, opcional)
 users    1─N push_subscriptions (una por navegador; endpoint único, ON DELETE CASCADE)
@@ -2200,7 +2329,7 @@ La v40 borró las vistas, `access_admin` y `test_rol_api`, y pasó `app_features
 
 **Migraciones escritas pero sin aplicar (`PENDIENTES_DE_TANDA` en `migrations.js`).** Desde 2026-12-06 hay **dos**: `v56_retirar_flags_decididos` (borra de `app_features` los 13 flags retirados, §7; tanda 2 cuando no queden PWA anteriores a 10.1.3; el número 55 lo cogió otra sesión, `v55_permisos_bd`) y, la primera, **`v54_retirar_v25`, que está en el fichero pero fuera de `MIGRATIONS`**: la retirada del v25 va en dos tandas. Tanda 1, el código que ya no usa v25 (las tablas siguen en la BD, vacías y sin uso, y volver al commit anterior es un redeploy normal). Tanda 2, días después: quitarla de `PENDIENTES_DE_TANDA`, repetir antes en PRO el `COUNT` de lo que borra y desplegar. Motivo: con la v54 aplicada, el backend anterior da 500 en todo lo que aún leía esas tablas (y durante el deploy convive unos segundos con ella), y no hay vuelta atrás sin recrearlas a mano. Mientras tanto: ninguna migración nueva depende de la v54 (puede llevar un número mayor: el runner mira el nombre en `schema_migrations`, no el orden), y nada de código nuevo usa lo v25. `runMigrations(lista)` acepta otra lista solo para los tests (`TODAS_LAS_MIGRACIONES`).
 
-Última migración: **v59_reposicion_descartar** (marca «descartado» en el gasto y en las faltas, §2.11). Antes **v58_anonimizacion** (`users`: `baja_at`, `aviso_anonimizar_at`, `conservar_hasta`, `anonimizado_at`, y asegura `ultimo_acceso_at` por si llega antes que la v57; §6.5). Antes, **v57_sesiones_accesos** (`users.ultimo_acceso_at` y `refresh_tokens.rotado_a`, §2.4 «Sesiones robadas»; la v56 sigue escrita sin aplicar). Antes **v55_permisos_bd** (permisos en BD, §6.4; la v54 sigue escrita pero sin aplicar hasta la tanda 2; antes v53_chat, tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
+Última migración: **v60_medicacion** (catálogo, ubicaciones, lotes y movimientos de medicación; solo crea tablas, catálogo y ubicaciones, §2.13). Antes **v59_reposicion_descartar** (marca «descartado» en el gasto y en las faltas, §2.11). Antes **v58_anonimizacion** (`users`: `baja_at`, `aviso_anonimizar_at`, `conservar_hasta`, `anonimizado_at`, y asegura `ultimo_acceso_at` por si llega antes que la v57; §6.5). Antes, **v57_sesiones_accesos** (`users.ultimo_acceso_at` y `refresh_tokens.rotado_a`, §2.4 «Sesiones robadas»; la v56 sigue escrita sin aplicar). Antes **v55_permisos_bd** (permisos en BD, §6.4; la v54 sigue escrita pero sin aplicar hasta la tanda 2; antes v53_chat, tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
 y no existe en el código.)
 
@@ -3885,6 +4014,8 @@ El `personal` de las asignaciones es el EQUIPO de la ambulancia: en BD sigue `pe
 | La retención de asignaciones (qué se borra, cuándo) | `RETENCION_ASIGNACIONES_MESES` en `config/constants.js` **y** en el `environment` de `docker-compose.yml` (si no está ahí, el `.env` no llega al contenedor) → `services/retencion.service.js` → el total de la ficha en `vehicles.controller` (`getVehicle`: vivas + `asignaciones_purgadas`). **Una tabla nueva que cuelgue de `asignaciones_libres` hay que borrarla en `purgarUna`** si su FK no es CASCADE, o queda huérfana (le pasa a `vehicle_images`, que es SET NULL). `docs/BACKUPS.md` §8 |
 | El informe mensual (qué se mide, umbral, quién lo ve; con jornadas, `jornadasPorAsignacion`/`analizarJornadas` y `tramosEvento`) | `INICIO_TARDIO_MINUTOS` en backend `config/constants.js` → `services/informes.service.js` (`analizarServicio`, `calcularInforme`; si cambia la forma del JSON, subir `VERSION_INFORME`) → `controllers/informes.controller.js` → `routes/informes.routes.js` (rol) → `frontend/utils/informes.js` (`METRICAS`: denominador de cada tasa y si bajar es mejor) → `pages/informes/Informes.jsx`. El detalle de un técnico: `avisosServicio`/`detalleTecnico` del servicio (códigos y cortes) → `TEXTO_AVISO` de `utils/informes.js` (lo que dicen, igual en pantalla y PDF) → `DetalleTecnico.jsx` y `utils/pdfInformeTecnico.js`; una ruta nueva va también en `ACCESO`/`NIVEL` de `autorizacion-rutas.test.js`. §2.7 |
 | Las facturas (quién las ve, qué se acepta, cómo llegan) | `routes/facturas.routes.js` (`ocultarSinPermiso`) + `FLAG_PERMISO` de `features.controller` + `lazy()` en `App.jsx` y `globIgnores` en `vite.config.js` (las tres cosas: está oculta, no solo prohibida) → `controllers/facturas.controller.js` (validación, `esPdf`, `COLUMNAS` sin el PDF, `nombreDescarga`) → lo que se lee del PDF en el paso 1: `services/lectorFacturas.service.js` (`datosDelTexto`, `ALIAS`; usa `importeValido`/`fechaValida` del controlador) → `facturas.service.js` → `pages/facturas/Facturas.jsx` (que repite `nombreDescarga` y la regla del importe). Acciones `create_factura`/`delete_factura` en `ACTION_LABEL` de `AdminPanel`. Lo que llega por correo: `services/buzonFacturas.service.js` (`datosDeFactura`, `FACTURAS_REMITENTES`) + variables `FACTURAS_*` en `docker-compose.yml` **y** el `.env` del servidor + cron en `server.js`; `import_factura` en `ACTION_LABEL` (§2.8) |
+| La medicación (stock, descarte, reposición) | `services/medicacion.service.js` (SQL compartido: `STOCK_LOTES_MED`, `bloquearLoteMed`, `apuntar`, `loteDe`, `repartirReposicion`, `pendientesReponer`, `contarAvisos`) → `controllers/medicacion.controller.js` → rutas en `almacen.routes.js` (+ `ACCESO` `oculta` en `autorizacion-rutas.test.js`) → `almacen.service` + `utils/medicacion.js` → componentes de `components/almacen/` → `Almacen.jsx`. Constantes en los **dos** `constants.js` (`TIPOS_DOSIS`, `TIPOS_MOV_MEDICACION`; espejo en `scripts/espejos.test.mjs`). Un tipo de movimiento nuevo es un ENUM: migración. §2.13 |
+| El contador del menú de Almacén | `GET /almacen/medicacion/avisos` (`contarAvisos`) → `avisosMedicacion.service` → `useAvisosMedicacion` en `Sidebar.jsx`; se refresca con `EVENTO_MEDICACION` (lo emite `almacen.service` tras cada escritura). Las pestañas de Almacén cogen sus números de `GET /medicacion/ubicaciones`, no de este. §2.13 |
 | El almacén (quién lo ve, cómo se calcula el stock, la importación) | `routes/almacen.routes.js` (`ocultarSinPermiso`) + `FLAG_PERMISO` de `features.controller` + `lazy()` en `App.jsx` y `Almacen-*.js` en `globIgnores` de `vite.config.js` + rutas `oculta` en `autorizacion-rutas.test.js` → `controllers/almacen.controller.js` (`STOCK_LOTES`/`COLUMNAS_PRODUCTO`: el stock es la suma de movimientos; `bloquearLote` para las salidas y el recuento) → `services/almacen.service.js` → `pages/almacen/Almacen.jsx` + `components/almacen/FormulariosAlmacen.jsx` + `utils/almacen.js` (avisos, filtros, `CADUCA_PRONTO_DIAS`). Importación: `services/importacionAlmacen.service.js` + `scripts/importar-almacen.js`. Acciones en `ACTION_LABEL` de `AdminPanel` (§2.10) |
 | Qué cuenta como «gasto de material» (pantalla Reposición) | `backend/src/utils/gastoMaterial.js` (`huboGastoMaterial`) → `finalizarAsignacion` guarda `gasto_material` → `reposicion.controller` (lista, contador) → `Reposicion.jsx` y contador de `Sidebar.jsx`. Añadir el texto real al test `gastoMaterial.test.js`. Los cierres ya guardados no se reclasifican solos (§2.11) |
 | El material gastado al cerrar una asignación | `components/asignaciones/MaterialGastado.jsx` + `utils/materialGastado.js` (buscador, `textoMaterial` del resumen) → `asignacionesService.finalizar` (`material_usado` + `material_items`) y `catalogoMaterial` → `finalizarAsignacion` + `catalogoMaterial` de `asignaciones.controller` → `services/materialGastado.service.js` (validación, texto montado en el servidor) → tabla `asignacion_material` (v45). El formato del texto está en los dos lados. No toca `material_movimientos` (§2.10 «Consumo en el cierre») |

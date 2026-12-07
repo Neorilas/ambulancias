@@ -5,6 +5,7 @@ import { useFeatures } from '../../context/FeaturesContext.jsx';
 import { VERSION_APP } from '../../utils/version.js';
 import { reposicionService, EVENTO_REPOSICION } from '../../services/reposicion.service.js';
 import { textoContador } from '../../utils/reposicion.js';
+import { avisosMedicacionService, EVENTO_MEDICACION } from '../../services/avisosMedicacion.service.js';
 import { chatService, EVENTO_CHAT } from '../../services/chat.service.js';
 import { contadorChat } from '../../utils/chat.js';
 import { CHAT_CONTADOR_MS, PERMISSIONS } from '../../utils/constants.js';
@@ -30,6 +31,30 @@ function usePendientesReposicion(activo) {
     const alCambiar = (e) => setN(e.detail.pendientes);
     window.addEventListener(EVENTO_REPOSICION, alCambiar);
     return () => { vivo = false; clearInterval(t); window.removeEventListener(EVENTO_REPOSICION, alCambiar); };
+  }, [activo, pathname]);
+  return n;
+}
+
+/**
+ * Medicación caducada + descartes y mínimos sin reponer (§2.13): el contador
+ * rojo de «Almacén». Solo lo que hay que hacer ya; lo que está por caducar
+ * solo sale en la pestaña. Mismo patrón que `usePendientesReposicion`: sondeo
+ * cada 2 min, en cada cambio de ruta y tras cada escritura (EVENTO_MEDICACION).
+ * Solo pregunta con el permiso; si falla, sin contador.
+ */
+function useAvisosMedicacion(activo) {
+  const { pathname } = useLocation();
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!activo) { setN(0); return undefined; }
+    let vivo = true;
+    const pedir = () => avisosMedicacionService.avisos()
+      .then(a => { if (vivo) setN((a.caducados || 0) + (a.pendientes_reponer || 0)); })
+      .catch(() => {});
+    pedir();
+    const t = setInterval(pedir, REPOSICION_CADA_MS);
+    window.addEventListener(EVENTO_MEDICACION, pedir);
+    return () => { vivo = false; clearInterval(t); window.removeEventListener(EVENTO_MEDICACION, pedir); };
   }, [activo, pathname]);
   return n;
 }
@@ -114,6 +139,8 @@ export default function Sidebar({ isOpen, onClose }) {
   const privileged = hasPermission(PERMISSIONS.VER_PANEL_GESTION);
   const veReposicion = hasPermission(PERMISSIONS.REPONER_MATERIAL);
   const pendientesReposicion = usePendientesReposicion(veReposicion);
+  const veAlmacen = hasPermission(PERMISSIONS.GESTIONAR_ALMACEN);
+  const avisosMedicacion = useAvisosMedicacion(veAlmacen);
   const veChat = isFeatureEnabled('menu_chat');
   const noLeidosChat = useNoLeidosChat(veChat);
   const entradaChat = { to: '/chat', label: 'Chat', show: veChat, unidad: ['sin leer', 'sin leer'], contador: contadorChat(noLeidosChat) };
@@ -157,7 +184,8 @@ export default function Sidebar({ isOpen, onClose }) {
             { to: '/alertas',  label: 'Alertas',    show: hasPermission(PERMISSIONS.VER_ALERTAS) },
             { to: '/informes', label: 'Informes',   show: hasPermission(PERMISSIONS.VER_INFORMES) },
             { to: '/facturas', label: 'Facturas',   show: hasPermission(PERMISSIONS.VER_FACTURAS) },
-            { to: '/almacen',  label: 'Almacén',    show: hasPermission(PERMISSIONS.GESTIONAR_ALMACEN) },
+            { to: '/almacen',  label: 'Almacén',    show: veAlmacen,
+              unidad: ['aviso', 'avisos'], contador: textoContador(avisosMedicacion) },
             { to: '/reposicion', label: 'Reposición', show: veReposicion,
               contador: textoContador(pendientesReposicion) },
             { to: '/admin',    label: 'Superadmin', show: isSuperAdmin() },

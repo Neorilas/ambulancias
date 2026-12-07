@@ -40,6 +40,16 @@ module.exports = {
     OTRO:             'otro',
   },
 
+  // ---- Medicación de ambulancias y Enfermería (MAPA_CODIGO.md §2.13) ----
+  TIPOS_DOSIS: ['inyectable', 'pastillas', 'cajas', 'botes', 'blister', 'nebulizacion'],
+  TIPOS_MOV_MEDICACION: [
+    'carga_inicial', 'alta', 'reposicion', 'uso', 'descarte_caducidad', 'descarte_otro',
+    'ajuste', 'traslado_salida', 'traslado_entrada', 'cambio_fecha',
+  ],
+  // Días de antelación con que se avisa «por caducar». Fijo aquí: la API lo
+  // devuelve (`dias_aviso`) y el frontend no lo replica.
+  MEDICACION_DIAS_AVISO: 30,
+
   // ---- Tipos de imágenes de vehículo ----
   // ENUM completo de la columna `vehicle_images.tipo_imagen` (incluye 'niveles_liquidos' histórico)
   IMAGEN_TIPOS: [

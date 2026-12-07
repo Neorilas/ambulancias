@@ -12,6 +12,7 @@
 
 const express = require('express');
 const ctrl    = require('../controllers/almacen.controller');
+const med     = require('../controllers/medicacion.controller');
 const { authenticate } = require('../middleware/auth.middleware');
 const { ocultarSinPermiso } = require('../middleware/roles.middleware');
 const { PERMISSIONS } = require('../config/constants');
@@ -30,5 +31,30 @@ router.put('/lotes/:id', ctrl.updateLote);
 router.post('/lotes/:id/recuento', ctrl.recuentoLote);
 router.get('/movimientos', ctrl.listMovimientos);
 router.post('/movimientos', ctrl.createMovimiento);
+
+// Medicación de ambulancias y Enfermería (MAPA_CODIGO.md §2.13): mismo permiso
+// y mismo 404 para quien no lo tiene.
+router.get('/medicamentos', med.listMedicamentos);
+router.post('/medicamentos', med.createMedicamento);
+router.put('/medicamentos/:id', med.updateMedicamento);
+router.get('/medicacion/ubicaciones', med.listUbicaciones);
+router.post('/medicacion/ubicaciones', med.createUbicacion);
+router.get('/medicacion/ubicaciones/:id', med.getUbicacion);
+router.put('/medicacion/ubicaciones/:id', med.updateUbicacion);
+router.delete('/medicacion/ubicaciones/:id', med.deleteUbicacion);
+router.post('/medicacion/ubicaciones/:id/lotes', med.altaLote);
+router.post('/medicacion/lotes/:id/uso', med.usoLote);
+router.post('/medicacion/lotes/:id/descarte', med.descarteLote);
+router.post('/medicacion/lotes/:id/recuento', med.recuentoLote);
+router.post('/medicacion/lotes/:id/traslado', med.trasladoLote);
+router.post('/medicacion/lotes/:id/fecha', med.fechaLote);
+router.post('/medicacion/reposiciones', med.createReposicion);
+router.post('/medicacion/descartes/:id/cerrar', med.cerrarDescarte);
+router.delete('/medicacion/descartes/:id/cerrar', med.reabrirDescarte);
+router.post('/medicacion/sembrar', med.sembrar);
+router.get('/medicacion/caducidades', med.listCaducidades);
+router.get('/medicacion/pendientes', med.listPendientes);
+router.get('/medicacion/avisos', med.getAvisos);
+router.get('/medicacion/movimientos', med.listMovimientos);
 
 module.exports = router;

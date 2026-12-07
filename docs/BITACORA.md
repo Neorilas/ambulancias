@@ -238,6 +238,53 @@ ni a mano ni por correo.
 - Las fechas de la hoja son hora española → UTC con `instanteEnEspana`.
 - Ensayado con la hoja real en local (2026-11-18): repetirlo no duplica nada.
 
+<a id="medicacion-por-ambulancia-se-reabre-solo-para-medicacion"></a>
+### 2026-12-07 — Medicación por ambulancia: se reabre solo para medicación
+
+El inventario por ambulancia se había descartado el 2026-11-30 (arriba). El
+usuario lo reabre **solo para la medicación** de las ambulancias y de
+Enfermería, con el foco en **descartar lo caducado y reponerlo**. El material
+no cambia: una salida del almacén a una ambulancia sigue siendo solo «a cuál
+fue». Tablas y nombres nuevos (`medicamentos`, `medicacion_*`, migración v60);
+no se resucita la v46. Funcionamiento actual: mapa §2.13.
+
+Decisiones del usuario (2026-12-07):
+1. VAL y VIR, fuera de la lista mínima y de la pantalla por defecto; cualquier
+   vehículo se puede añadir como ubicación.
+2. «1 BLISTER» de la hoja = tipo Blíster, cantidad 1.
+3. Enfermería es una sola ubicación.
+4. Nombres corregidos: URBASON 20MG, FLUMAZENILO, OMEPRAZOL.
+5. Se puede trasladar entre ambulancias y Enfermería.
+6. Una salida del almacén no suma sola en la ambulancia (por ahora).
+7. Avisos solo en pantalla, sin push. Enfermería no tiene mínimos.
+8. Solo administración descuenta. Los técnicos no tocan nada.
+9. El gestor no lo ve.
+10. Lo central es controlar el descarte de caducados y su reposición.
+
+Tres detalles que se resolvieron con la recomendación del plan: umbral «por
+caducar» de **30 días** fijo en el backend (el material del almacén sigue con
+60); los **vehículos nuevos no entran solos** como ubicación; **VAL/VIR
+añadidas a mano no cuentan faltas** contra la lista mínima por defecto.
+
+Decisiones de diseño con su porqué:
+- **Stock calculado (suma de movimientos), no columna.** La primera versión del
+  plan guardaba el stock; se cambió porque el historial es el centro y una
+  columna aparte podía descuadrarse de él. Es el modelo del almacén (§2.10).
+- **Tabla de ubicaciones, no columna en `vehicles`:** tocar `vehicles` arrastra
+  los dos formularios del vehículo y Enfermería es una fila más.
+- **Catálogo propio, no `material_productos`:** nombres libres del AppSheet,
+  nombres repetidos prohibidos (aquí NOLOTIL inyectable y blíster son dos) y
+  stock del almacén.
+- **Reposición enlazada al descarte (`repone_id`)** para poder decir en el
+  historial si cada descarte se repuso; un descarte se puede cerrar sin reponer
+  con motivo.
+- **Desvío del plan:** la migración se llama **v60_medicacion** (la v59 ya
+  existía: «Descartar» de Reposición); y los helpers de validación se movieron
+  a `utils/validacion.utils.js` porque `arquitectura.test.js` prohíbe que un
+  controlador importe a otro.
+- **«Bajo mínimo» ignora las ubicaciones sin cargar** (decisión al
+  implementar): sin eso el contador del menú arrancaría en 46 por cada UVI.
+
 ## §2.11 Reposición del material gastado (2026-11-30, v48, v8.0.0)
 
 <a id="la-v48-clasifico-los-cierres-anteriores"></a>

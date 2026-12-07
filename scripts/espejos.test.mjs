@@ -83,6 +83,13 @@ describe('constantes', () => {
     assert.equal(fC.CHAT_ARCHIVO_DIAS, bC.CHAT_ARCHIVO_DIAS);
   });
 
+  test('medicación: tipos de dosis y de movimiento, con su texto en pantalla', () => {
+    assert.deepEqual(fC.TIPOS_DOSIS, bC.TIPOS_DOSIS);
+    assert.deepEqual(fC.TIPOS_MOV_MEDICACION, bC.TIPOS_MOV_MEDICACION);
+    assert.deepEqual(Object.keys(fC.TIPO_DOSIS_LABELS), bC.TIPOS_DOSIS);
+    assert.deepEqual(Object.keys(fC.TIPO_MOV_MEDICACION_LABELS), bC.TIPOS_MOV_MEDICACION);
+  });
+
   test('estados del mapa de flota', () => assert.deepEqual(fC.FLOTA_ESTADOS, bFlo.ESTADOS));
 });
 
