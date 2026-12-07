@@ -68,8 +68,8 @@ async function avisar(ahora) {
   if (n) {
     await push.notificarConPermiso(PERMISSIONS.ADMINISTRAR_USUARIOS, {
       titulo: 'Empleados de baja a anonimizar',
-      cuerpo: `${n} ${n === 1 ? 'empleado de baja se anonimizará' : 'empleados de baja se anonimizarán'} en ${DIAS_AVISO} días. Revísalo en Usuarios.`,
-      url:    '/usuarios',
+      cuerpo: `${n} ${n === 1 ? 'empleado de baja se anonimizará' : 'empleados de baja se anonimizarán'} en ${DIAS_AVISO} días. Revísalo en Usuarios → Anonimización.`,
+      url:    '/usuarios?apartado=anonimizacion',
       tag:    'anonimizacion',
     });
   }
