@@ -1452,6 +1452,10 @@ medicación · Movimientos`), componentes en `components/almacen/`
 (`MedicacionUbicacion`, `CaducidadesMedicacion`, `ReponerMedicacion`,
 `HistorialMedicacion`, `FormulariosMedicacion`), lógica pura en
 `utils/medicacion.js`, menú en `services/avisosMedicacion.service.js`.
+En Stock, un medicamento con **más de un lote con existencias** enseña sus
+lotes siempre debajo del total (cantidad + caducidad de cada uno, sin
+desplegar; v11.1.0, lo pidió el usuario para comprimidos con dos fechas); al
+desplegarlo, esas filas dejan paso a los lotes con sus acciones.
 Migración **v60_medicacion** (el plan la llamaba v59; la v59 ya era «Descartar»
 de Reposición). Lista mínima de UVI: `config/medicacionMinima.js` (46
 medicamentos; solo la lee la migración).
