@@ -283,26 +283,41 @@ describe('UserList · permisos por rol', () => {
   });
 });
 
-describe('UserList · anonimización de bajas (§6.5)', () => {
+describe('UserList · pestaña Anonimización (§6.5)', () => {
   const AVISADO = { id: 14, nombre: 'Bea', apellidos: 'Sanz', borrado: false,
     baja_at: '2026-08-01T00:00:00Z', ultimo_acceso_at: null, fecha_prevista: '2026-12-14T10:00:00Z' };
 
-  it('el admin ve a los avisados con «Conservar»', async () => {
+  it('el admin ve la pestaña con el contador; la lista de usuarios sigue siendo la de inicio', async () => {
     adminService.anonimizacion.mockResolvedValue({ dias_baja: 90, usuarios: [AVISADO] });
     await abrir(ADMIN);
+    const pestana = await screen.findByRole('button', { name: /Anonimización/ });
+    expect(within(pestana).getByText('1')).toBeInTheDocument();
+    expect(screen.queryByText('Anonimización de empleados de baja')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Buscar por nombre/)).toBeInTheDocument();
+  });
+
+  it('al abrir la pestaña sale la lista con «Conservar» y desaparece la de usuarios', async () => {
+    adminService.anonimizacion.mockResolvedValue({ dias_baja: 90, usuarios: [AVISADO] });
+    const user = await abrir(ADMIN);
+    await user.click(await screen.findByRole('button', { name: /Anonimización/ }));
     expect(await screen.findByText('Anonimización de empleados de baja')).toBeInTheDocument();
     expect(screen.getByText(/Bea Sanz/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Conservar' })).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/Buscar por nombre/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Usuarios' }));
+    expect(screen.getByPlaceholderText(/Buscar por nombre/)).toBeInTheDocument();
   });
 
-  it('sin avisados no sale nada', async () => {
+  it('sin avisados la pestaña no lleva contador; si falla el contador, la pestaña sigue', async () => {
+    adminService.anonimizacion.mockRejectedValueOnce(new Error('x'));
     await abrir(ADMIN);
-    expect(adminService.anonimizacion).toHaveBeenCalled();
-    expect(screen.queryByText('Anonimización de empleados de baja')).not.toBeInTheDocument();
+    const pestana = await screen.findByRole('button', { name: 'Anonimización' });
+    expect(pestana).toBeInTheDocument();
   });
 
-  it('el gestor ni lo pide', async () => {
+  it('el gestor no ve pestañas ni lo pide', async () => {
     await abrir(GESTOR);
+    expect(screen.queryByRole('button', { name: /Anonimización/ })).not.toBeInTheDocument();
     expect(adminService.anonimizacion).not.toHaveBeenCalled();
   });
 });

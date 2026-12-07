@@ -9,6 +9,8 @@ import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
 import UserForm from './UserForm.jsx';
 import ResetPasswordModal from './ResetPasswordModal.jsx';
 import TabAnonimizacion from '../../components/admin/TabAnonimizacion.jsx';
+import { adminService } from '../../services/admin.service.js';
+import { useEstadoEnUrl } from '../../hooks/useNavegacion.js';
 import { ROLES, ROL_LABELS, PERMISSIONS, labelRol } from '../../utils/constants.js';
 
 // Valor del filtro «Sin rol». Mismo literal que ROL_FILTRO_NINGUNO en
@@ -41,6 +43,9 @@ function AvisosCelda({ user }) {
   );
 }
 
+const USUARIOS = 'usuarios';
+const ANONIMIZACION = 'anonimizacion';
+
 export default function UserList() {
   const { user: yo, hasPermission, isSuperAdmin, impersonar } = useAuth();
   const { notify } = useNotification();
@@ -51,6 +56,18 @@ export default function UserList() {
   // gestores y administradores no los toca (salvo su propia ficha). La regla
   // de verdad está en el backend (users.controller → motivoGestor).
   const soloGestor = !puedeAdministrar;
+
+  // Pestaña en la URL (`?apartado=anonimizacion`, la abre el push de §6.5);
+  // lo de la URL se valida: sin permiso, siempre la lista.
+  const [url, cambiarUrl] = useEstadoEnUrl({ apartado: USUARIOS });
+  const apartado = puedeAdministrar && url.apartado === ANONIMIZACION ? ANONIMIZACION : USUARIOS;
+  const [avisados, setAvisados] = useState(0);
+  useEffect(() => {
+    if (!puedeAdministrar) return;
+    adminService.anonimizacion()
+      .then(d => setAvisados(d?.usuarios?.length ?? 0))
+      .catch(() => {});   // el contador es un extra: sin él, la pestaña sigue
+  }, [puedeAdministrar]);
   const puedeCrear = hasPermission(PERMISSIONS.MANAGE_USERS);
   // `de_mando` lo calcula GET /users (SQL): tiene algún rol de mando
   const puedeEditar = (u) => !soloGestor || u.id === yo?.id || !Number(u.de_mando);
@@ -157,9 +174,29 @@ export default function UserList() {
         )}
       </div>
 
-      {/* Empleados de baja a punto de anonimizarse (§6.5): solo si hay alguno */}
-      {puedeAdministrar && <TabAnonimizacion enUsuarios />}
+      {/* Pestañas: solo quien administra usuarios ve «Anonimización» (§6.5) */}
+      {puedeAdministrar && (
+        <div className="tabs">
+          <button
+            onClick={() => cambiarUrl({ apartado: USUARIOS })}
+            aria-pressed={apartado === USUARIOS}
+            className={apartado === USUARIOS ? 'tab-active' : 'tab'}
+          >
+            Usuarios
+          </button>
+          <button
+            onClick={() => cambiarUrl({ apartado: ANONIMIZACION })}
+            aria-pressed={apartado === ANONIMIZACION}
+            className={apartado === ANONIMIZACION ? 'tab-active' : 'tab'}
+          >
+            Anonimización{avisados > 0 && <span className="badge-red ml-1.5">{avisados}</span>}
+          </button>
+        </div>
+      )}
 
+      {apartado === ANONIMIZACION && <TabAnonimizacion onCargado={setAvisados} />}
+
+      {apartado === USUARIOS && (<>
       {/* Buscador y filtro por rol */}
       <div className="flex flex-col sm:flex-row gap-2">
         <input
@@ -285,6 +322,7 @@ export default function UserList() {
           )}
         </>
       )}
+      </>)}
 
       {/* Modal de formulario */}
       {showForm && (

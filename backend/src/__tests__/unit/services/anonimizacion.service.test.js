@@ -64,7 +64,7 @@ describe('anonimizacion.service', () => {
       expect(ahoraConservar).toBe(AHORA);
       expect(push.notificarConPermiso).toHaveBeenCalledWith('administrar_usuarios', expect.objectContaining({
         cuerpo: expect.stringMatching(/2 empleados de baja se anonimizarán en 7 días/),
-        url: '/usuarios',
+        url: '/usuarios?apartado=anonimizacion',
       }));
       expect(transaction).not.toHaveBeenCalled();
     });
