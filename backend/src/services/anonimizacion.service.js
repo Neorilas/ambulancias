@@ -34,6 +34,7 @@ const { logAudit } = require('./auditoria.service');
 const push   = require('./push.service');
 const logger = require('../utils/logger.utils');
 const permisos = require('./permisos.service');
+const { PERMISSIONS } = require('../config/constants');
 
 const DIAS_BAJA      = 90;
 const DIAS_AVISO     = 7;
@@ -52,7 +53,10 @@ const SQL_CANDIDATOS = `
   AND (u.conservar_hasta IS NULL OR u.conservar_hasta < ?)
   AND NOT ${permisos.sqlDeMando('u.id')}`;
 
-/** Marca el aviso a quien vence en los próximos DIAS_AVISO días y avisa al superadmin. */
+/**
+ * Marca el aviso a quien vence en los próximos DIAS_AVISO días y avisa a
+ * quien puede aplazarlo: permiso `administrar_usuarios` (admins y superadmin).
+ */
 async function avisar(ahora) {
   const corte = haceHoras((DIAS_BAJA - DIAS_AVISO) * 24, ahora);
   const [r] = await query(
@@ -62,10 +66,10 @@ async function avisar(ahora) {
   );
   const n = r.affectedRows;
   if (n) {
-    await push.notificarSuperadmins({
+    await push.notificarConPermiso(PERMISSIONS.ADMINISTRAR_USUARIOS, {
       titulo: 'Empleados de baja a anonimizar',
-      cuerpo: `${n} ${n === 1 ? 'empleado de baja se anonimizará' : 'empleados de baja se anonimizarán'} en ${DIAS_AVISO} días. Revísalo en Admin → Anonimización.`,
-      url:    '/admin?tab=anonimizacion',
+      cuerpo: `${n} ${n === 1 ? 'empleado de baja se anonimizará' : 'empleados de baja se anonimizarán'} en ${DIAS_AVISO} días. Revísalo en Usuarios.`,
+      url:    '/usuarios',
       tag:    'anonimizacion',
     });
   }

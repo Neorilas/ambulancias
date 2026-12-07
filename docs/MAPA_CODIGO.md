@@ -230,7 +230,7 @@ de los listados, tres parámetros). El estado derivado vive en
 | `services/vehiculos.service.js` | `ORDEN_POR_NOMBRE` (lo comparte el mapa de flota: dos listas de las mismas ambulancias ordenadas distinto desconciertan), `veFlota`/`veIncidencias` (lista blanca de quién ve la flota y las incidencias), `INCIDENCIAS_ABIERTAS`, `fetchComentarios` y el próximo mantenimiento (`kmDeMantenimiento`, `aplicarProximoMantenimiento`, §2.9) |
 | `services/chat.service.js` | Todo el chat (§2.12): `accesoConversacion` (la ÚNICA puerta por conversación), abrir (get-or-create), `listar`, `mensajes`, `participantes`, `enviar`, `marcarLeido`, `noLeidos`, `difundir`, `archivarYPurgar` |
 | `services/avisosChat.service.js` | Push de mensajes y difusiones con agrupación por usuario (`chat_lecturas.push_at`, 5 min). **Nunca lanza** |
-| `services/anonimizacion.service.js` | Anonimiza a los empleados de baja a los 90 días sin entrar, con aviso push al superadmin 7 días antes y «Conservar» en `/admin` (superadmin) y en `/usuarios` (administradores). Tarea `anonimizacion_empleados` (al arrancar y cada 6 h). Nunca lanza. Todo en **§6.5** |
+| `services/anonimizacion.service.js` | Anonimiza a los empleados de baja a los 90 días sin entrar, con aviso push 7 días antes a quien tiene `administrar_usuarios` (admins y superadmin) y «Conservar» en `/admin` (superadmin) y en `/usuarios` (administradores). Tarea `anonimizacion_empleados` (al arrancar y cada 6 h). Nunca lanza. Todo en **§6.5** |
 | `services/limpiezaRegistros.service.js` | Retención: `audit_logs` a 24 meses (salvo `purga_retencion`, `purga_registros` y `anonimizar_usuario`, que son la prueba de un borrado) e `impersonaciones` a 12. Tarea `limpieza_registros`, al arrancar y cada 6 h, siempre encendida. Nunca lanza. §6.5 |
 | `services/limpiezaErrores.service.js` | Purga de `error_logs`: los de la app (`cliente`) a 30 días, los del servidor a 180, por tandas de 5000. **Siempre encendida** (son logs, no datos del servicio; no depende del backup como la retención). `server.js` la lanza al arrancar y cada 6 h. Nunca lanza |
 | `services/informes.service.js` | Informe mensual (§2.7): `calcularInforme` (en vivo), `obtenerInforme` (archivado si lo hay, si no en vivo), `archivarMeses` (lo llama la retención antes de purgar; **lanza** si no puede guardar) y `detalleTecnico` (siempre en vivo; requiere `SQL_REVISAR_FIN_EVENTO` de `revisionFinEvento.service`) |
@@ -3887,8 +3887,8 @@ email para siempre). Decisiones del usuario, todas a propósito:
   mando», que deja fuera también al gestor. Errar hacia «no anonimizar» es lo
   seguro; a esos, a mano.
 - **Aviso 7 días antes**: la pasada sella `aviso_anonimizar_at` a quien vence en
-  7 días y manda **un** push a los superadmin con el recuento
-  (`/admin?tab=anonimizacion`). Solo se anonimiza con el aviso dado **hace ≥ 7
+  7 días y manda **un** push con el recuento a admins y superadmin
+  (`/usuarios`; ver «Quién lo ve y aplaza»). Solo se anonimiza con el aviso dado **hace ≥ 7
   días**, también a quien ya estaba vencido el día que se encendió esto: el
   primer despliegue solo avisa. «Conservar» pone `conservar_hasta = +90 días`
   y quita el aviso (audita `conservar_datos_usuario`).
@@ -3896,7 +3896,9 @@ email para siempre). Decisiones del usuario, todas a propósito:
   `/admin` → Anonimización, y **administradores** en `/usuarios`, arriba de la
   lista (solo si hay alguien avisado; el gestor no). Por eso los endpoints
   viven en `/users/anonimizacion` con `administrar_usuarios`, no en `/admin`
-  (que es solo superadmin). El push del aviso sigue yendo solo al superadmin.
+  (que es solo superadmin). El push del aviso va a quien tiene
+  `administrar_usuarios` (`push.notificarConPermiso`, admins y superadmin) y
+  abre `/usuarios`.
 
 Quién escribe cada columna: `ultimo_acceso_at` → `login` y `refresh` vía
 `sesiones.marcarUltimoAcceso` (T4, v57_sesiones_accesos; la v58 solo la
