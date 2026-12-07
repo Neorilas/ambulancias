@@ -300,8 +300,8 @@ async function listAccesos(req, res, next) {
 
 
 // ============================================================
-// GET /admin/anonimizacion — empleados de baja avisados (mapa §6.5)
-// POST /admin/anonimizacion/:id/conservar — aplaza 90 días
+// GET /users/anonimizacion — empleados de baja avisados (mapa §6.5)
+// POST /users/anonimizacion/:id/conservar — aplaza 90 días (rutas en users.routes.js: admins y superadmin)
 // ============================================================
 async function listAnonimizacion(req, res, next) {
   try {
