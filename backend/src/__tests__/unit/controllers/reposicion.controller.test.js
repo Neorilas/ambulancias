@@ -90,6 +90,17 @@ describe('reposicion.controller', () => {
     expect(res.json.mock.calls[0][0].data).toEqual({ pendientes: 6 });
   });
 
+  it('pendientes: una revisión de fin que repite lo que faltaba al iniciar no suma otra vez', async () => {
+    query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ n: 0 }]]).mockResolvedValueOnce([[{ n: 1 }]]);
+    await ctrl.pendientes(mockReq({ user: GESTOR }), mockRes(), mockNext());
+    const sql = query.mock.calls[2][0];
+    expect(sql).toMatch(/NOT \(rm\.momento = 'fin' AND EXISTS/);
+    expect(sql).toMatch(/ri\.momento = 'inicio'.*ri\.repuesto_at IS NULL/s);
+    // Mismos nombres sin orden: los dos lados con GROUP_CONCAT ordenado de lo no presente
+    expect(sql.match(/GROUP_CONCAT\(i\.nombre ORDER BY i\.nombre/g)).toHaveLength(2);
+    expect(sql.match(/i\.presente = 0/g)).toHaveLength(2);
+  });
+
   it('clasifica al vuelo los cierres que se quedaron sin gasto_material (ventana del despliegue)', async () => {
     query
       .mockResolvedValueOnce([[

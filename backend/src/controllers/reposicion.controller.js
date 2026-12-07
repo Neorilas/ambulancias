@@ -62,6 +62,22 @@ async function clasificarSinMarcar() {
   }
 }
 
+// Lo que faltaba en una revisión, como texto comparable (NULL si no hay nombres)
+const faltabanDe = (alias) => `(SELECT GROUP_CONCAT(i.nombre ORDER BY i.nombre SEPARATOR '|')
+     FROM asignacion_revision_material_items i WHERE i.revision_id = ${alias}.id AND i.presente = 0)`;
+
+/**
+ * Una revisión de fin sin reponer que repite exactamente lo que faltaba en la
+ * de inicio (también sin reponer) es el mismo aviso: la pantalla las junta en
+ * una tarjeta (`agruparFaltas` del front) y el contador no la suma dos veces.
+ * Mismo criterio: mismos nombres, sin orden, y alguno.
+ */
+const ES_FALTA_REPETIDA = `rm.momento = 'fin' AND EXISTS (
+  SELECT 1 FROM asignacion_revisiones_material ri
+   WHERE ri.asignacion_id = rm.asignacion_id AND ri.momento = 'inicio'
+     AND ri.faltan > 0 AND ri.repuesto_at IS NULL
+     AND ${faltabanDe('ri')} = ${faltabanDe('rm')})`;
+
 async function contarPendientes() {
   await clasificarSinMarcar();
   const [rows] = await query(
@@ -71,7 +87,7 @@ async function contarPendientes() {
     `SELECT COUNT(*) AS n
        FROM asignacion_revisiones_material rm
        JOIN asignaciones_libres al ON al.id = rm.asignacion_id
-      WHERE ${WHERE_FALTA} AND rm.repuesto_at IS NULL`);
+      WHERE ${WHERE_FALTA} AND rm.repuesto_at IS NULL AND NOT (${ES_FALTA_REPETIDA})`);
   return Number(rows[0]?.n || 0) + Number(faltas[0]?.n || 0);
 }
 

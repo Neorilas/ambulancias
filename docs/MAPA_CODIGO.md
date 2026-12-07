@@ -1169,8 +1169,11 @@ salga un solo aviso.
   («Al iniciar y al finalizar», con la nota y quién revisó al final debajo) y
   la acción se manda una vez por revisión; si la segunda falla, la primera
   sale igual de la lista y la otra queda sola. El contador de la pestaña
-  cuenta tarjetas; **el del menú sigue contando revisiones** (un aviso
-  repetido suma 2 allí).
+  cuenta tarjetas, y **el del menú también** (v10.10.1): `contarPendientes`
+  no suma la revisión de fin si repite la de inicio (`ES_FALTA_REPETIDA`,
+  GROUP_CONCAT ordenado de lo no presente en las dos). **Trampa:** si se
+  cambia el criterio de juntar, hay que cambiarlo en los dos sitios
+  (`agruparFaltas` y `ES_FALTA_REPETIDA`).
 
 ### 2.9 Mantenimiento cada 15.000 km (2026-10-12)
 
