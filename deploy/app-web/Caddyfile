@@ -26,7 +26,7 @@
 		Permissions-Policy "camera=(self), microphone=(), geolocation=(), payment=()"
 		Strict-Transport-Security "max-age=15552000"
 		X-Robots-Tag "noindex, nofollow"
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://api.vapss.net https://*.tile.openstreetmap.org; connect-src 'self' https://api.vapss.net; media-src 'self' data: blob:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; report-uri https://api.vapss.net/api/v1/csp-report"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https://api.vapss.net https://*.tile.openstreetmap.org; connect-src 'self' https://api.vapss.net; media-src 'self' data: blob:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; report-uri https://api.vapss.net/api/v1/csp-report"
 		-Server
 	}
 

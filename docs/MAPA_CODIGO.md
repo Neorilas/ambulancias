@@ -3912,6 +3912,8 @@ mano: antes se disparaba con cualquier push a master que lo tocara.
 
 La CSP del `.htaccess` es obligatoria: un origen externo nuevo se añade ahí antes de subir, los bloqueos salen en el log como «CSP: … ha bloqueado», y las cabeceras se comprueban en un Chrome real, no con curl. → [Bitácora](BITACORA.md#csp-de-report-only-a-obligatoria)
 
+**Fuentes propias, nada de Google Fonts** (desde v10.5.1, T6 del hardening): Inter e IBM Plex Mono vienen de `@fontsource/inter` y `@fontsource/ibm-plex-mono` y se importan en `frontend/src/main.jsx`. Solo se cargan el subconjunto latino (`latin-NNN.css`) y los pesos que se usan: Inter 300–700 y Plex Mono 400–600. Así la IP de cada empleado no sale hacia Google (RGPD: sentencia de Múnich de 2022). La CSP se queda en `'self'` para `style-src` y `font-src`, y los `.woff2` entran en el precache del SW, así que se ven también sin conexión. **Trampa:** si se usa un peso nuevo (`font-extrabold`…) sin importar su `latin-NNN.css`, el navegador lo imita con el peso más cercano y no da ningún error. Y no se vuelve a meter un `@import` de Google en `index.css`: la CSP lo bloquearía.
+
 **La app no se indexa en Google** (desde 2026-10-05; Search Console la veía
 como página normal de vapss.net): cabecera `X-Robots-Tag: noindex, nofollow`
 en ese `.htaccess`, que cubre también manifest, iconos y assets, y
