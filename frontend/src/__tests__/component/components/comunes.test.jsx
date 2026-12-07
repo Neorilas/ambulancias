@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { EstadoBadge, TipoBadge, RolBadge, ActiveBadge } from '../../../components/common/StatusBadge.jsx';
 import ToastContainer from '../../../components/common/Toast.jsx';
 import { NotificationProvider, useNotification } from '../../../context/NotificationContext.jsx';
-import LoadingSpinner, { PageLoading } from '../../../components/common/LoadingSpinner.jsx';
+import { PageLoading } from '../../../components/common/LoadingSpinner.jsx';
 import { ESTADO_LABELS, TIPO_LABELS, labelRol } from '../../../utils/constants.js';
 
 describe('StatusBadge', () => {
@@ -66,22 +66,7 @@ describe('Toast', () => {
   });
 });
 
-describe('LoadingSpinner', () => {
-  it('tamaños y clase extra', () => {
-    const { rerender } = render(<LoadingSpinner size="sm" className="extra" />);
-    expect(screen.getByRole('status', { name: 'Cargando' })).toHaveClass('w-4', 'extra');
-    rerender(<LoadingSpinner size="lg" />);
-    expect(screen.getByRole('status')).toHaveClass('w-12');
-    rerender(<LoadingSpinner />);
-    expect(screen.getByRole('status')).toHaveClass('w-8');
-  });
-
-  it('pantalla completa', () => {
-    render(<LoadingSpinner fullScreen />);
-    expect(screen.getByText('Cargando...')).toBeInTheDocument();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
-  });
-
+describe('PageLoading', () => {
   it('PageLoading', () => {
     render(<PageLoading />);
     expect(screen.getByText('Cargando...')).toBeInTheDocument();

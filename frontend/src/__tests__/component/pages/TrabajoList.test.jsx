@@ -67,8 +67,12 @@ describe('TrabajoList: el calendario sobrevive a abrir un trabajo', () => {
 
   afterEach(() => vi.useRealTimers());
 
-  it('«‹» desde la ficha vuelve al calendario, al mismo día, y no a la lista', async () => {
-    const user = userEvent.setup();
+  // Siete clics sobre un calendario entero: con la suite completa en Windows
+  // se pasaba de los 5 s por defecto aunque aislado tarda ~1 s. `delay: null`
+  // quita las esperas de setTimeout entre acciones de userEvent y el timeout
+  // propio deja margen a la carga (esperar la carga ya se hace dentro de act).
+  it('«‹» desde la ficha vuelve al calendario, al mismo día, y no a la lista', { timeout: 30000 }, async () => {
+    const user = userEvent.setup({ delay: null });
     // Hoy (fijado en beforeEach): 15 de septiembre de 2026, el mes que abre el calendario
     const a = (h) => new Date(2026, 8, 15, h).toISOString();
     trabajosService.listCalendario.mockResolvedValue([

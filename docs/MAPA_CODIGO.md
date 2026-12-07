@@ -1447,7 +1447,7 @@ e `images-cache` al cerrar sesión (`AuthContext.logout` y `clearAuth` de
 | `/informes` | `informes/Informes.jsx`: mes y pestaña de técnicos en la URL (`?mes`, `?tecnico`); el detalle de un técnico es un panel (`DetalleTecnico.jsx`, `?detalle=<id>` con `usePanelEnUrl`) | admin, super | — |
 | `/facturas` | `facturas/Facturas.jsx` | admin, super | — |
 | `/admin` | `AdminPanel.jsx` (pestañas Funcionalidades, Resumen, Auditoría, Errores, Backups, Roles y permisos —`components/admin/TabRolesPermisos.jsx`, §6.4—; en Resumen, las cards «Errores totales» y «Errores hoy» abren la pestaña Errores sin filtros, `StatCard` con `onClick`) | solo super | — |
-| `/dashboard` | `Dashboard.jsx` | admin, gestor, super | — |
+| `/dashboard` | `Dashboard.jsx`. Solo tiene la vista de mando: la de técnico (`DashboardOperacional`) se borró el 2026-12-06 porque nunca se podía abrir (la ruta exige permiso de mando y esa vista exigía no tenerlo) | admin, gestor, super (permiso `ver_panel_gestion`) | — |
 | `/mis-trabajos` | `MisTrabajos.jsx`: la portada del técnico (v33, D7). Tarjetas por trabajo (hoy arriba, próximos debajo y **finalizados al final**, del más reciente al más antiguo, 2026-10-11: pide `misTrab` con `finalizados: 1`, de 50 en 50 con «Ver más») con «Tu ambulancia» y su estado, «Coordinas este trabajo» o «Estás en el equipo de este trabajo» (`en_equipo`); **un único botón, «Ver trabajo»**: la tarjeta no ejecuta nada. **«Lista | Calendario»** (2026-10-11): el calendario es `components/calendar/CalendarioPersonal.jsx` (`GET /trabajos/mi-calendario`), lo suyo del mes **también ya cerrado**; vista y día van en la URL (`?vista=calendario&dia=yyyy-MM-dd`, con `replace`) para que «‹» desde la ficha vuelva al mismo día, y la vista elegida se recuerda en el dispositivo (`vistaMisTrabajos` de `sessionStorage.js`, se borra al cerrar sesión). En calendario no se pide `misTrab`. Mes del ancho de un móvil y, desde `lg`, el día a la derecha, como `CalendarioTrab` | **cualquiera** (el backend filtra) | — |
 | `/trabajos` | `trabajos/TrabajoList.jsx`: ordenado por fecha (en curso, luego del más próximo al más lejano, cerrados al final; `ORDEN_LISTADO_TRABAJOS`, §8) y con las fechas como dato destacado de cada tarjeta, con jerarquía título > fecha > resto (2026-10-10: título 16 px negrita; fecha 13 px `font-medium` `neutral-800` en mono; resto 12 px gris. Un primer intento a 15 px en negrita pesaba tanto como el título, porque la mono es más ancha). Bajo el identificador, **solo** quién coordina y qué ambulancias van (2026-10-17, lo pidió el usuario: «Carla Ruiz · UVI-04 y UVI-03»), a 13 px en `neutral-900`; los recuentos «N ambulancia(s) · N persona(s)» y la etiqueta «Coordina» se quitaron. Los nombres los manda `listTrabajos` en `vehiculos_nombres` (asignaciones vivas, `COALESCE(alias, matrícula)`) separados por `|` porque un alias puede llevar coma; `ambulanciasDeFila` (`utils/trabajos.js`) quita repetidas —la misma ambulancia en dos turnos— y las une con «y». Sin coordinador ni ambulancias, la línea no se pinta. Tras crear, a la ficha nueva con `recienCreado`. Vista, página, filtros y el mes y el día del calendario van en la URL (`?vista=calendario&mes=yyyy-MM&dia=yyyy-MM-dd`, `?page`, `?search`, `?estado`, `?tipo`; 2026-10-11): «‹» desde la ficha vuelve a la misma página filtrada o al mismo día del calendario —antes volvía a «Lista», página 1—, y el `/trabajos?estado=activo` del Dashboard filtra de verdad, que antes se ignoraba. La vista «Calendario» es `components/calendar/CalendarioTrab.jsx` (`GET /trabajos/calendario`), **controlado**: el mes y el día se los pasa `TrabajoList`; la cuadrícula va limitada a `max-w-md` y desde `lg` los trabajos del día pinchado salen en una columna a su derecha. Las celdas son `aspect-square` y, a todo el ancho del contenido (`max-w-7xl`), en el PC el mes salía de casi 1000 px de alto (2026-10-11): quien toque las celdas o quite el tope tiene que saber que el alto crece con el ancho | admin, gestor, super | — |
 | `/trabajos/:id` | `trabajos/TrabajoDetail.jsx` (v33): ficha, aviso de pendiente de cierre con «Cerrar trabajo» (`puede_cerrar`), bloque «Tu ambulancia» con el siguiente paso (`siguientePaso`) y una tarjeta por ambulancia; ambos abren `AsignacionDetalle` (con `desdeTrabajo`, en `?ver=<id>` con push: el atrás del móvil lo cierra y deja en el trabajo), que es donde se opera. `?asignacion=<id>` **resalta** esa ambulancia y la lleva a la vista, no la abre (D10: que se vea en qué trabajo está). Gestión: «Editar» y «+ Añadir ambulancia» (`AsignacionForm` con `trabajo`). Tarjeta «Equipo del trabajo»; sin ambulancias, «Aún no lleva ninguna ambulancia», y quien está en el equipo sin ambulancia lo ve explicado (`solo-equipo`). Si `puede_cerrar` fuera de pendiente de cierre (trabajo empezado sin ambulancias en marcha), tarjeta con «Cerrar trabajo». «‹» es `useVolver`: abierta desde un aviso push o un enlace no hay pantalla anterior y va a `/trabajos` (gestión) o a la portada; antes no hacía nada. | **cualquiera** (el backend da 403 o recorta) | — |
@@ -1637,7 +1637,7 @@ reloj del móvil adelantado, como mucho se refresca una vez de más por foto.
 | `components/camera/` | `CameraCapture` (orden forzado de fotos) + `PhotoSilhouette` + `useCameraStream` (stream, orientación, flash/linterna, gran angular en exteriores) + la revisión de cada foto: `analizarFoto` (Blob → píxeles) y `detectorVehiculo` (carga de TensorFlow y del modelo). Ver §3.5. **Solo en `npm run dev`**: botón «Saltar fotos (local)» (`fotosDePrueba.js`), ver §3.6 |
 | `utils/calidadFoto.js`, `utils/encuadreVehiculo.js` | Lo que DECIDE si una foto merece aviso (borrosa, movida, oscura, quemada / ambulancia cortada, lejos o ausente). Puro, sin navegador, con tests. §3.5 |
 | `components/flota/MapaLeaflet.jsx` | El mapa. **Leaflet a pelo, sin `react-leaflet`**: la 5.x exige React 19 y aquí vamos por el 18, así que habría que quedarse clavado en la 4.x hasta migrar React, y lo que necesita esta pantalla son tres llamadas. El mapa se crea UNA vez, los marcadores se reutilizan por clave (recrearlos cerraría el popup que el usuario tuviera abierto) y el encuadre automático se hace **solo la primera vez**: rehacerlo en cada refresco daría un salto cada 30 s. Teselas de OpenStreetMap, sin clave; la atribución no es opcional, es la condición de uso |
-| `components/common/` | `Modal`, `ConfirmDialog`, `StatusBadge`, `LoadingSpinner`, `Toast`, `InstallPWAButton`, `SWUpdater`, `AvisoAppDesactualizada` (426, §3.3), `ProtectedRoute`, `ComentariosIncidencia`, `VehicleExpirationAlerts`, `AvisosPush`, `AlarmaSinIniciar` (§2.5) |
+| `components/common/` | `Modal`, `ConfirmDialog`, `StatusBadge`, `LoadingSpinner` (solo `PageLoading`), `Toast`, `InstallPWAButton`, `SWUpdater`, `AvisoAppDesactualizada` (426, §3.3), `ProtectedRoute`, `ComentariosIncidencia`, `VehicleExpirationAlerts`, `AvisosPush`, `AlarmaSinIniciar` (§2.5) |
 | `components/common/VehicleExpirationAlerts.jsx` | Las alertas flotantes de caducidad (abajo a la derecha, solo admin/superadmin). **Arrancan plegadas** (2026-10-17, pedido del usuario: tapaban la pantalla en cada carga): solo se ven «Gestionar» y el botón rojo `bg-bad-600` «Ver N alertas»; las tarjetas salen al pulsarlo. El plegado vive en memoria, no en `localStorage`: cada recarga vuelve a plegarlas, y como `Layout` no se desmonta al navegar, lo abierto sigue abierto entre páginas |
 | `components/common/AvisosPush.jsx` | Además del alta/baja, el bloque plegable «¿Suena demasiado flojo o llega tarde?»: `AjustesDelTelefono` elige entre `AjustesIPhone` y `AjustesAndroid` según `esIOS()`. Son instrucciones del SISTEMA OPERATIVO, no ajustes de la app — están aquí porque el volumen y el tono no se pueden tocar desde el código (§2.5) |
 | `components/common/PermisoCamara.jsx`, `PasosDesbloqueoCamara.jsx` | La tarjeta «Cámara de este dispositivo» del perfil y los pasos para desbloquearla por navegador; los pasos los usa también la pantalla de error de `CameraCapture` (§3.5 «Permiso de cámara») |
@@ -1680,16 +1680,19 @@ contextos, hooks, pantallas y componentes). Vitest. Helpers comunes en
 `esperarCarga`). No llevan `.test.`, así que ni se ejecutan ni cuentan en la
 cobertura.
 
-**Umbrales de cobertura** (`vitest.config.js`): **trinquete** hacia 90 %
-sentencias/líneas/funciones y 80 % ramas (plan
-`docs/planes/cobertura-frontend-90.md`). Ahora mide TODO `src` salvo `main.jsx`,
-`sw.js`, `index.css` y `__tests__/`: pantallas y componentes cuentan, para
-cubrir errores de red, estados vacíos, permisos por rol y validaciones. Cada
-tanda del plan sube los umbrales a lo medido (redondeado a la baja); no se bajan
-para que pase un cambio. En JSX, cada `onClick={() => …}` es una función: hay
-que pulsar los botones, no basta con renderizar. La CI corre `npm test` sin
-cobertura: solo `/verifica` en local la comprueba. Fin de T1 (2026-12-06):
-77,2 sentencias / 71,0 ramas / 73,4 funciones / 78,7 líneas.
+**Umbrales de cobertura** (`vitest.config.js`): **90 % sentencias, funciones y
+líneas y 80 % ramas** sobre TODO `src` salvo `main.jsx`, `sw.js`, `index.css` y
+`__tests__/` (plan `docs/planes/cobertura-frontend-90.md`, cerrado en la T5).
+Es el suelo acordado, no lo medido (medido al cerrar: ver el plan): pantallas y
+componentes cuentan para cubrir errores de red, estados vacíos, permisos por rol
+y validaciones. No se bajan para que pase un cambio: quien añade una pantalla
+añade su test. En JSX, cada `onClick={() => …}` es una función: hay que pulsar
+los botones, no basta con renderizar. **La CI mide cobertura**: el job `build`
+de `deploy-frontend.yml` corre `npm run test:coverage` (Node 22, sin
+`NODE_OPTIONS`; el informe no se sube como artefacto y `frontend/coverage/` está
+en `.gitignore`), así que un umbral incumplido para el deploy. Historial: fin de
+T1 77,2/71,0/73,4/78,7; T2 84,5/78,8/80,8/86,2; T3 90,9/85,2/88,3/92,3; T4
+95,15 sentencias / 90,11 ramas / 95,71 funciones / 96,24 líneas.
 
 Trampas de tests (T1):
 - Fecha fija con `vi.useFakeTimers({ toFake: ['Date'] })` + `setSystemTime`:
@@ -1709,6 +1712,55 @@ Trampas de tests (T1):
   stubs (`getContext`, `toBlob`, `vi.stubGlobal`).
 - `window.location`: técnica de `appDesactualizada.test.js` (`delete` + objeto
   y restaurar en `afterEach`), también en `AuthContext.test.jsx`.
+
+Trampas de tests (T2):
+- Las `<label>` de `UserForm`, `VehicleForm`, `AdminPanel`… **no llevan
+  `htmlFor`**: `getByLabelText` no las encuentra. Se busca la etiqueta y se
+  sube a su contenedor (`getByText(/^Nombre/, { selector: 'label' }).parentElement
+  .querySelector('input')`) o se usa `getAllByRole('combobox')[n]`.
+- `userEvent.setup()` **instala su propio `navigator.clipboard`**: un stub
+  puesto antes se pierde. Hay que definir el del test (`Object.defineProperty`)
+  DESPUÉS de llamar a `setup()` y borrarlo en `afterEach`.
+- Un `<input type="date">` no admite `user.type()`: `fireEvent.change`.
+- `AdminPanel` usa `useFeatures`: se simula `FeaturesContext` (no hace falta
+  `FeaturesProvider`) y se monta con `montar(…, { auth: false })`.
+- `useEstadoEnUrl` no escribe el valor por defecto en la URL: tras volver a la
+  página 1 la URL ya no lleva `page=`. Los filtros que se apagan también
+  desaparecen.
+- `ConfirmDialog` y `Modal` repiten el texto del botón en título y pie
+  («Eliminar»): acotar con `within(titulo.closest('div.fixed'))`.
+- `AuthProvider` llama a `authService.me()` al montar: en los tests con sesión
+  real hay que simular `auth.service.js` (`me` → `null`).
+- Los listados pintan tabla Y tarjetas móviles a la vez (jsdom no aplica CSS):
+  casi todo sale duplicado, usar `getAllBy*` o acotar con `within`.
+
+Trampas de tests (T3):
+- Hay dos `screen`: el de Testing Library y `window.screen` (el del navegador).
+  Para simular `screen.orientation` en el hook de la cámara se define sobre
+  `window.screen`; el `screen` importado de RTL no es el que lee el código.
+- Si un test borra en `afterEach` algo que el desmontaje del componente aún lee
+  (`window.screen.orientation`), hay que llamar a `cleanup()` ANTES de borrarlo:
+  el `cleanup` de `setup.js` va después y revienta el efecto de limpieza.
+- `AlarmaSinIniciar`: `vi.useFakeTimers()` completo y `act(async () => {…})`
+  para dejar correr la consulta; `vi.advanceTimersByTimeAsync(30000)` para el
+  ciclo de consulta. El `AudioContext` es una clase falsa cuyo `state` se fija
+  por test (`running` suena, otro valor pinta «Activar sonido»). La ventana de
+  sonido sigue abierta tras «Activar sonido»: la campanada llega a la
+  siguiente vuelta del intervalo, no al instante.
+- `CameraCapture`: al desmontar programa un `history.back()` con `setTimeout`;
+  el `afterEach` espera ~20 ms tras `cleanup()` para que no dispare un
+  `popstate` en el test siguiente y cierre su cámara.
+- Un test que lanza un `userEvent` largo (más de ~5 clics o muchos `type`)
+  puede pasar de los 5 s con la suite entera en Windows. Receta: `userEvent.setup({ delay: null })`
+  y `it(nombre, { timeout: 30000 }, fn)`. Es lo que arregló `TrabajoList` («‹» desde
+  la ficha) y `UserForm` (email, teléfono y dirección).
+- `esperarCarga` lanza si la promesa del servicio rechaza: en los casos de «error
+  de red» se hace `await act(() => servicio.mock.results.at(-1).value.catch(() => {}))`.
+- `toLocaleString()` depende del ICU de Node: «1.200» o «1200» o «1,200». Los
+  tests de kilometraje comparan con regex (`/^1[.,]?200 km$/`).
+- Los mocks de `CameraCapture` en los tests de `InicioAsignacion` y
+  `FinalizacionAsignacion` completan TODOS los tipos que se les piden,
+  aunque se haya tocado la miniatura de uno solo.
 
 Gotcha en `sessionStorage.test.js`: el módulo lee `VITE_APP_ENV` y ejecuta la
 migración de claves antiguas **al importarse**, así que cada caso necesita
@@ -3269,9 +3321,9 @@ v25» al final de esta sección.
   clave), los abiertos por `FIELD(activo, pendiente_cierre, programado)` y
   fecha de inicio ascendente, y los cerrados del más reciente al más antiguo
   (`IF(cerrado, NULL, fecha_inicio) ASC, fecha_inicio DESC`). **Trampa:** sin
-  el parámetro siguen sin salir, y debe seguir así: `DashboardOperacional`
-  usa esta misma llamada para contar «N trabajos asignados» y pintar la tira
-  de la semana; con los cerrados dentro, ese número crecería sin fin. En el
+  el parámetro siguen sin salir, y debe seguir así: quien cuente o pinte
+  «lo pendiente» con esta llamada (lo hacía el `DashboardOperacional`,
+  borrado el 2026-12-06) vería crecer el número sin fin. En el
   frontend la sección «Finalizados» separa con `estaCerrado`
   (`utils/trabajos.js`), no con `esDeHoy`, que mete en «Hoy» todo lo que no
   es `programado`.
@@ -3606,6 +3658,7 @@ El `personal` de las asignaciones es el EQUIPO de la ambulancia: en BD sigue `pe
 
 | Si cambias… | Toca |
 |---|---|
+| Un test del frontend que mide cobertura (umbral 90/80/90/90 en la CI) | `vitest.config.js` (`thresholds`, `exclude`) + `deploy-frontend.yml` (`npm run test:coverage`). Un fichero nuevo en `src/` entra solo en el cómputo: su test va en `src/__tests__/{unit,component}`. Leaflet se simula entero con `vi.hoisted` + `vi.mock('leaflet')` (ver `MapaLeaflet.test.jsx`); helpers comunes en `__tests__/helpers/` |
 | La versión que enseña la app | `frontend/package.json` → `version` (se sube a mano con cada cambio: mayor/menor/parche, regla en `CLAUDE.md` → «Versión») → `vite.config.js` la inyecta como `__APP_VERSION__` → `utils/version.js` (`VERSION_APP`, «desarrollo» fuera de Vite) → pie de `components/Layout/Sidebar.jsx`. El backend no la tiene: su `/health` da `commit`, y su `version` es siempre 1.0.0 (`npm_package_version` no existe con `node server.js`). La misma versión viaja en cada petición (`X-App-Version`, §3.3) y el backend puede exigir una mínima (`APP_VERSION_MINIMA`, §2.3 y §9). |
 | Una tarea programada (nueva o su intervalo) | `server.js`, siempre envuelta con `programable('<nombre>', fn)` de `services/tareasProgramadas.service.js` (sin solape + `GET_LOCK` + registro en `tareas_programadas`). Nunca un `setInterval` desnudo: con dos contenedores la pasada saldría doble (§2.1 «Tareas programadas») |
 | La pantalla en la que se entra en la app | Solo `rutaPortada` (`utils/portada.js`), que usa `PortadaInicio` (`App.jsx`). A ella llegan `/`, el `*`, los rebotes de `ProtectedRoute` y el login sin destino (`DESTINO_POR_DEFECTO` de `utils/destinoLogin.js`). No mandar a una ruta que `ProtectedRoute` rechace para ese usuario: bucle (§3.2); el último destino es `/perfil`, sin flag, y si falló la carga de flags la portada enseña el error. Una ruta nueva candidata a portada se añade también a `__tests__/component/pages/Portada.test.jsx`. La impersonación («Ver como») va aparte, a `/dashboard` (`recargarComoOtraIdentidad`) |
@@ -3949,3 +4002,32 @@ Al final de cada tarea, repasar las secciones afectadas y la fecha de
 
 Última revisión: **2026-12-06** (separada la historia a `docs/BITACORA.md`).
 Las revisiones anteriores, en la bitácora, §11.
+
+Trampas de tests (T4):
+- `vi.resetAllMocks()` en `beforeEach` también borra los `mockResolvedValue`
+  puestos en la fábrica de `vi.mock` (p. ej. `facturasService.list` o
+  `featuresService.getActive`): hay que reponerlos en el `beforeEach`, o el
+  `useEffect` de la página revienta con «Cannot read properties of undefined
+  (reading 'then')».
+- Ficha del vehículo (`VehicleHistory`): `helpers/fichaVehiculo.jsx` monta la
+  ficha con Auth + Features reales (`montarFicha`, `VEHICULO`). Se parte en
+  `VehicleHistory.{incidencias,revisiones,ficha}.test.jsx` porque cada uno
+  simula servicios distintos. `SubirFactura` (lazy) se simula con un stub que
+  enseña `revisionInicial`/`proveedores`: su propio test ya cubre el popup.
+- Los textos con `{dias}` y `(en 10d)` salen en varios nodos de texto: usar
+  regex, no cadena exacta. Las fechas «próximas» se calculan con `Date.now()`
+  del test (`dias(n)`), no con fechas fijas.
+- `TrabajoForm`: `ListaMiembros` con `minimo=0` (equipo del trabajo) no pinta
+  ningún buscador hasta pulsar «+ Añadir al equipo del trabajo»; el de
+  coordinadores y los de ambulancia sí. Se elige con `elegirEn(user, bloque, …)`
+  buscando dentro del bloque (los índices globales de
+  `getAllByPlaceholderText` cambian con cada fila). `fireEvent.mouseDown` sobre
+  el nombre, como el resto de tests.
+- `ConfirmDialog`/`Modal` repiten texto con el botón de la lista: acotar con
+  `within(titulo.closest('div.fixed'))` o `div.relative`.
+- `Almacen`: la ficha abierta va en `?producto=<id>`; el mock de `movimientos`
+  tiene que respetar `page` (`mockImplementation`), o «Anterior» queda
+  desactivado porque la respuesta sigue diciendo `hasPrev: false`.
+- Un `mockRejectedValueOnce` encadenado sirve para probar el mensaje del
+  servidor y el genérico en el mismo test sin remontar la pantalla.
+
