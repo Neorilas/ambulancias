@@ -319,7 +319,7 @@ function componerAsignacionNueva(asig, nuevos, { asignadoPor = null } = {}) {
   if (responsables.length) {
     envios.push(disparar(push.notificarUsuarios(responsables, {
       titulo: `${etiquetaVehiculo(asig)} · nuevo servicio`,
-      cuerpo: `Te han asignado un servicio como responsable${enTrabajo(asig)}.${cuando}`,
+      cuerpo: `Te han asignado un servicio como ${asig?.trabajo_id && !asig?.solo_personal ? 'conductor' : 'responsable'}${enTrabajo(asig)}.${cuando}`,
       url:    urlParaMiembros(asig),
       tag:    `asig-${asig.id}-asignada`,
     })));

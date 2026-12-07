@@ -21,7 +21,7 @@ import { ResumenRevisionMaterial } from '../../components/asignaciones/RevisionM
 import InicioAsignacion from './InicioAsignacion.jsx';
 import FinalizacionAsignacion from './FinalizacionAsignacion.jsx';
 import AsignacionForm from './AsignacionForm.jsx';
-import { rolEnAsignacion, nombreMiembro } from '../../utils/miembrosAsignacion.js';
+import { rolEnAsignacion, nombreMiembro, etiquetaQuienLleva } from '../../utils/miembrosAsignacion.js';
 import { errorMotivo } from '../../utils/motivo.js';
 import { coordinadoresDe, esCoordinadorDe, nombresDe, finEventoPrevisto, textoEvento } from '../../utils/trabajos.js';
 import { usePanelEnUrl } from '../../hooks/useNavegacion.js';
@@ -827,7 +827,7 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
               </div>
               <div>
                 <p className="text-neutral-400 text-xs mb-0.5">
-                  {(asig.responsables?.length || 0) > 1 ? 'Responsables' : 'Responsable'}
+                  {etiquetaQuienLleva(asig, asig.responsables?.length || 0)}
                 </p>
                 {(asig.responsables?.length ? asig.responsables : [{
                   id: asig.user_id, nombre: asig.responsable_nombre, username: asig.responsable_username,

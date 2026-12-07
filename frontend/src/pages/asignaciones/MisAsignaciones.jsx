@@ -10,7 +10,7 @@ import {
 import useAhora from '../../hooks/useAhora.js';
 import { estadoVisible } from '../../utils/pasosAsignacion.js';
 import AsignacionDetalle from './AsignacionDetalle.jsx';
-import { resumenNombres } from '../../utils/miembrosAsignacion.js';
+import { resumenNombres, etiquetaQuienLleva } from '../../utils/miembrosAsignacion.js';
 import { usePanelEnUrl } from '../../hooks/useNavegacion.js';
 
 export default function MisAsignaciones() {
@@ -99,7 +99,7 @@ export default function MisAsignaciones() {
                     {(a.responsables_nombres || a.personal_nombres) && (
                       <p className="text-[12.5px] text-neutral-500 mt-1.5">
                         {resumenNombres(a.responsables_nombres) && (
-                          <>{a.responsables_nombres.includes(',') ? 'Responsables' : 'Responsable'}: <span className="text-neutral-700">{a.responsables_nombres}</span></>
+                          <>{etiquetaQuienLleva(a, a.responsables_nombres.includes(',') ? 2 : 1)}: <span className="text-neutral-700">{a.responsables_nombres}</span></>
                         )}
                         {a.personal_nombres && (
                           <> · Equipo: <span className="text-neutral-700">{a.personal_nombres}</span></>

@@ -314,7 +314,36 @@ async function insertarAsignacion(conn, datos, creadoPor) {
      solo_personal ? null : (km_inicio || null), notas || null, solo_personal ? 1 : 0, trabajo_id, horario_propio ? 1 : 0]
   );
   await guardarMiembros(conn, result.insertId, responsables, personal);
+  if (trabajo_id && !solo_personal) await conductorAlEquipo(conn, trabajo_id, [responsables[0]]);
   return result.insertId;
+}
+
+const MSG_UN_CONDUCTOR = 'Cada ambulancia de un trabajo lleva un conductor, y solo uno';
+
+/**
+ * El conductor de una ambulancia entra solo en el equipo del trabajo.
+ * `INSERT IGNORE ... VALUES` y nunca `... SELECT`: un SELECT dentro de la
+ * transacción bloquearía filas de `asignaciones_libres` y abre interbloqueos
+ * con finalizar/activar.
+ */
+async function conductorAlEquipo(conn, trabajoId, ids) {
+  if (!trabajoId || !ids?.length) return;
+  for (const id of ids) {
+    await conn.execute('INSERT IGNORE INTO trabajo_usuarios (trabajo_id, user_id) VALUES (?, ?)', [trabajoId, id]);
+  }
+}
+
+/** Ids de los conductores de las ambulancias vivas de un trabajo (lectura plana). */
+async function conductoresDelTrabajo(trabajoId, ejecutar = query) {
+  const [filas] = await ejecutar(
+    `SELECT DISTINCT au.user_id
+       FROM asignacion_usuarios au
+       JOIN asignaciones_libres al ON al.id = au.asignacion_id
+      WHERE al.trabajo_id = ? AND al.deleted_at IS NULL AND al.estado <> 'cancelada'
+        AND al.solo_personal = 0 AND au.rol = 'responsable'`,
+    [trabajoId]
+  );
+  return (filas || []).map(f => f.user_id);
 }
 
 /** Lista de ids enteros de un campo del body, o undefined si no viene. */
@@ -605,6 +634,9 @@ module.exports = {
   getAsignacionCompleta,
   fueraDelTrabajo,
   insertarAsignacion,
+  conductorAlEquipo,
+  conductoresDelTrabajo,
+  MSG_UN_CONDUCTOR,
   leerMiembros,
   usuariosNoValidos,
   guardarMiembros,

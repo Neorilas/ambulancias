@@ -2983,6 +2983,69 @@ describe('asignación dentro de un trabajo (v33)', () => {
     });
   });
 
+  describe('conductor de la ambulancia de un trabajo', () => {
+    const CUERPO = { trabajo_id: 40, vehicle_id: 7, responsables: [2],
+                     fecha_inicio: '2026-11-01 08:00:00', fecha_fin: '2026-11-01 20:00:00' };
+    const equipoIns = () => llamadas('INSERT IGNORE INTO trabajo_usuarios').map(([, p]) => p);
+    const editar = async (body, asig = fila()) => {
+      bd([], { asig });
+      const res = mockRes();
+      await updateAsignacion(mockReq({ params: { id: '10' }, body, user: ADMIN }), res, mockNext());
+      return res;
+    };
+
+    it('crear con trabajo y dos responsables → 400, sin transacción', async () => {
+      bd();
+      const res = mockRes();
+      await createAsignacion(mockReq({ body: { ...CUERPO, responsables: [2, 3] }, user: ADMIN }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it('crear con trabajo y un conductor lo mete en el equipo del trabajo', async () => {
+      bd();
+      const res = mockRes();
+      await createAsignacion(mockReq({ body: CUERPO, user: ADMIN }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(equipoIns()).toContainEqual([40, 2]);
+    });
+
+    it('crear solo personal con dos responsables no da ese 400', async () => {
+      bd();
+      const { vehicle_id, ...sinVeh } = CUERPO;
+      const res = mockRes();
+      await createAsignacion(mockReq({ body: { ...sinVeh, solo_personal: true, responsables: [2, 3] }, user: ADMIN }),
+        res, mockNext());
+      expect(res.status).not.toHaveBeenCalledWith(400);
+    });
+
+    it('editar con responsables [2, 3] en una de trabajo → 400', async () => {
+      expect((await editar({ responsables: [2, 3] })).status).toHaveBeenCalledWith(400);
+    });
+
+    it('editar con responsables [3] → 200 y el conductor entra en el equipo', async () => {
+      const res = await editar({ responsables: [3] });
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(equipoIns()).toContainEqual([40, 3]);
+    });
+
+    it('formato viejo (user_id suelto) no se valida aunque la antigua lleve varios', async () => {
+      bd([['SELECT au.user_id, au.rol, au.orden', [[
+        { user_id: 2, rol: 'responsable', orden: 0, nombre: 'A', username: 'a' },
+        { user_id: 3, rol: 'responsable', orden: 1, nombre: 'B', username: 'b' }]]]]);
+      const res = mockRes();
+      await updateAsignacion(mockReq({ params: { id: '10' }, body: { user_id: 2, notas: 'x' }, user: ADMIN }),
+        res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    it('una libre (sin trabajo) sigue admitiendo varios responsables', async () => {
+      const res = await editar({ responsables: [2, 3] }, fila({ trabajo_id: null, trabajo_nombre: null, trabajo_coordinador_id: null }));
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(equipoIns()).toHaveLength(0);
+    });
+  });
+
   describe('editar, cancelar y borrar', () => {
     const editar = async (body, asig = fila()) => {
       bd([], { asig });

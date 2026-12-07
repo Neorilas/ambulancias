@@ -19,6 +19,7 @@ import {
   estaCerrado, misAmbulancias, siguientePaso, textoEstadoAmbulancia, nombresDe, coordinadoresDe,
   faltaParaProgramado, textoEvento,
 } from '../../utils/trabajos.js';
+import { etiquetaQuienLleva } from '../../utils/miembrosAsignacion.js';
 import TrabajoForm from './TrabajoForm.jsx';
 import AsignacionForm from '../asignaciones/AsignacionForm.jsx';
 import AsignacionDetalle from '../asignaciones/AsignacionDetalle.jsx';
@@ -89,7 +90,7 @@ function Ambulancia({ a, resaltada, onAbrir, refResaltada }) {
             {nombreVehiculo(a)} {!a.solo_personal && <span className="data text-xs text-neutral-500">{a.matricula}</span>}
           </p>
           <p className="text-xs text-neutral-600 mt-0.5">
-            {(a.responsables?.length || 0) > 1 ? 'Responsables' : 'Responsable'}: {nombresDe(a.responsables) || '—'}
+            {etiquetaQuienLleva(a, a.responsables?.length || 0, { enTrabajo: true })}: {nombresDe(a.responsables) || '—'}
           </p>
           {a.personal?.length > 0 && (
             <p className="text-xs text-neutral-500">Equipo: {nombresDe(a.personal)}</p>

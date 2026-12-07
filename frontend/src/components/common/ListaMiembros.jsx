@@ -162,8 +162,10 @@ function Opcion({ u, elegido, onElegir }) {
 // quien no esté ya en `ocupados`: la misma persona no puede figurar dos veces
 // (el backend lo rechaza igualmente). La usan AsignacionForm (responsables y
 // personal) y TrabajoForm (coordinadores, equipo del trabajo y, en el alta,
-// responsables y equipo de cada ambulancia).
-export default function ListaMiembros({ users, lista, ocupados, onChange, minimo, textoAnadir, error, destacados = null }) {
+// responsables y equipo de cada ambulancia). Con `maximo` (por defecto sin
+// tope) el «+ Añadir» desaparece al llegar a él: `minimo={1} maximo={1}` deja
+// un solo buscador, sin «Quitar» ni «Añadir» (el conductor de una ambulancia).
+export default function ListaMiembros({ users, lista, ocupados, onChange, minimo, maximo = Infinity, textoAnadir, error, destacados = null }) {
   const cambiar = (i, id) => onChange(lista.map((v, j) => (j === i ? id : v)));
   const quitar  = i => onChange(lista.filter((_, j) => j !== i));
   return (
@@ -191,14 +193,16 @@ export default function ListaMiembros({ users, lista, ocupados, onChange, minimo
           )}
         </div>
       ))}
-      <button
-        type="button"
-        onClick={() => onChange([...lista, ''])}
-        disabled={!puedeAnadir(lista)}
-        className="btn-secondary btn-sm"
-      >
-        + {textoAnadir}
-      </button>
+      {lista.length < maximo && (
+        <button
+          type="button"
+          onClick={() => onChange([...lista, ''])}
+          disabled={!puedeAnadir(lista)}
+          className="btn-secondary btn-sm"
+        >
+          + {textoAnadir}
+        </button>
+      )}
     </div>
   );
 }

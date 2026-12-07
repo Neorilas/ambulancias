@@ -27,7 +27,8 @@ const { huboGastoMaterial }     = require('../utils/gastoMaterial');
 const { marcarFinEventoEnBase, esDeRevision, veRevisionFinEvento, SQL_REVISAR_FIN_EVENTO, paramsRevisarFinEvento } = require('../services/revisionFinEvento.service');
 const { getProgreso, getAsignacionCompleta, fueraDelTrabajo, insertarAsignacion, leerMiembros, usuariosNoValidos, guardarMiembros,
   buscarSolapes, buscarVehiculoOcupado, rolEnAsignacion, esCoordinador, puedeOperar, vehiculoYaEnTrabajo,
-  ambulanciaEnOtroServicio, textoAmbulanciaEnOtroServicio, haEmpezado, limiteVueltaProgramada, SQL_SIN_EMPEZAR, textoHoraPasada }
+  ambulanciaEnOtroServicio, textoAmbulanciaEnOtroServicio, haEmpezado, limiteVueltaProgramada, SQL_SIN_EMPEZAR, textoHoraPasada,
+  conductorAlEquipo, MSG_UN_CONDUCTOR }
                                    = require('../services/asignaciones.service');
 
 /**
@@ -278,6 +279,7 @@ async function createAsignacion(req, res, next) {
     // de alta). Exigir trabajo_id es una decisión aparte.
     const trabajoId = req.body.trabajo_id ? Number(req.body.trabajo_id) : null;
     let trabajo = null;
+    if (trabajoId && !soloPersonal && responsables.length !== 1) return error(res, MSG_UN_CONDUCTOR, 400);
     if (trabajoId) {
       trabajo = await cargarTrabajo(trabajoId);
       if (!trabajo) return notFound(res, 'Trabajo');
@@ -422,6 +424,15 @@ async function updateAsignacion(req, res, next) {
     }
     if (asig.solo_personal && (vehicle_id || km_inicio != null)) {
       return error(res, MSG_SOLO_PERSONAL_SIN_VEHICULO, 400);
+    }
+
+    // Una ambulancia de trabajo lleva un conductor, y solo uno. Solo con el
+    // formato nuevo (`responsables`) o al meterla en un trabajo: el viejo
+    // (`user_id` suelto) viene en todo PUT y no se puede bloquear.
+    const pasaATrabajo = req.body.trabajo_id != null && Number(req.body.trabajo_id) !== asig.trabajo_id;
+    if (!asig.solo_personal && (asig.trabajo_id || pasaATrabajo)
+        && (req.body.responsables !== undefined || pasaATrabajo) && responsables.length !== 1) {
+      return error(res, MSG_UN_CONDUCTOR, 400);
     }
 
     // Validar solo si se cambian
@@ -587,6 +598,9 @@ async function updateAsignacion(req, res, next) {
           throw new VehiculoConEvidencia();
         }
         if (cambiaMiembros) await guardarMiembros(conn, asig.id, responsables, personal);
+        if (trabajoFinal && !asig.solo_personal && (cambiaMiembros || cambiaTrabajo)) {
+          await conductorAlEquipo(conn, trabajoFinal, responsables.slice(0, 1));
+        }
 
         if (propioFinal !== asig.horario_propio) {
           await conn.execute('UPDATE asignaciones_libres SET horario_propio = ? WHERE id = ?',
