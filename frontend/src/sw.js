@@ -100,11 +100,23 @@ if (CACHE_EN_EJECUCION) registerRoute(
 );
 
 // Las fotos subidas no cambian nunca: una vez en caché, se sirven de ahí.
+// La API las da con firma caducable (`?e=&s=`, backend firmaUploads.utils.js)
+// que cambia cada 12 h: la clave de caché va SIN la query, o cada firma nueva
+// sería otra entrada y el tope de 200 se llenaría con la misma foto.
 if (CACHE_EN_EJECUCION) registerRoute(
   ({ url }) => url.pathname.includes('/uploads/'),
   new CacheFirst({
     cacheName: 'images-cache',
-    plugins: [new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 7 * 24 * 60 * 60 })],
+    plugins: [
+      {
+        cacheKeyWillBeUsed: async ({ request }) => {
+          const url = new URL(request.url);
+          url.search = '';
+          return url.href;
+        },
+      },
+      new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 7 * 24 * 60 * 60 }),
+    ],
   })
 );
 

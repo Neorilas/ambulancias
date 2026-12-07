@@ -21,6 +21,7 @@ const { logAudit }                 = require('../services/auditoria.service');
 const { ahora, fechaEnEspana, diaCalendarioEnEspana } = require('../utils/fecha.utils');
 const { siguienteMultiplo, SQL_FIJAR_PROXIMO_MANTENIMIENTO } = require('../utils/mantenimiento.utils');
 const { MANTENIMIENTO_INTERVALO_KM, MANTENIMIENTO_AVISO_KM } = require('../config/constants');
+const { firmarUrl, firmarImagenes } = require('../utils/firmaUploads.utils');
 
 const { ORDEN_POR_NOMBRE, MSG_PROXIMO_POR_DEBAJO, veFlota, veIncidencias, INCIDENCIAS_ABIERTAS, fetchComentarios, kmDeMantenimiento, aplicarProximoMantenimiento }
   = require('../services/vehiculos.service');
@@ -190,7 +191,7 @@ async function getVehicle(req, res, next) {
 
     return success(res, {
       ...rows[0],
-      images,
+      images: firmarImagenes(images),
       asignaciones: {
         total:  asigTotal[0]?.total || 0,
         activa: asigActiva[0] || null,
@@ -363,7 +364,7 @@ async function getVehicleImages(req, res, next) {
       'SELECT * FROM vehicle_images WHERE vehicle_id = ? ORDER BY created_at DESC',
       [vehicleId]
     );
-    return success(res, rows);
+    return success(res, firmarImagenes(rows));
   } catch (err) {
     next(err);
   }
@@ -409,7 +410,7 @@ async function uploadImages(req, res, next) {
       id:          result.insertId,
       vehicle_id:  vehicleId,
       tipo_imagen: tipoImagen,
-      image_url:   req.processedFile.url,
+      image_url:   firmarUrl(req.processedFile.url),
       created_at:  tomadaEn,
     }, 'Imagen subida correctamente');
 
@@ -517,7 +518,7 @@ async function getVehicleHistorial(req, res, next) {
         id:          row.id,
         tipo_imagen: row.tipo_imagen,
         momento:     row.momento,
-        image_url:   row.image_url,
+        image_url:   firmarUrl(row.image_url),
         fecha:       row.foto_fecha,
         subido_por: {
           id:        row.uploader_id,

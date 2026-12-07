@@ -80,13 +80,32 @@ app.use(morgan(process.env.NODE_ENV === 'production' ? ':remote-addr - :remote-u
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Servir archivos estáticos (imágenes subidas)
+// Servir archivos estáticos (imágenes subidas), solo con URL firmada por la
+// API (src/utils/firmaUploads.utils.js). Sin firma válida, el mismo 404 que un
+// fichero inexistente. UPLOADS_FIRMA=aviso es la marcha atrás: sirve igual y
+// deja un warn (para un apuro tras el deploy, no para quedarse).
+{
+  const { firmaValida } = require('./src/utils/firmaUploads.utils');
+  let ultimoAviso = 0;
+  app.use('/uploads', (req, res, next) => {
+    if (firmaValida(req.baseUrl + req.path, req.query.e, req.query.s)) return next();
+    if (process.env.UPLOADS_FIRMA === 'aviso') {
+      if (Date.now() - ultimoAviso > 60_000) {
+        ultimoAviso = Date.now();
+        logger.warn('Foto de /uploads pedida sin firma válida (UPLOADS_FIRMA=aviso: se sirve igual)');
+      }
+      return next();
+    }
+    return res.status(404).json({ success: false, message: `Ruta no encontrada: ${req.method} ${req.originalUrl}` });
+  });
+}
 app.use('/uploads', express.static(
   path.join(__dirname, process.env.UPLOADS_DIR || 'uploads'),
   {
-    maxAge:    '7d',
+    maxAge:    '1d',
     setHeaders: (res) => {
-      res.setHeader('Cache-Control', 'public, max-age=604800');
+      // private: la foto es de la empresa, que no la guarde ningún proxy.
+      res.setHeader('Cache-Control', 'private, max-age=86400');
       res.setHeader('X-Content-Type-Options', 'nosniff');
     },
   }

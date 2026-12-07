@@ -24,6 +24,7 @@ const jornadasSrv                = require('../services/jornadas.service');
 const materialGastado            = require('../services/materialGastado.service');
 const revisionMaterial           = require('../services/revisionMaterial.service');
 const { huboGastoMaterial }     = require('../utils/gastoMaterial');
+const { firmarUrl }             = require('../utils/firmaUploads.utils');
 const { marcarFinEventoEnBase, esDeRevision, veRevisionFinEvento, SQL_REVISAR_FIN_EVENTO, paramsRevisarFinEvento } = require('../services/revisionFinEvento.service');
 const { getProgreso, getAsignacionCompleta, fueraDelTrabajo, insertarAsignacion, leerMiembros, usuariosNoValidos, guardarMiembros,
   buscarSolapes, buscarVehiculoOcupado, rolEnAsignacion, esCoordinador, puedeOperar, vehiculoYaEnTrabajo,
@@ -1547,7 +1548,7 @@ async function uploadEvidencia(req, res, next) {
 
     return success(res, {
       id:          imageId,
-      image_url:   imageUrl,
+      image_url:   firmarUrl(imageUrl),
       tipo_imagen,
       momento,
       asignacion_id: asig.id,

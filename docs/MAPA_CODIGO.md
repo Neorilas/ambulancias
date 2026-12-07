@@ -53,7 +53,7 @@ se retiró (§6.2, §7).
 
 ### 2.1 Cadena de una petición
 
-`server.js` → helmet/cors/compress/morgan/json → `/uploads` estático →
+`server.js` → helmet/cors/compress/morgan/json → `/uploads` estático (solo con URL firmada, §8 «fotos») →
 `routes/index.js` (aplica `apiLimiter` y `exigirVersionMinima` (§2.3), monta `/auth /users /vehicles /trabajos
 /asignaciones /admin /features /push /flota /informes /facturas /almacen /reposicion /chat`) → `routes/*.routes.js` (middleware por ruta) →
 `controllers/*.controller.js` → `config/database.js` (`query`) → MySQL.
@@ -781,7 +781,8 @@ El texto del PDF se rehace por posición (renglones), agrupando por altura con t
   importaría si se añade un proveedor que sí los adjunte.
 
 **El PDF va dentro de la BD (`facturas.contenido`, MEDIUMBLOB), no en
-`uploads/`.** `/uploads` se sirve estático y sin sesión (son las fotos): una
+`uploads/`.** `/uploads` se sirve estático y sin sesión (son las fotos; desde
+v10.4.0 con firma caducable, pero quien tenga la URL la abre un día): una
 factura ahí quedaría a una URL de cualquiera. **Desde el 2026-12-06 el PDF
 no va en el dump diario** (era ~80 % de cada dump y Drive los guardaba
 todos cada noche): el dump lleva las filas de `facturas` con `contenido`
@@ -3665,6 +3666,7 @@ El `personal` de las asignaciones es el EQUIPO de la ambulancia: en BD sigue `pe
 | Colores grises o un fondo de panel | Si debe seguir el tema oscuro: variables de `index.css` (`:root` y `html[data-tema="oscuro"]`) + escalas de `tailwind.config.js`; paneles con `bg-superficie`. Reiniciar `npm run dev` tras tocar la config (§3.4 «Tema oscuro») |
 | Las facturas (un campo, quién las ve, el popup de subida) | Backend: `facturas.controller` (`COLUMNAS` + `DESDE`, nunca `SELECT *`) y `facturas.routes` (`ocultarSinPermiso`). Frontend: `components/facturas/SubirFactura.jsx` lo usan **dos sitios**, la pantalla `Facturas` (proveedores) y la ficha del vehículo (`TabRevisiones`, mantenimiento, cargado con `lazy()`); lo compartido en `utils/facturas.js`. Quién las ve en la ficha va por permiso (`veFacturas` en `VehicleHistory`, `ver_facturas`), igual que el backend. Un chunk nuevo solo de administración, a `globIgnores` de `vite.config.js` (§2.8) |
 | La revisión de material (v50: lista, qué bloquea, dónde se ve) | `revision_material_productos` (migración nueva para cambiar la lista) → `services/revisionMaterial.service.js` (`normalizarRevision`, `exigeRevision`, `revisionInicioPendiente`) → `asignaciones.controller` (`registrarRevisionInicio`, `productosRevision`, guardas en `registrarLlegada`/`iniciarJornada`/`finalizarAsignacion`, candado de `updateAsignacion`, `getAsignacionCompleta`, `listAsignaciones` → `material_faltas`) + `trabajos.controller` (`leerAsignacionesDelTrabajo`, `listTrabajos` → `asignaciones_falta_material`) + `vehicles.controller.listVehicles` (`material_faltan`) + las tres marcas cuentan solo `repuesto_at IS NULL` (v51) y se quitan en `reposicion.controller` (`listFaltas`, `cambiarMarcaFalta`, contador) → bloque «Falta en la revisión» de `Reposicion.jsx` + `ResumenRevisionMaterial` (repuesto/pendiente) + `avisosAsignacion.avisarFaltaMaterial` → `components/asignaciones/RevisionMaterial.jsx` + `utils/revisionMaterial.js` → `InicioAsignacion` (`seccionesInicio`), `FinalizacionAsignacion` (paso `revision`), `AsignacionDetalle` → `pasosAsignacion`/`textoEstadoAmbulancia`/`siguientePaso` → `AsignacionList`/`TrabajoList`/`VehicleList` (marca «Falta material») → `ACTION_LABEL` de `AdminPanel`. Tipos excluidos: `TIPOS_TRABAJO_SIN_REVISION_MATERIAL` (§6.1) |
+| Una respuesta de la API que devuelve fotos (`image_url`) | Firmarla al responder con `firmarUrl`/`firmarImagenes` de `utils/firmaUploads.utils.js`, **nunca** al guardar (la BD guarda la ruta limpia; `retencion.service` y `deleteFile` la usan para borrar). Hoy firman: `vehicles.controller` (ficha `images`, `getVehicleImages`, subida, historial `fotos`), `asignaciones.controller` (subida de evidencia) y `asignaciones.service` (`evidencias`). Una ruta nueva que se olvide de firmar da fotos rotas (404), no fuga. `server.js` responde 404 a `/uploads` sin `?e=&s=` válidos; `UPLOADS_FIRMA=aviso` en el `.env` es la marcha atrás de urgencia. El SW (`sw.js`, `images-cache`) guarda la foto con clave **sin** la query |
 | Un tipo de foto obligatoria | `backend/config/constants.js` **y** `frontend/utils/constants.js`; `CameraCapture`; `asignaciones.controller` (`getProgreso`, `finalizarAsignacion`); posiblemente ENUM `vehicle_images.tipo_imagen` (migración); `PERFIL_POR_TIPO` (`calidadFoto.js`) si necesita otro criterio de luz y `TIPOS_CON_ENCUADRE` (`encuadreVehiculo.js`) si es una vista exterior de la ambulancia (lo vigila `scripts/espejos.test.mjs`) |
 | Una regla que comparten backend y frontend (una constante, un umbral, una validación copiada) | Las dos copias: backend `config/constants.js` (o su `utils/*.utils.js`) **y** frontend `utils/constants.js` (o su `utils/*.js`) → **un caso en `scripts/espejos.test.mjs`** que importe las dos y las compare (datos con `deepEqual`; funciones con una batería de casos). Se corre con `node --test scripts/espejos.test.mjs` desde la raíz y en CI en los dos workflows (job `comprobar` del backend y `build` del frontend): si una copia se mueve sola, no se despliega ninguno de los dos. **Trampa:** el test va sin `npm ci`, así que solo puede importar módulos puros. En el backend, nada que acabe en `config/database`, `logger.utils` o un paquete (los controladores y casi todos los servicios quedan fuera); en el frontend, nada que importe `dateUtils.js` (date-fns) o React. Si la regla vive ahí, su dato se lleva a los `constants.js` y el módulo lo reexporta (como `MAX_TRAMOS` y `FLOTA_ESTADOS`), o la función pura a un util sin dependencias. Una diferencia que se quiera mantener se escribe en el test como «diferencia conocida», con el porqué. **Fuera del test hoy:** `finEventoPrevisto` y `rolEnAsignacion` (el lado backend está en `asignaciones.controller`), y el comportamiento de `errorHorario` frente a `leerHorario` (solo se compara `MAX_TRAMOS`) |
 | Un tipo de trabajo nuevo | Migración del ENUM `trabajos.tipo` (como v49, §4) → `TRABAJO_TIPOS` en backend `config/constants.js` (lo valida `trabajos.routes.js`) **y** `TRABAJO_TIPOS` + `TIPO_LABELS` en frontend `utils/constants.js`, en el mismo orden (es el de las `<option>`). Las `<option>` de `TrabajoForm` y del filtro de `TrabajoList` salen solas. Decidir si lleva revisión de material (`TIPOS_TRABAJO_SIN_REVISION_MATERIAL`, solo backend). Si falta un lado o un texto, `scripts/espejos.test.mjs` se pone en rojo |
@@ -3917,6 +3919,18 @@ en ese `.htaccess`, que cubre también manifest, iconos y assets, y
 `mod_headers`. **Trampa: no bloquear `/app/` en el robots.txt del
 WordPress** (lo edita Yoast): si Google no puede rastrearla, no ve el
 `noindex` y puede seguir listando la URL sin contenido.
+**Acciones de terceros fijadas por SHA y huella del servidor (2026-12-07, hardening T7).**
+Todo `uses:` de `.github/workflows/` va por SHA completo con la etiqueta en
+comentario: una etiqueta se puede mover y la acción `appleboy/*` recibe la
+clave root del Hetzner. Para subir de versión: resolver el SHA de la etiqueta
+(`gh api repos/<dueño>/<acción>/git/ref/tags/<tag>`, y si es tag anotado su
+`object.sha`). Las `appleboy/*` llevan `fingerprint: secrets.HETZNER_HOST_FINGERPRINT`
+(formato `SHA256:…`); **con el secreto vacío la acción no comprueba nada**, así
+que hasta crearlo sigue como antes. Trampa: la huella es de la clave que
+negocia el cliente Go de la acción, no necesariamente la ed25519; si el deploy
+falla con «fingerprint mismatch», probar con la ECDSA (`ssh-keyscan -t ecdsa`).
+El plan entero (no en git, el repo es público): `docs/planes/hardening-iso-soc2.md`.
+
 **El despliegue a PRE está detrás de la variable de repositorio `PRE_ACTIVO`**:
 si no vale `true`, el job `destino` marca `activo=false` y los jobs de deploy se
 saltan con un aviso en el resumen del run, en vez de morir en rojo por el
