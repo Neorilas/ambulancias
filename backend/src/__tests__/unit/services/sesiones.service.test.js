@@ -92,14 +92,25 @@ describe('sesiones.service', () => {
       expect(aviso.tag).toBe('sesion-robada-3');
     });
 
-    it('si el sucesor no se usó, el aviso apunta a que puede ser solo cobertura', async () => {
-      mockDb({ sucesorRevocado: 0 });
-      await tratarReuso(fila());
-      expect(push.notificarSuperadmins.mock.calls[0][0].cuerpo).toContain('mala cobertura');
+    it('si el sucesor no se usó (respuesta perdida): revoca solo el sucesor, audita y no avisa ni cierra el resto', async () => {
+      mockDb({ sucesorRevocado: 0, revocados: 1 });
+      const r = await tratarReuso(fila({ revoked_at: hace(3 * 3600 * 1000) }), { ip: '3.3.3.3' });
+
+      expect(r).toBe('sucesor_revocado');
+      const updates = query.mock.calls.filter(([sql]) => sql.startsWith('UPDATE refresh_tokens'));
+      expect(updates).toHaveLength(1);
+      expect(updates[0][0]).toContain('WHERE id = ? AND revoked = 0');
+      expect(updates[0][0]).not.toContain('user_id');
+      expect(updates[0][1]).toEqual([AHORA, 8]);
+      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'refresh_reutilizado',
+        details: expect.objectContaining({ sucesor_usado: false, avisado: false, sesiones_revocadas: 1 }),
+      }));
+      expect(push.notificarSuperadmins).not.toHaveBeenCalled();
     });
 
     it('agrupa: con otro aviso del mismo usuario en 24 h solo audita, sin push', async () => {
-      mockDb({ avisosPrevios: 1 });
+      mockDb({ avisosPrevios: 1, sucesorRevocado: 1 });
       const r = await tratarReuso(fila());
       expect(r).toBe('revocada');
       const previo = query.mock.calls.find(([sql]) => sql.includes('FROM audit_logs'));

@@ -250,11 +250,17 @@ presentar uno **rotado**:
   Es el reintento del móvil cuya respuesta de refresh se perdió por cobertura
   (§3.4, «caso aceptado»): sin el margen echaríamos a todas sus sesiones y
   saltaría la alarma con cada túnel.
-- **Pasado el margen**: se revocan **todos** los refresh activos del usuario
-  (todas sus sesiones, también la buena; el access token sigue valiendo hasta
-  15 min), `logAudit('refresh_reutilizado')` con `sucesor_usado` (¿se llegó a
-  usar el token que sustituyó al reutilizado? Si no, lo más probable es
-  cobertura, no robo) y **push a los superadmin**, uno por usuario cada
+- **Pasado el margen y el sucesor sin usar** (el token que sustituyó al
+  reutilizado nunca se ha presentado): casi seguro una respuesta perdida por
+  cobertura que se reintenta tarde (túnel, app en segundo plano). Se revoca
+  **solo el sucesor** huérfano, se audita (`sucesor_usado: false`) y **ni se
+  avisa ni se cierran las demás sesiones**. Si quien rotó primero fue un
+  ladrón, el sucesor es el suyo y también queda fuera. Antes de la revisión
+  del 2026-12-07 se revocaba todo y un técnico podía perder la sesión.
+- **Pasado el margen y el sucesor ya usado** (dos dispositivos con la misma
+  sesión): se revocan **todos** los refresh activos del usuario (también la
+  buena; el access token sigue valiendo hasta 15 min),
+  `logAudit('refresh_reutilizado')` y **push a los superadmin**, uno por usuario cada
   `HORAS_AGRUPAR_AVISO` (24 h; el agrupado se mira en `audit_logs`, así
   sobrevive a reinicios). El 401 es el mismo en los dos casos.
 - **Trampa:** solo cuenta un token con `rotado_a`. Uno revocado por logout,
