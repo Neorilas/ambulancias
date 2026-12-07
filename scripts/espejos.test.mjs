@@ -36,12 +36,14 @@ const bMap = requireBack('./src/utils/mapas.utils.js');
 const bMat = requireBack('./src/utils/matricula.utils.js');
 const bFlo = requireBack('./src/utils/flota.utils.js');
 const bRol = requireBack('./src/middleware/roles.middleware.js');
+const bCmp = requireBack('./src/services/comprobacionesFin.service.js');
 
 const fC   = await front('utils/constants.js');
 const fKm  = await front('utils/kmUtils.js');
 const fMot = await front('utils/motivo.js');
 const fMap = await front('utils/mapas.js');
 const fMat = await front('utils/matricula.js');
+const fCmp = await front('utils/comprobacionesFin.js');
 
 const ordenado = (lista) => [...lista].sort();
 const claves = (tipos) => tipos.map(t => t.key);
@@ -187,4 +189,21 @@ describe('matrícula', () => {
   // MENSAJE_FORMATO no se compara: cada lado lo escribe para su sitio
   // («va en el campo de arriba» en el formulario, «en el campo Nombre» en la API).
   // extraerMatricula y estaCruzado son solo del backend (lo dice matricula.utils.js).
+});
+
+// Comprobaciones al dejar la ambulancia (v62): lo que la pantalla da por
+// completo y manda tiene que pasar la validación de la API.
+describe('comprobaciones al dejar la ambulancia', () => {
+  test('mismas claves comunes y por sitio', () => {
+    assert.deepEqual(claves(fCmp.COMPROBACIONES_COMUNES), bCmp.COMUNES);
+    assert.deepEqual(Object.fromEntries(Object.entries(fCmp.SITIOS_APARCADA).map(([k, s]) => [k, s.casilla.key])), bCmp.POR_SITIO);
+  });
+  for (const sitio of Object.keys(fCmp.SITIOS_APARCADA)) {
+    test(`todo marcado en ${sitio}: la API lo acepta`, () => {
+      const marcadas = Object.fromEntries(fCmp.casillasDe({ aparcada: sitio }).map(c => [c.key, true]));
+      const valor = { aparcada: sitio, marcadas };
+      assert.equal(fCmp.comprobacionesListas(valor), true);
+      assert.equal(bCmp.normalizarComprobaciones(fCmp.cuerpoComprobaciones(valor)).error, undefined);
+    });
+  }
 });

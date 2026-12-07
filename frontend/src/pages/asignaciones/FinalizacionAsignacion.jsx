@@ -10,6 +10,8 @@ import { finEventoPrevisto } from '../../utils/trabajos.js';
 import MaterialGastado from '../../components/asignaciones/MaterialGastado.jsx';
 import { MATERIAL_VACIO, materialCompleto, textoMaterial, cuerpoMaterial } from '../../utils/materialGastado.js';
 import RevisionMaterial from '../../components/asignaciones/RevisionMaterial.jsx';
+import ComprobacionesFin from '../../components/asignaciones/ComprobacionesFin.jsx';
+import { COMPROBACIONES_VACIAS, comprobacionesListas, cuerpoComprobaciones } from '../../utils/comprobacionesFin.js';
 import {
   revisionVacia, revisionLista, cuerpoRevision, faltanDe, revisionInicioPendiente,
 } from '../../utils/revisionMaterial.js';
@@ -48,6 +50,9 @@ async function trabajoQuePuedoCerrar(trabajoId) {
  *                 colgando de una asignación sin cerrar.
  *   3. exterior — 4 caras del vehículo (orden libre)
  *   4. km       — foto del cuadro + kilómetros finales
+ *   4b. comprobaciones — al dejar la ambulancia (v62): basura, luces,
+ *                 climatización, nave/calle y enchufada/cortacorrientes.
+ *                 Todas marcadas para seguir. Solo con ambulancia.
  *   5. incidencias — golpes o siniestros NUEVOS durante el trabajo (fotos
  *                 opcionales + descripción), como el último paso del inicio.
  *                 Solo con ambulancia. Lo ya reseñado al inicio no se repite.
@@ -107,6 +112,8 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
   const [productosRev, setProductosRev] = useState([]);
   const [intentoRev, setIntentoRev] = useState(false);
   const revisionOk = !conRevision || revisionLista(revision, productosRev);
+  // Comprobaciones al dejar la ambulancia (v62)
+  const [comprobaciones, setComprobaciones] = useState(COMPROBACIONES_VACIAS);
   const [uploading, setUploading] = useState(false);
   const [progress,  setProgress]  = useState({});
   // Fotos ya subidas, guardadas por File. Si el cierre falla a mitad (red mala,
@@ -157,6 +164,8 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
         subtitulo: 'Las cuatro caras del vehículo (orden libre)', fotos: IMAGEN_TIPOS_FIN_EXTERIOR },
       { id: 'km', tipo: 'km', titulo: 'Kilometraje',
         subtitulo: 'Foto del cuadro y kilómetros finales' },
+      { id: 'comprobaciones', tipo: 'comprobaciones', titulo: 'Al dejar la ambulancia',
+        subtitulo: 'Marca lo que ya está hecho' },
       { id: 'incidencias', tipo: 'incidencias', titulo: 'Incidencias',
         subtitulo: 'Golpes o siniestros nuevos durante este trabajo' },
     );
@@ -272,6 +281,7 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
         motivo_fin: pideMotivo ? motivo.trim() : null,
         ...cuerpoMaterial(material),
         ...(conRevision ? { revision_material: cuerpoRevision(revision, productosRev) } : {}),
+        ...(sinAmbulancia ? {} : { comprobaciones_fin: cuerpoComprobaciones(comprobaciones) }),
       });
       notify.success('Asignación finalizada correctamente');
       const trabajo = await trabajoQuePuedoCerrar(asignacion.trabajo_id);
@@ -484,6 +494,23 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
     );
   }
 
+  // ── Sección: comprobaciones al dejar la ambulancia (v62) ────
+  if (seccion.tipo === 'comprobaciones') {
+    return (
+      <div className="space-y-6">
+        <Header />
+        <ComprobacionesFin valor={comprobaciones} onChange={setComprobaciones} />
+        <div className="flex gap-3">
+          <BotonVolver />
+          <button
+            onClick={() => setStep(step + 1)} disabled={!comprobacionesListas(comprobaciones)}
+            className="btn-primary flex-1"
+          >Siguiente →</button>
+        </div>
+      </div>
+    );
+  }
+
   // ── Sección: incidencias nuevas ─────────────────────────────
   // Igual que el último paso del inicio, pero solo para lo que ha pasado
   // DURANTE el trabajo: lo reseñado al inicio ya está registrado.
@@ -664,6 +691,12 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
           </span>
         </div>
         <div className="flex justify-between">
+          <span className="text-neutral-500">Aparcada</span>
+          <span className="font-medium" data-testid="resumen-aparcada">
+            {comprobaciones.aparcada === 'nave' ? 'en la nave' : comprobaciones.aparcada === 'calle' ? 'en la calle' : '—'}
+          </span>
+        </div>
+        <div className="flex justify-between">
           <span className="text-neutral-500">Incidencias nuevas</span>
           <span className={`font-medium ${hayInc ? 'text-warn-600' : ''}`} data-testid="resumen-incidencia">
             {hayInc ? `sí${incFotos.length ? ` (${incFotos.length} foto${incFotos.length === 1 ? '' : 's'})` : ''}` : 'no'}
@@ -693,7 +726,7 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
       </div>
       <div className="flex gap-3">
         <button onClick={() => setStep(step - 1)} className="btn-secondary flex-1" disabled={uploading}>← Atrás</button>
-        <button onClick={handleFinalizar} className="btn-primary flex-1" disabled={uploading || !materialListo || !revisionOk}>
+        <button onClick={handleFinalizar} className="btn-primary flex-1" disabled={uploading || !materialListo || !revisionOk || (!sinAmbulancia && !comprobacionesListas(comprobaciones))}>
           {uploading ? 'Enviando…' : 'Finalizar asignación'}
         </button>
       </div>

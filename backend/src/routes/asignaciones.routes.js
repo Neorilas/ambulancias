@@ -196,6 +196,9 @@ router.post('/:id/finalizar',
     body('revision_material.items.*.producto_id').optional().isInt({ min: 1 }),
     body('revision_material.items.*.presente').optional().isBoolean({ strict: true }),
     body('revision_material.nota').optional({ nullable: true }).isString().isLength({ max: 2000 }),
+    // Comprobaciones al dejar la ambulancia (v62): las exige y valida el
+    // controlador (comprobacionesFin.service); aquí solo la forma.
+    body('comprobaciones_fin').optional({ nullable: true }).isObject(),
   ],
   handleValidation,
   ctrl.finalizarAsignacion

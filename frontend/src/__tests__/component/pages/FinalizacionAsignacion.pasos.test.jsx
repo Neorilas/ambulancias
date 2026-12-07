@@ -48,6 +48,18 @@ const km = (valor = '1200') => {
   fireEvent.change(screen.getByPlaceholderText('Mín. 1000'), { target: { value: valor } });
   pulsar(/Siguiente/);
 };
+// Paso «Al dejar la ambulancia» (v62): las tres casillas, el sitio y la suya
+const marcarComunes = () => {
+  for (const n of ['Basura retirada', 'Luces de cruce y de la cabina asistencial apagadas', 'A/A o calefacción apagada']) {
+    fireEvent.click(screen.getByRole('checkbox', { name: n }));
+  }
+};
+const comprobar = (sitio = 'nave') => {
+  marcarComunes();
+  pulsar(sitio === 'nave' ? 'En la nave' : 'En la calle');
+  fireEvent.click(screen.getByRole('checkbox', { name: sitio === 'nave' ? 'Enchufada' : 'Cortacorrientes quitado' }));
+  pulsar(/Siguiente/);
+};
 // Paso de incidencias nuevas: sin nada que reportar
 const sinIncidencias = () => pulsar(/Siguiente/);
 
@@ -105,6 +117,7 @@ describe('FinalizacionAsignacion — pasos y bloqueos', () => {
     sinMaterial();
     fotosExterior();
     km('1200');
+    comprobar();
     sinIncidencias();
     expect(screen.getByText(/^1[.,]?200 km$/)).toBeInTheDocument();
     expect(screen.getByText('5 / 5')).toBeInTheDocument();
@@ -115,7 +128,7 @@ describe('FinalizacionAsignacion — pasos y bloqueos', () => {
   });
 
   describe('motivo de fin anticipado', () => {
-    const hastaMotivo = () => { sinMaterial(); fotosExterior(); km(); sinIncidencias(); };
+    const hastaMotivo = () => { sinMaterial(); fotosExterior(); km(); comprobar(); sinIncidencias(); };
 
     it('pide el motivo: corto o repetido da su aviso, el aviso se borra al teclear y «Atrás» vuelve', () => {
       montar(FUTURA);
@@ -147,20 +160,20 @@ describe('FinalizacionAsignacion — pasos y bloqueos', () => {
 
     it('si el reloj del servidor dice que aún es pronto, se añade el paso del motivo sin repetir fotos', async () => {
       montar(PASADA);
-      sinMaterial(); fotosExterior(); km(); sinIncidencias();
+      sinMaterial(); fotosExterior(); km(); comprobar(); sinIncidencias();
       asignacionesService.finalizar.mockRejectedValueOnce(
         { response: { status: 400, data: { message: 'Indica el motivo', errors: [{ field: 'motivo_fin' }] } } });
       pulsar('Finalizar asignación');
       expect(await screen.findByText('Indica el motivo')).toBeInTheDocument();
       // Se añadió el paso y el asistente se queda justo en él (antes del resumen)
-      expect(screen.getByText(/Paso 5 de 6/)).toBeInTheDocument();
+      expect(screen.getByText(/Paso 6 de 7/)).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Motivo de finalización anticipada' })).toBeInTheDocument();
       expect(asignacionesService.uploadEvidencia).toHaveBeenCalledTimes(5);
     });
   });
 
   describe('incidencias nuevas al cierre', () => {
-    const hastaIncidencias = () => { montar(); sinMaterial(); fotosExterior(); km(); };
+    const hastaIncidencias = () => { montar(); sinMaterial(); fotosExterior(); km(); comprobar(); };
 
     it('avisa de que solo son las nuevas; sin reportar no registra nada', async () => {
       hastaIncidencias();
@@ -228,8 +241,49 @@ describe('FinalizacionAsignacion — pasos y bloqueos', () => {
       sinMaterial();
       fireEvent.click(await screen.findByRole('checkbox', { name: 'Pulsi' }));
       pulsar(/Siguiente/);
-      fotosExterior(); km(); sinIncidencias();
+      fotosExterior(); km(); comprobar(); sinIncidencias();
       expect(screen.getByTestId('resumen-revision-material')).toHaveTextContent('todo presente');
+    });
+  });
+
+  // v62: comprobaciones al dejar la ambulancia, entre el km y las incidencias
+  describe('al dejar la ambulancia', () => {
+    const hastaComprobaciones = () => { montar(); sinMaterial(); fotosExterior(); km(); };
+
+    it('va tras el kilometraje y no deja seguir hasta marcarlo todo; la casilla depende del sitio', () => {
+      hastaComprobaciones();
+      expect(screen.getByRole('heading', { name: 'Al dejar la ambulancia' })).toBeInTheDocument();
+      const siguiente = () => screen.getByRole('button', { name: /Siguiente/ });
+      expect(siguiente()).toBeDisabled();
+      marcarComunes();
+      expect(siguiente()).toBeDisabled();           // falta nave o calle
+      expect(screen.queryByRole('checkbox', { name: 'Enchufada' })).not.toBeInTheDocument();
+      pulsar('En la nave');
+      expect(screen.queryByRole('checkbox', { name: 'Cortacorrientes quitado' })).not.toBeInTheDocument();
+      expect(siguiente()).toBeDisabled();           // falta enchufada
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Enchufada' }));
+      expect(siguiente()).not.toBeDisabled();
+      pulsar('En la calle');                        // cambia de sitio: la otra casilla, sin marcar
+      expect(screen.queryByRole('checkbox', { name: 'Enchufada' })).not.toBeInTheDocument();
+      expect(siguiente()).toBeDisabled();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Cortacorrientes quitado' }));
+      pulsar(/Siguiente/);
+      expect(screen.getByRole('heading', { name: 'Incidencias' })).toBeInTheDocument();
+      pulsar(/Atrás/);
+      expect(screen.getByRole('heading', { name: 'Al dejar la ambulancia' })).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Cortacorrientes quitado' })).toBeChecked();
+    });
+
+    it('manda solo lo del sitio elegido y el resumen dice dónde queda', async () => {
+      hastaComprobaciones();
+      comprobar('calle');
+      sinIncidencias();
+      expect(screen.getByTestId('resumen-aparcada')).toHaveTextContent('en la calle');
+      pulsar('Finalizar asignación');
+      await waitFor(() => expect(asignacionesService.finalizar).toHaveBeenCalled());
+      expect(asignacionesService.finalizar.mock.calls[0][1].comprobaciones_fin).toEqual({
+        aparcada: 'calle', basura: true, luces: true, climatizacion: true, cortacorrientes: true,
+      });
     });
   });
 });
