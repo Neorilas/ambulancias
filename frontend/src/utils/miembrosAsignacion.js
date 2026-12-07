@@ -23,12 +23,24 @@ export function idsElegidos(lista) {
  * Usuarios que se pueden ofrecer en una fila: los activos que no estén ya en
  * NINGUNA de las dos listas, salvo el que ocupa esa misma fila (si no, el
  * combobox no podría mostrar su propio valor).
+ * Salen por orden alfabético de nombre (y apellidos para desempatar): el
+ * backend los manda en otro orden y el desplegable debe ir por nombre
+ * (pedido 2026-12-07).
  */
 export function usuariosDisponibles(users, ocupados, propio) {
   const fuera   = new Set(idsElegidos(ocupados));
   const propioN = parseInt(propio, 10);
-  return (users || []).filter(u =>
-    u.id === propioN || (u.activo !== false && u.activo !== 0 && !fuera.has(u.id)));
+  return (users || [])
+    .filter(u => u.id === propioN || (u.activo !== false && u.activo !== 0 && !fuera.has(u.id)))
+    .sort(porNombre);
+}
+
+const COLLATOR = new Intl.Collator('es', { sensitivity: 'base' });
+
+/** Orden alfabético por nombre y, a igualdad, por apellidos (sin mirar tildes ni mayúsculas). */
+export function porNombre(a, b) {
+  return COLLATOR.compare(a?.nombre || '', b?.nombre || '')
+    || COLLATOR.compare(a?.apellidos || '', b?.apellidos || '');
 }
 
 /** Estado inicial del formulario a partir de una asignación completa (o ninguna). */

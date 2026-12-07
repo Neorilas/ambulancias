@@ -22,7 +22,17 @@ describe('miembrosAsignacion', () => {
       expect(usuariosDisponibles(USERS, [1, 3], '').map(u => u.id)).toEqual([2]);
     });
     it('la fila conserva a su propio usuario', () => {
-      expect(usuariosDisponibles(USERS, [1, 3], 3).map(u => u.id)).toEqual([2, 3]);
+      expect(usuariosDisponibles(USERS, [1, 3], 3).map(u => u.id)).toEqual([3, 2]);
+    });
+    it('salen por orden alfabético de nombre, sin mirar tildes ni mayúsculas, y desempata por apellidos', () => {
+      const users = [
+        { id: 1, nombre: 'Óscar', apellidos: 'Gil', activo: 1 },
+        { id: 2, nombre: 'ana',   apellidos: 'Ruiz', activo: 1 },
+        { id: 3, nombre: 'Luis',  apellidos: 'Paz', activo: 1 },
+        { id: 4, nombre: 'Ana',   apellidos: 'Martín', activo: 1 },
+        { id: 5, nombre: 'Beatriz', apellidos: 'Sol', activo: 1 },
+      ];
+      expect(usuariosDisponibles(users, [], '').map(u => u.id)).toEqual([4, 2, 5, 3, 1]);
     });
     it('no ofrece usuarios inactivos', () => {
       expect(usuariosDisponibles(USERS, [], '').map(u => u.id)).not.toContain(4);
