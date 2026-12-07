@@ -66,4 +66,23 @@ describe('TabAnonimizacion', () => {
     render(<TabAnonimizacion />);
     await waitFor(() => expect(notify.error).toHaveBeenCalledWith('Error al cargar la anonimización'));
   });
+
+  it('en Usuarios no ocupa sitio sin avisados ni si falla, y sin aviso de error', async () => {
+    adminService.anonimizacion.mockResolvedValueOnce({ ...DATOS, usuarios: [] });
+    const { container, unmount } = render(<TabAnonimizacion enUsuarios />);
+    await waitFor(() => expect(adminService.anonimizacion).toHaveBeenCalled());
+    expect(container).toBeEmptyDOMElement();
+    unmount();
+    adminService.anonimizacion.mockRejectedValueOnce(new Error('x'));
+    const r2 = render(<TabAnonimizacion enUsuarios />);
+    await waitFor(() => expect(adminService.anonimizacion).toHaveBeenCalledTimes(2));
+    expect(r2.container).toBeEmptyDOMElement();
+    expect(notify.error).not.toHaveBeenCalled();
+  });
+
+  it('en Usuarios con avisados se ve la lista', async () => {
+    adminService.anonimizacion.mockResolvedValue(DATOS);
+    render(<TabAnonimizacion enUsuarios />);
+    expect(await screen.findByText(/Ana Ruiz/)).toBeInTheDocument();
+  });
 });

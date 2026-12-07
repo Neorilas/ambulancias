@@ -8,6 +8,7 @@ import ConfirmDialog from '../../components/common/ConfirmDialog.jsx';
 import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
 import UserForm from './UserForm.jsx';
 import ResetPasswordModal from './ResetPasswordModal.jsx';
+import TabAnonimizacion from '../../components/admin/TabAnonimizacion.jsx';
 import { ROLES, ROL_LABELS, PERMISSIONS, labelRol } from '../../utils/constants.js';
 
 // Valor del filtro «Sin rol». Mismo literal que ROL_FILTRO_NINGUNO en
@@ -155,6 +156,9 @@ export default function UserList() {
           </button>
         )}
       </div>
+
+      {/* Empleados de baja a punto de anonimizarse (§6.5): solo si hay alguno */}
+      {puedeAdministrar && <TabAnonimizacion enUsuarios />}
 
       {/* Buscador y filtro por rol */}
       <div className="flex flex-col sm:flex-row gap-2">

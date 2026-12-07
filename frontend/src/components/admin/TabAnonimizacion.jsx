@@ -1,10 +1,14 @@
 /**
- * TabAnonimizacion.jsx — pestaña del panel superadmin (mapa §6.5).
+ * TabAnonimizacion.jsx — pestaña del panel superadmin y bloque de la
+ * pantalla Usuarios para administradores (mapa §6.5).
  *
  * Empleados de baja que ya tienen el aviso de anonimización: la tarea
  * `anonimizacion_empleados` les vacía DNI, email, teléfono, dirección,
  * usuario y contraseña en la fecha prevista (se quedan nombre y apellidos).
  * «Conservar» aplaza el plazo; sin respuesta, se anonimiza. Es irreversible.
+ *
+ * `enUsuarios`: dentro de /usuarios no ocupa sitio si no hay nadie avisado
+ * (ni mientras carga, ni si falla la carga: la lista de usuarios manda).
  */
 import React, { useState, useEffect } from 'react';
 import { adminService } from '../../services/admin.service.js';
@@ -12,7 +16,7 @@ import { useNotification } from '../../context/NotificationContext.jsx';
 import { PageLoading } from '../common/LoadingSpinner.jsx';
 import { formatDate } from '../../utils/dateUtils.js';
 
-export default function TabAnonimizacion() {
+export default function TabAnonimizacion({ enUsuarios = false }) {
   const { notify } = useNotification();
   const [datos, setDatos] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -20,7 +24,7 @@ export default function TabAnonimizacion() {
 
   const cargar = () => adminService.anonimizacion()
     .then(setDatos)
-    .catch(() => notify.error('Error al cargar la anonimización'))
+    .catch(() => { if (!enUsuarios) notify.error('Error al cargar la anonimización'); })
     .finally(() => setLoading(false));
 
   useEffect(() => { cargar(); }, []);
@@ -39,8 +43,9 @@ export default function TabAnonimizacion() {
     }
   };
 
-  if (loading) return <PageLoading />;
   const usuarios = datos?.usuarios || [];
+  if (enUsuarios && (loading || usuarios.length === 0)) return null;
+  if (loading) return <PageLoading />;
 
   return (
     <div className="space-y-4">
