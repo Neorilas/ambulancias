@@ -6,13 +6,18 @@ const { PERMISOS_POR_ROL, V4 } = require('../../helpers/permisosPorRol');
 
 const TODAS = MIGRATIONS.map(m => m.name);
 
+/** Las columnas de v58 (anonimización), que corre detrás de todas. */
+const COLUMNAS_V58 = ['users.ultimo_acceso_at', 'users.baja_at', 'users.aviso_anonimizar_at',
+                      'users.conservar_hasta', 'users.anonimizado_at'];
 /** Las columnas de v37, para los tests de «no repite» que la ejecutan de paso. */
 const COLUMNAS_V48 = ['asignaciones_libres.gasto_material', 'asignaciones_libres.material_repuesto_at',
                       'asignaciones_libres.material_repuesto_por',
                       // v50 corre detrás; para los «no repite» va con ellas
                       'asignaciones_libres.revision_material_exenta',
                       // v51 corre detrás de la v50
-                      'asignacion_revisiones_material.repuesto_at', 'asignacion_revisiones_material.repuesto_por'];
+                      'asignacion_revisiones_material.repuesto_at', 'asignacion_revisiones_material.repuesto_por',
+                      // v58 corre detrás de todas
+                      ...COLUMNAS_V58];
 const COLUMNAS_V43 = ['asignaciones_libres.solo_personal',
                       // v47 y v48 corren detrás; para los «no repite» van con ellas
                       'trabajos.aviso_cierre_olvidado_at', ...COLUMNAS_V48];
@@ -955,7 +960,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v36_facturas_mantenimiento', 'v37_mantenimiento_km', 'v38_aviso_mantenimiento_km', 'v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v36_facturas_mantenimiento', 'v37_mantenimiento_km', 'v38_aviso_mantenimiento_km', 'v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     const vehiculo = ejecutadas.find(q => q.includes('ADD COLUMN vehicle_id'));
     expect(vehiculo).toContain('ALTER TABLE facturas');
     expect(vehiculo).toContain('NULL DEFAULT NULL');
@@ -980,7 +985,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v37_mantenimiento_km', 'v38_aviso_mantenimiento_km', 'v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v37_mantenimiento_km', 'v38_aviso_mantenimiento_km', 'v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     const veh = ejecutadas.find(q => q.includes('ADD COLUMN km_proximo_mantenimiento'));
     expect(veh).toContain('ALTER TABLE vehicles');
     expect(veh).toContain('INT UNSIGNED NULL DEFAULT NULL');
@@ -1013,7 +1018,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v38_aviso_mantenimiento_km', 'v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v38_aviso_mantenimiento_km', 'v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     const col = ejecutadas.find(q => q.includes('ADD COLUMN aviso_mantenimiento_km'));
     expect(col).toContain('ALTER TABLE vehicles');
     expect(col).toContain('INT UNSIGNED NULL DEFAULT NULL');
@@ -1035,7 +1040,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     const plantilla = ejecutadas.find(q => q.includes('CREATE TABLE IF NOT EXISTS trabajo_jornadas'));
     expect(plantilla).toContain('REFERENCES trabajos(id) ON DELETE CASCADE');
     const jornadas = ejecutadas.find(q => q.includes('CREATE TABLE IF NOT EXISTS asignacion_jornadas'));
@@ -1063,7 +1068,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     expect(ejecutadas).toContain('DROP VIEW IF EXISTS v_users_roles');
     expect(ejecutadas).toContain('DROP VIEW IF EXISTS v_trabajos_activos');
     const reparto = ejecutadas.findIndex(q => q.includes('DELETE rp FROM role_permissions'));
@@ -1121,7 +1126,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     expect(ejecutadas).toContain('DROP VIEW IF EXISTS v_trabajos_activos');
     expect(ejecutadas.some(q => q.includes("DELETE FROM permissions WHERE nombre = 'access_admin'"))).toBe(true);
   });
@@ -1139,7 +1144,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     const estado = ejecutadas.find(q => q.includes('MODIFY COLUMN estado'));
     expect(estado).toContain('ALTER TABLE trabajos');
     for (const e of ['previsto', 'programado', 'activo', 'pendiente_cierre', 'finalizado', 'finalizado_anticipado']) {
@@ -1165,7 +1170,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     for (const c of ['evento_inicio', 'evento_fin']) {
       const col = ejecutadas.find(q => q.includes(`ADD COLUMN ${c}`));
       expect(col).toContain('ALTER TABLE trabajos');
@@ -1193,7 +1198,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     const col = ejecutadas.find(q => q.includes('ADD COLUMN solo_personal'));
     expect(col).toContain('ALTER TABLE asignaciones_libres');
     expect(col).toContain('NOT NULL DEFAULT 0');
@@ -1217,7 +1222,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     const productos = ejecutadas.find(q => q.includes('CREATE TABLE IF NOT EXISTS material_productos'));
     expect(productos).toContain("ENUM('producto','medicacion')");
     expect(productos).toContain('UNIQUE KEY uq_material_producto_origen (codigo_origen)');
@@ -1240,7 +1245,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     const tabla = ejecutadas.find(q => q.includes('CREATE TABLE IF NOT EXISTS asignacion_material'));
     expect(tabla).toMatch(/cantidad\s+INT UNSIGNED NOT NULL/);
     expect(tabla).toContain('REFERENCES asignaciones_libres (id) ON DELETE CASCADE');
@@ -1252,7 +1257,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     const col = ejecutadas.find(q => q.includes('ADD COLUMN aviso_cierre_olvidado_at'));
     expect(col).toContain('ALTER TABLE trabajos');
     const marca = updates.find(u => u.sql.includes('SET aviso_cierre_olvidado_at = ?'));
@@ -1285,7 +1290,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     expect(ejecutadas.some(q => q.includes('ADD COLUMN gasto_material'))).toBe(true);
     expect(ejecutadas.some(q => q.includes('ADD INDEX idx_asig_reposicion'))).toBe(true);
     const marcas = updates.filter(u => u.sql.includes('SET gasto_material = ?'))
@@ -1314,7 +1319,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     const tipo = ejecutadas.find(q => q.includes('MODIFY COLUMN tipo'));
     expect(tipo).toContain('ALTER TABLE trabajos');
     for (const t of ['traslado', 'cobertura_evento', 'botiquin', 'logistica_nave', 'otro']) {
@@ -1339,7 +1344,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     const prods = ejecutadas.find(q => q.includes('CREATE TABLE IF NOT EXISTS revision_material_productos'));
     expect(prods).toContain('UNIQUE KEY uq_rev_mat_nombre');
     const cab = ejecutadas.find(q => q.includes('CREATE TABLE IF NOT EXISTS asignacion_revisiones_material'));
@@ -1371,7 +1376,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     expect(ejecutadas.some(q => q.includes('ADD COLUMN repuesto_at DATETIME'))).toBe(true);
     const por = ejecutadas.find(q => q.includes('ADD COLUMN repuesto_por'));
     expect(por).toContain('FOREIGN KEY (repuesto_por)');
@@ -1397,7 +1402,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v52_tareas_programadas', 'v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     const tabla = ejecutadas.find(q => q.includes('tareas_programadas ('));
     expect(tabla).toContain('CREATE TABLE IF NOT EXISTS tareas_programadas');
     expect(tabla).toContain('PRIMARY KEY (nombre)');
@@ -1412,7 +1417,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos']);
+    expect(aplicadas).toEqual(['v53_chat', 'v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
     const conv = ejecutadas.find(q => q.includes('CREATE TABLE IF NOT EXISTS chat_conversaciones'));
     expect(conv).toContain('UNIQUE KEY uq_chat_trabajo (trabajo_id)');
     expect(conv).toContain('UNIQUE KEY uq_chat_empleado (empleado_id)');
@@ -1447,7 +1452,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
       const { aplicadas, fallida } = await runMigrations();
 
       expect(fallida).toBeNull();
-      expect(aplicadas).toEqual(['v55_permisos_bd', 'v57_sesiones_accesos']);
+      expect(aplicadas).toEqual(['v55_permisos_bd', 'v57_sesiones_accesos', 'v58_anonimizacion']);
       expect(ledger).toContain('v55_permisos_bd');
       expect(NUEVOS).toHaveLength(13);
       const altas = llamadas().filter(c => c.sql.startsWith('INSERT IGNORE INTO permissions'));
@@ -1536,7 +1541,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
       const { aplicadas, fallida } = await runMigrations(TODAS_LAS_MIGRACIONES);
 
       expect(fallida).toBeNull();
-      expect(aplicadas).toEqual(['v54_retirar_v25']);
+      expect(aplicadas).toEqual(['v54_retirar_v25', 'v58_anonimizacion']);
       expect(ledger).toContain('v54_retirar_v25');
       const ddl = ejecutadas.filter(q => /^(DROP|ALTER)/.test(q));
       const pos = (frag) => ddl.findIndex(q => q.includes(frag));
@@ -1583,7 +1588,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     });
 
     it('ya retirado (sin tablas ni columnas) se apunta sin ningún DROP ni ALTER', async () => {
-      const { ejecutadas, ledger } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos'] });
+      const { ejecutadas, ledger } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion'] });
       const { aplicadas, fallida } = await runMigrations(TODAS_LAS_MIGRACIONES);
 
       expect(fallida).toBeNull();
@@ -1597,7 +1602,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
   // ── v57: sesiones robadas y último acceso ─────────────────
   describe('v57_sesiones_accesos', () => {
     it('añade users.ultimo_acceso_at y refresh_tokens.rotado_a, opcionales', async () => {
-      const { ejecutadas } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v55_permisos_bd'] });
+      const { ejecutadas } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v55_permisos_bd', 'v58_anonimizacion'] });
       const { aplicadas, fallida } = await runMigrations();
 
       expect(fallida).toBeNull();
@@ -1611,7 +1616,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     });
 
     it('no repite las columnas si ya existen', async () => {
-      const { ejecutadas } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v55_permisos_bd'], columnas: COLUMNAS_V57 });
+      const { ejecutadas } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v55_permisos_bd', 'v58_anonimizacion'], columnas: COLUMNAS_V57 });
       const { fallida } = await runMigrations();
 
       expect(fallida).toBeNull();
@@ -1631,7 +1636,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
       const { aplicadas, fallida } = await runMigrations(TODAS_LAS_MIGRACIONES);
 
       expect(fallida).toBeNull();
-      expect(aplicadas).toEqual(['v56_retirar_flags_decididos']);
+      expect(aplicadas).toEqual(['v56_retirar_flags_decididos', 'v58_anonimizacion']);
       expect(ledger).toContain('v56_retirar_flags_decididos');
       const borrado = query.mock.calls.find(([sql]) => String(sql).includes('DELETE FROM app_features'));
       expect(borrado).toBeDefined();
@@ -1639,6 +1644,30 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
       expect(claves).toHaveLength(13);
       expect(claves).not.toContain('menu_chat');
       expect(claves).toEqual(expect.arrayContaining(['menu_flota', 'menu_asignaciones', 'menu_mis_trabajos']));
+    });
+  });
+
+  // ── v58: anonimización de empleados de baja (mapa §6.5) ──
+  describe('v58_anonimizacion', () => {
+    it('añade las 5 columnas DATETIME NULL a users y fecha las bajas que ya había', async () => {
+      const { ejecutadas } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v55_permisos_bd', 'v57_sesiones_accesos'] });
+      const { aplicadas, fallida } = await runMigrations();
+
+      expect(fallida).toBeNull();
+      expect(aplicadas).toEqual(['v58_anonimizacion']);
+      for (const col of ['ultimo_acceso_at', 'baja_at', 'aviso_anonimizar_at', 'conservar_hasta', 'anonimizado_at']) {
+        expect(ejecutadas).toContain(`ALTER TABLE users ADD COLUMN ${col} DATETIME NULL`);
+      }
+      const relleno = ejecutadas.find(q => q.includes('SET baja_at'));
+      expect(relleno).toMatch(/COALESCE\(deleted_at, updated_at\)/);
+      expect(relleno).toMatch(/activo = 0 AND baja_at IS NULL/);
+    });
+
+    it('no repite las columnas si ya existen', async () => {
+      const { ejecutadas } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v55_permisos_bd', 'v57_sesiones_accesos'], columnas: COLUMNAS_V58 });
+      const { fallida } = await runMigrations();
+      expect(fallida).toBeNull();
+      expect(ejecutadas.some(q => q.includes('ADD COLUMN'))).toBe(false);
     });
   });
 });

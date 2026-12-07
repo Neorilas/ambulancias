@@ -7,6 +7,7 @@
  *   - Errores: 5xx del servidor y lo que reporta la app (red, timeout, 502, JS)
  */
 import React, { useState, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { adminService } from '../services/admin.service.js';
 import { featuresService } from '../services/features.service.js';
 import { useNotification } from '../context/NotificationContext.jsx';
@@ -15,6 +16,7 @@ import { PageLoading } from '../components/common/LoadingSpinner.jsx';
 import Modal from '../components/common/Modal.jsx';
 import TabRolesPermisos from '../components/admin/TabRolesPermisos.jsx';
 import TabAccesos from '../components/admin/TabAccesos.jsx';
+import TabAnonimizacion from '../components/admin/TabAnonimizacion.jsx';
 import { formatDateTime } from '../utils/dateUtils.js';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -31,6 +33,8 @@ const ACTION_TONE = {
   delete_asignacion:   'bg-bad-500',
   delete_vehicle:      'bg-bad-500',
   delete_user:         'bg-bad-500',
+  anonimizar_usuario:  'bg-bad-500',
+  conservar_datos_usuario: 'bg-warn-500',
   delete_factura:      'bg-bad-500',
   reset_password:     'bg-warn-500',
   toggle_feature:      'bg-warn-500',
@@ -85,6 +89,9 @@ const ACTION_LABEL = {
   create_user:         'Creó un usuario',
   update_user:         'Editó un usuario',
   delete_user:         'Eliminó un usuario',
+  // La hace el sistema a los 90 días de la baja (mapa §6.5); entity_id = el usuario.
+  anonimizar_usuario:  'Anonimizó a un empleado de baja',
+  conservar_datos_usuario: 'Aplazó la anonimización de un empleado',
   reset_password:      'Reseteó una contraseña',
   // Lo hecho DURANTE la impersonación sale a nombre del usuario impersonado
   // con «(vía superadmin)» en el usuario y `impersonado_por` en los detalles.
@@ -659,17 +666,16 @@ const TABS = [
   { key: 'backups',   label: 'Backups' },
   { key: 'roles',     label: 'Roles y permisos' },
   { key: 'accesos',   label: 'Accesos' },
+  { key: 'anonimizacion', label: 'Anonimización' },
 ];
 
-// `?tab=accesos` abre esa pestaña: es adonde lleva el push de sesión robada.
-const tabInicial = () => {
-  const pedida = new URLSearchParams(window.location.search).get('tab');
-  return TABS.some(t => t.key === pedida) ? pedida : 'features';
-};
+// El push de anonimización abre /admin?tab=anonimizacion
+const tabInicial = (t) => (TABS.some(x => x.key === t) ? t : 'features');
 
 export default function AdminPanel() {
   const { notify } = useNotification();
-  const [tab,    setTab]    = useState(tabInicial);
+  const [searchParams] = useSearchParams();
+  const [tab,    setTab]    = useState(() => tabInicial(searchParams.get('tab')));
   const [stats,  setStats]  = useState(null);
   const [loading, setLoading] = useState(false);
   const [auditUserId, setAuditUserId] = useState('');
@@ -763,6 +769,7 @@ export default function AdminPanel() {
       {tab === 'backups'   && <TabBackups />}
       {tab === 'roles'     && <TabRolesPermisos />}
       {tab === 'accesos'   && <TabAccesos />}
+      {tab === 'anonimizacion' && <TabAnonimizacion />}
     </div>
   );
 }

@@ -6,6 +6,7 @@ vi.mock('../../../services/admin.service.js', () => ({
   adminService: {
     getStats: vi.fn(), listAudit: vi.fn(), listAuditUsers: vi.fn(),
     listErrors: vi.fn(), listBackups: vi.fn(), descargarBackup: vi.fn(), accesos: vi.fn(),
+    anonimizacion: vi.fn(), conservarEmpleado: vi.fn(),
   },
 }));
 vi.mock('../../../services/features.service.js', () => ({
@@ -327,13 +328,23 @@ describe('AdminPanel · accesos', () => {
 
   it('?tab=accesos la abre directamente (adonde lleva el push de sesión robada)', async () => {
     adminService.accesos.mockResolvedValue({ usuarios: [], reusos: [] });
-    window.history.pushState({}, '', '/admin?tab=accesos');
-    try {
-      montar(<AdminPanel />, { auth: false });
-      await flush();
-      expect(adminService.accesos).toHaveBeenCalled();
-    } finally {
-      window.history.pushState({}, '', '/');
-    }
+    montar(<AdminPanel />, { auth: false, ruta: '/admin?tab=accesos' });
+    await flush();
+    expect(adminService.accesos).toHaveBeenCalled();
+  });
+});
+
+describe('AdminPanel · anonimización', () => {
+  it('?tab=anonimizacion (el enlace del push) abre directamente esa pestaña', async () => {
+    adminService.anonimizacion.mockResolvedValue({ dias_baja: 90, dias_aviso: 7, dias_conservar: 90, usuarios: [] });
+    montar(<AdminPanel />, { auth: false, ruta: '/admin?tab=anonimizacion' });
+    expect(await screen.findByText('Nadie pendiente de anonimizar')).toBeInTheDocument();
+  });
+
+  it('una pestaña desconocida en la URL cae en Funcionalidades', async () => {
+    montar(<AdminPanel />, { auth: false, ruta: '/admin?tab=otra' });
+    await flush();
+    expect(adminService.anonimizacion).not.toHaveBeenCalled();
+    expect(featuresService.listAll).toHaveBeenCalled();
   });
 });

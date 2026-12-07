@@ -1,7 +1,8 @@
 'use strict';
 
 const { query } = require('../../../config/database');
-const { listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar, listRolesPermisos, listAccesos } = require('../../../controllers/admin.controller');
+const { listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar, listRolesPermisos,
+  listAccesos, listAnonimizacion, conservarEmpleado } = require('../../../controllers/admin.controller');
 const { verifyAccessToken } = require('../../../utils/jwt.utils');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 
@@ -310,6 +311,48 @@ describe('admin.controller', () => {
       const next = mockNext();
       await listAccesos(mockReq(), mockRes(), next);
       expect(next).toHaveBeenCalledWith(expect.any(Error));
+    });
+  });
+
+  // ── Anonimización de bajas (mapa §6.5) ─────────────────
+  describe('listAnonimizacion', () => {
+    it('devuelve los plazos y los avisados, sin datos de contacto', async () => {
+      query.mockResolvedValueOnce([[{ id: 4, nombre: 'Ana', apellidos: 'Ruiz', borrado: 1,
+        baja_at: new Date('2026-08-01T00:00:00Z'), ultimo_acceso_at: null,
+        aviso_anonimizar_at: new Date('2026-12-01T00:00:00Z') }]]);
+      const res = mockRes();
+      await listAnonimizacion(mockReq(), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res._json.data).toMatchObject({ dias_baja: 90, dias_aviso: 7, dias_conservar: 90 });
+      expect(res._json.data.usuarios[0]).toMatchObject({ id: 4, nombre: 'Ana', borrado: true });
+      expect(res._json.data.usuarios[0]).not.toHaveProperty('dni');
+    });
+
+    it('pasa el error a next', async () => {
+      query.mockRejectedValueOnce(new Error('x'));
+      const next = mockNext();
+      await listAnonimizacion(mockReq(), mockRes(), next);
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
+    });
+  });
+
+  describe('conservarEmpleado', () => {
+    it('aplaza y lo deja en la auditoría', async () => {
+      query.mockResolvedValueOnce([{ affectedRows: 1 }]); // conservar
+      query.mockResolvedValueOnce([{}]);                  // logAudit
+      const res = mockRes();
+      await conservarEmpleado(mockReq({ params: { id: '4' }, user: { id: 1, username: 'root' } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(query.mock.calls[0][1][1]).toBe(4);
+      const audit = query.mock.calls.find(([sql]) => String(sql).includes('INSERT INTO audit_logs'));
+      expect(audit[1]).toEqual(expect.arrayContaining(['conservar_datos_usuario', 'user', 4]));
+    });
+
+    it('404 si no existe o ya está anonimizado', async () => {
+      query.mockResolvedValueOnce([{ affectedRows: 0 }]);
+      const res = mockRes();
+      await conservarEmpleado(mockReq({ params: { id: '4' }, user: { id: 1 } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(404);
     });
   });
 });

@@ -82,4 +82,12 @@ router.post('/impersonar/:id',
   ctrl.impersonar
 );
 
+// Anonimización de empleados de baja (mapa §6.5): avisados y «Conservar»
+router.get('/anonimizacion', ctrl.listAnonimizacion);
+router.post('/anonimizacion/:id/conservar',
+  [param('id').isInt({ min: 1 })],
+  handleValidation,
+  ctrl.conservarEmpleado
+);
+
 module.exports = router;

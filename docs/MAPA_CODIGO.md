@@ -82,8 +82,8 @@ saber cuáles ha cambiado de verdad (§2.5).
 
 #### Tareas programadas: candado y registro (v52, 2026-12-06)
 
-Las cinco tareas de `server.js` —`auto_activar` (60 s), `limpieza_errores`
-(6 h), `buzon_facturas` (apagada por env), `retencion_asignaciones` (6 h, si
+Las seis tareas de `server.js` —`auto_activar` (60 s), `limpieza_errores`
+(6 h), `anonimizacion_empleados` (6 h, §6.5), `buzon_facturas` (apagada por env), `retencion_asignaciones` (6 h, si
 está encendida) y `chat_archivo` (15 min, §2.12)— pasan por `programable(nombre, fn)` de
 `services/tareasProgramadas.service.js`. Siguen dentro del proceso HTTP con
 `setInterval`, con su lógica y sus intervalos de siempre; el envoltorio añade:
@@ -142,7 +142,7 @@ tablas de abajo listan la ruta **sin** ese prefijo.
 | `/vehicles` | `vehicles.routes.js` | `vehicles.controller.js` | CRUD `/` `/:id` (GET `/` añade `incidencias_abiertas` + `incidencias_gravedad_max` y acepta `?incidencias=abiertas`, solo para admin/gestor/super — §8; GET `/:id` añade `asignaciones: {total, activa}`) · GET `/alertas` · GET `/tarjeta-transporte/proximas` · GET/POST `/:id/images` · GET `/:id/historial` · incidencias `/:id/incidencias` (+PATCH `/:vehicleId/incidencias/:incId`, POST `.../comentarios`) · revisiones `/:id/revisiones` (+PUT/DELETE `/:vehicleId/revisiones/:revId`) |
 | `/asignaciones` | `asignaciones.routes.js` | `asignaciones.controller.js` | GET `/` (`?trabajo_id=N` o `sin`, v33) · GET `/alarmas` (alarma sonora, `MANAGE_TRABAJOS`; va antes de `/:id`) · GET `/catalogo-material` y GET `/revision-material/productos` (v50: la lista de equipos a revisar; las dos van antes de `/:id`) · GET/PUT/DELETE `/:id` · POST `/` · POST `/:id/activar` · POST `/:id/llegada` · POST `/:id/revision-material` (revisión de material de inicio, v50) · POST `/:id/fin-servicio` · POST `/:id/jornadas/:jornadaId/inicio` y `/fin` (jornadas por día, v39, §6.1) · POST `/:id/finalizar` · POST `/:id/incidencias` · POST `/:id/evidencias` |
 | `/trabajos` | `trabajos.routes.js` | `trabajos.controller.js` | GET `/mis-trabajos` (una tarjeta por trabajo con `mi_asignacion`, v33; `?finalizados=1` añade los cerrados al final, §6.2) · GET `/calendario` (gestión ve todos) · GET `/mi-calendario` (lo suyo del mes, también para gestión; «Mis trabajos» → Calendario, §8) · GET `/` · CRUD `/:id` (el POST lleva `coordinador_user_id` y `asignaciones[]`, v33) · POST `/:id/cerrar` (v33: su coordinador o gestión, D3) · POST `/:id/volver-a-programado` (deshace una activación por error, `MANAGE_TRABAJOS`, §6.2) (las rutas del modelo v25 —`/vehiculos/:vehicleId/activar|finalize`, `/evidencias`, `/activar`, `/finalize`— se retiraron: §6.2) |
-| `/admin` | `admin.routes.js` | `admin.controller.js` | GET `/stats` · GET `/roles-permisos` (qué permisos tiene cada rol, solo lectura; §6.4) · GET `/accesos` (último acceso, sesiones abiertas y reusos de sesión; §2.4 «Sesiones robadas») · GET `/audit` · GET `/audit/users` · GET `/errors` (`?origen=servidor|cliente`, devuelve `stack_trace`) · POST `/impersonar/:id` (§6.3) · GET `/backups` y POST `/backups/:nombre/descarga` (`backups.controller.js`: dumps de la BD, `docs/BACKUPS.md` §9; la descarga pide la contraseña con `backupLimiter`, 5 fallos cada 15 min (los aciertos no cuentan), y avisa por push a todos los superadmin) (solo superadmin) |
+| `/admin` | `admin.routes.js` | `admin.controller.js` | GET `/stats` · GET `/roles-permisos` (qué permisos tiene cada rol, solo lectura; §6.4) · GET `/accesos` (último acceso, sesiones abiertas y reusos de sesión; §2.4 «Sesiones robadas») · GET `/audit` · GET `/audit/users` · GET `/errors` (`?origen=servidor|cliente`, devuelve `stack_trace`) · POST `/impersonar/:id` (§6.3) · GET `/anonimizacion` y POST `/anonimizacion/:id/conservar` (empleados de baja avisados y aplazar 90 días, §6.5) · GET `/backups` y POST `/backups/:nombre/descarga` (`backups.controller.js`: dumps de la BD, `docs/BACKUPS.md` §9; la descarga pide la contraseña con `backupLimiter`, 5 fallos cada 15 min (los aciertos no cuentan), y avisa por push a todos los superadmin) (solo superadmin) |
 | `/features` | `features.routes.js` | `features.controller.js` | GET `/active` (todos) · GET `/` y PUT `/:key` (superadmin) |
 | `/push` | `push.routes.js` | `push.controller.js` | GET `/vapid-public-key` · POST `/estado` (el GET con `?endpoint=` se retiró el 2026-10-12: el endpoint en la query acababa en el log de peticiones, y en PRO no se usaba desde el 22-sep) · POST/DELETE `/subscribe` · POST `/test`. Cualquier autenticado (hasta 2026-09-25 exigía `MANAGE_TRABAJOS`); cada endpoint solo toca las suscripciones del propio usuario. **Todo `/push` da 403 impersonando** (§6.3) |
 | `/almacen` | `almacen.routes.js` | `almacen.controller.js` | GET/POST `/productos` · GET/PUT `/productos/:id` · PUT `/lotes/:id` (corregir caducidad) · POST `/lotes/:id/recuento` · POST `/productos/:id/recuento` (todos los lotes de una vez) · GET/POST `/movimientos`. **Permiso `gestionar_almacen` (administrador y superadmin), y oculto para el resto (gestor incluido): 404 como una ruta inexistente** (`ocultarSinPermiso`), como Facturas. §2.10, §6.4 |
@@ -230,6 +230,7 @@ de los listados, tres parámetros). El estado derivado vive en
 | `services/vehiculos.service.js` | `ORDEN_POR_NOMBRE` (lo comparte el mapa de flota: dos listas de las mismas ambulancias ordenadas distinto desconciertan), `veFlota`/`veIncidencias` (lista blanca de quién ve la flota y las incidencias), `INCIDENCIAS_ABIERTAS`, `fetchComentarios` y el próximo mantenimiento (`kmDeMantenimiento`, `aplicarProximoMantenimiento`, §2.9) |
 | `services/chat.service.js` | Todo el chat (§2.12): `accesoConversacion` (la ÚNICA puerta por conversación), abrir (get-or-create), `listar`, `mensajes`, `participantes`, `enviar`, `marcarLeido`, `noLeidos`, `difundir`, `archivarYPurgar` |
 | `services/avisosChat.service.js` | Push de mensajes y difusiones con agrupación por usuario (`chat_lecturas.push_at`, 5 min). **Nunca lanza** |
+| `services/anonimizacion.service.js` | Anonimiza a los empleados de baja a los 90 días sin entrar, con aviso push al superadmin 7 días antes y «Conservar» en `/admin`. Tarea `anonimizacion_empleados` (al arrancar y cada 6 h). Nunca lanza. Todo en **§6.5** |
 | `services/limpiezaErrores.service.js` | Purga de `error_logs`: los de la app (`cliente`) a 30 días, los del servidor a 180, por tandas de 5000. **Siempre encendida** (son logs, no datos del servicio; no depende del backup como la retención). `server.js` la lanza al arrancar y cada 6 h. Nunca lanza |
 | `services/informes.service.js` | Informe mensual (§2.7): `calcularInforme` (en vivo), `obtenerInforme` (archivado si lo hay, si no en vivo), `archivarMeses` (lo llama la retención antes de purgar; **lanza** si no puede guardar) y `detalleTecnico` (siempre en vivo; requiere `SQL_REVISAR_FIN_EVENTO` de `revisionFinEvento.service`) |
 | `services/lectorFacturas.service.js` | Lee el texto de un PDF de factura (`unpdf`, pdf.js sin dependencias nativas) y saca proveedor, número, fecha e importe para el paso 1 de la subida (§2.8). Heurístico: lo dudoso, null. **Nunca lanza** |
@@ -1487,7 +1488,7 @@ e `images-cache` al cerrar sesión (`AuthContext.logout` y `clearAuth` de
 | `/flota` | `flota/MapaFlota.jsx`: filtro, búsqueda y la elegida en la URL (`?filtro`, `?q`, `?vehiculo`) | **admin, super** (permiso `ver_mapa_flota`) | — |
 | `/informes` | `informes/Informes.jsx`: mes y pestaña de técnicos en la URL (`?mes`, `?tecnico`); el detalle de un técnico es un panel (`DetalleTecnico.jsx`, `?detalle=<id>` con `usePanelEnUrl`) | admin, super | — |
 | `/facturas` | `facturas/Facturas.jsx` | admin, super | — |
-| `/admin` | `AdminPanel.jsx` (pestañas Funcionalidades, Resumen, Auditoría, Errores, Backups, Roles y permisos —`components/admin/TabRolesPermisos.jsx`, §6.4—, Accesos —`components/admin/TabAccesos.jsx`, §2.4 «Sesiones robadas»—; `?tab=<clave>` abre esa pestaña al entrar (el push de sesión robada lleva a `?tab=accesos`); en Resumen, las cards «Errores totales» y «Errores hoy» abren la pestaña Errores sin filtros, `StatCard` con `onClick`) | solo super | — |
+| `/admin` | `AdminPanel.jsx` (pestañas Funcionalidades, Resumen, Auditoría, Errores, Backups, Roles y permisos —`components/admin/TabRolesPermisos.jsx`, §6.4—, Accesos —`components/admin/TabAccesos.jsx`, §2.4 «Sesiones robadas»—, Anonimización —`components/admin/TabAnonimizacion.jsx`, §6.5; `?tab=<clave>` abre una pestaña, lo usan los push de sesión robada y de anonimización—; en Resumen, las cards «Errores totales» y «Errores hoy» abren la pestaña Errores sin filtros, `StatCard` con `onClick`) | solo super | — |
 | `/dashboard` | `Dashboard.jsx`. Solo tiene la vista de mando: la de técnico (`DashboardOperacional`) se borró el 2026-12-06 porque nunca se podía abrir (la ruta exige permiso de mando y esa vista exigía no tenerlo) | admin, gestor, super (permiso `ver_panel_gestion`) | — |
 | `/mis-trabajos` | `MisTrabajos.jsx`: la portada del técnico (v33, D7). Tarjetas por trabajo (hoy arriba, próximos debajo y **finalizados al final**, del más reciente al más antiguo, 2026-10-11: pide `misTrab` con `finalizados: 1`, de 50 en 50 con «Ver más») con «Tu ambulancia» y su estado, «Coordinas este trabajo» o «Estás en el equipo de este trabajo» (`en_equipo`); **un único botón, «Ver trabajo»**: la tarjeta no ejecuta nada. **«Lista | Calendario»** (2026-10-11): el calendario es `components/calendar/CalendarioPersonal.jsx` (`GET /trabajos/mi-calendario`), lo suyo del mes **también ya cerrado**; vista y día van en la URL (`?vista=calendario&dia=yyyy-MM-dd`, con `replace`) para que «‹» desde la ficha vuelva al mismo día, y la vista elegida se recuerda en el dispositivo (`vistaMisTrabajos` de `sessionStorage.js`, se borra al cerrar sesión). En calendario no se pide `misTrab`. Mes del ancho de un móvil y, desde `lg`, el día a la derecha, como `CalendarioTrab` | **cualquiera** (el backend filtra) | — |
 | `/trabajos` | `trabajos/TrabajoList.jsx`: ordenado por fecha (en curso, luego del más próximo al más lejano, cerrados al final; `ORDEN_LISTADO_TRABAJOS`, §8) y con las fechas como dato destacado de cada tarjeta, con jerarquía título > fecha > resto (2026-10-10: título 16 px negrita; fecha 13 px `font-medium` `neutral-800` en mono; resto 12 px gris. Un primer intento a 15 px en negrita pesaba tanto como el título, porque la mono es más ancha). Bajo el identificador, **solo** quién coordina y qué ambulancias van (2026-10-17, lo pidió el usuario: «Carla Ruiz · UVI-04 y UVI-03»), a 13 px en `neutral-900`; los recuentos «N ambulancia(s) · N persona(s)» y la etiqueta «Coordina» se quitaron. Los nombres los manda `listTrabajos` en `vehiculos_nombres` (asignaciones vivas, `COALESCE(alias, matrícula)`) separados por `|` porque un alias puede llevar coma; `ambulanciasDeFila` (`utils/trabajos.js`) quita repetidas —la misma ambulancia en dos turnos— y las une con «y». Sin coordinador ni ambulancias, la línea no se pinta. Tras crear, a la ficha nueva con `recienCreado`. Vista, página, filtros y el mes y el día del calendario van en la URL (`?vista=calendario&mes=yyyy-MM&dia=yyyy-MM-dd`, `?page`, `?search`, `?estado`, `?tipo`; 2026-10-11): «‹» desde la ficha vuelve a la misma página filtrada o al mismo día del calendario —antes volvía a «Lista», página 1—, y el `/trabajos?estado=activo` del Dashboard filtra de verdad, que antes se ignoraba. La vista «Calendario» es `components/calendar/CalendarioTrab.jsx` (`GET /trabajos/calendario`), **controlado**: el mes y el día se los pasa `TrabajoList`; la cuadrícula va limitada a `max-w-md` y desde `lg` los trabajos del día pinchado salen en una columna a su derecha. Las celdas son `aspect-square` y, a todo el ancho del contenido (`max-w-7xl`), en el PC el mes salía de casi 1000 px de alto (2026-10-11): quien toque las celdas o quite el tope tiene que saber que el alto crece con el ancho | admin, gestor, super | — |
@@ -2155,7 +2156,7 @@ La v40 borró las vistas, `access_admin` y `test_rol_api`, y pasó `app_features
 
 **Migraciones escritas pero sin aplicar (`PENDIENTES_DE_TANDA` en `migrations.js`).** Desde 2026-12-06 hay **dos**: `v56_retirar_flags_decididos` (borra de `app_features` los 13 flags retirados, §7; tanda 2 cuando no queden PWA anteriores a 10.1.3; el número 55 lo cogió otra sesión, `v55_permisos_bd`) y, la primera, **`v54_retirar_v25`, que está en el fichero pero fuera de `MIGRATIONS`**: la retirada del v25 va en dos tandas. Tanda 1, el código que ya no usa v25 (las tablas siguen en la BD, vacías y sin uso, y volver al commit anterior es un redeploy normal). Tanda 2, días después: quitarla de `PENDIENTES_DE_TANDA`, repetir antes en PRO el `COUNT` de lo que borra y desplegar. Motivo: con la v54 aplicada, el backend anterior da 500 en todo lo que aún leía esas tablas (y durante el deploy convive unos segundos con ella), y no hay vuelta atrás sin recrearlas a mano. Mientras tanto: ninguna migración nueva depende de la v54 (puede llevar un número mayor: el runner mira el nombre en `schema_migrations`, no el orden), y nada de código nuevo usa lo v25. `runMigrations(lista)` acepta otra lista solo para los tests (`TODAS_LAS_MIGRACIONES`).
 
-Última migración: **v57_sesiones_accesos** (`users.ultimo_acceso_at` y `refresh_tokens.rotado_a`, §2.4 «Sesiones robadas»; la v56 sigue escrita pero sin aplicar). Antes, **v55_permisos_bd** (permisos en BD, §6.4; la v54 sigue escrita pero sin aplicar hasta la tanda 2; antes v53_chat, tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
+Última migración: **v58_anonimizacion** (`users`: `baja_at`, `aviso_anonimizar_at`, `conservar_hasta`, `anonimizado_at`, y asegura `ultimo_acceso_at` por si llega antes que la v57; §6.5). Antes, **v57_sesiones_accesos** (`users.ultimo_acceso_at` y `refresh_tokens.rotado_a`, §2.4 «Sesiones robadas»; la v56 sigue escrita sin aplicar). Antes **v55_permisos_bd** (permisos en BD, §6.4; la v54 sigue escrita pero sin aplicar hasta la tanda 2; antes v53_chat, tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
 y no existe en el código.)
 
@@ -3629,6 +3630,59 @@ y `Sidebar.test.jsx` (perfil × ruta/entrada) fijan el reparto.
 - **Impersonación:** los permisos son los del impersonado (`auth.middleware` los
   lee de BD con el `sub` del token); el superadmin impersonando no es superadmin.
 
+### 6.5 Anonimización de empleados de baja (v58, 2026-12-07)
+
+Hardening T1 (RGPD 5.1.e: los borrados conservaban DNI, dirección, teléfono y
+email para siempre). Decisiones del usuario, todas a propósito:
+
+- **Solo bajas**: `activo = 0` (borrado o desactivado). Un empleado activo
+  **nunca** se anonimiza, aunque lleve meses sin entrar: hay gente que trabaja
+  poco y perder su DNI sería un problema.
+- **Plazo**: 90 días desde la fecha más reciente entre `baja_at` y
+  `ultimo_acceso_at`.
+- **Se quedan nombre y apellidos** (informes, trabajos, chat y auditoría siguen
+  diciendo quién fue). Se vacían `email`, `telefono`, `direccion`;
+  `username` y `dni` pasan a `anon_<id>` (son `NOT NULL` y `UNIQUE`);
+  `password_hash = ''`. Se borran sus `push_subscriptions` y sus
+  `refresh_tokens` (guardan IP y navegador). Marca: `anonimizado_at`.
+- **Fuera quien tenga rol de mando** (`permisos.sqlDeMando`: superadmin o
+  algún permiso fuera de `PERMISOS_SIN_MANDO`). El usuario pidió excluir admin
+  y superadmin; como el código no compara nombres de rol (§6.4) se usa «de
+  mando», que deja fuera también al gestor. Errar hacia «no anonimizar» es lo
+  seguro; a esos, a mano.
+- **Aviso 7 días antes**: la pasada sella `aviso_anonimizar_at` a quien vence en
+  7 días y manda **un** push a los superadmin con el recuento
+  (`/admin?tab=anonimizacion`). Solo se anonimiza con el aviso dado **hace ≥ 7
+  días**, también a quien ya estaba vencido el día que se encendió esto: el
+  primer despliegue solo avisa. «Conservar» pone `conservar_hasta = +90 días`
+  y quita el aviso (audita `conservar_datos_usuario`).
+
+Quién escribe cada columna: `ultimo_acceso_at` → `login` y `refresh` vía
+`sesiones.marcarUltimoAcceso` (T4, v57_sesiones_accesos; la v58 solo la
+asegura). Sin fecha (nadie ha entrado desde la v57) **no** cuenta como
+«inactivo»: la referencia cae en `baja_at`, y una cuenta de baja no puede
+entrar, así que en la práctica manda la baja; `baja_at` → `deleteUser` y
+`updateUser` al desactivar (`COALESCE`: no pisa una baja anterior); al
+reactivar se ponen a `NULL` `baja_at` y el aviso. La v57 rellenó las bajas que
+ya había (lo hace la v58) con `COALESCE(deleted_at, updated_at)`: `updated_at` es ≥ la
+desactivación real, así que solo puede retrasar, nunca adelantar.
+
+Trampas:
+- **Irreversible.** El `UPDATE` de cada usuario repite todas las condiciones
+  (carrera con una reactivación entre la consulta y la transacción); si no
+  toca la fila, no borra push ni sesiones ni audita.
+- Reactivar a un anonimizado se puede, pero entra sin DNI ni contraseña: el
+  admin le pone usuario, DNI y contraseña nuevos.
+- `audit_logs.user_info` y `login_attempts` guardan el `username` viejo; el
+  segundo se purga a 30 días y el primero con la retención de auditoría
+  (propuesta T1, sin hacer).
+- Auditoría: `anonimizar_usuario`, `user_id` NULL (sistema), `entity_id` = el
+  usuario, sin datos personales en `details`.
+- Prueba contra MySQL de verdad (los tests unitarios mockean la BD): usuarios
+  de prueba activo sin entrar, admin, gestor, conservado, desactivado con
+  acceso reciente → no se tocan; técnico borrado y enfermero desactivado →
+  aviso en la 1.ª pasada, nada en la 2.ª, anonimizados en la de +8 días.
+
 
 ## 7. Feature flags
 
@@ -3702,6 +3756,7 @@ El `personal` de las asignaciones es el EQUIPO de la ambulancia: en BD sigue `pe
 |---|---|
 | Un test del frontend que mide cobertura (umbral 90/80/90/90 en la CI) | `vitest.config.js` (`thresholds`, `exclude`) + `deploy-frontend.yml` (`npm run test:coverage`). Un fichero nuevo en `src/` entra solo en el cómputo: su test va en `src/__tests__/{unit,component}`. Leaflet se simula entero con `vi.hoisted` + `vi.mock('leaflet')` (ver `MapaLeaflet.test.jsx`); helpers comunes en `__tests__/helpers/` |
 | La versión que enseña la app | `frontend/package.json` → `version` (se sube a mano con cada cambio: mayor/menor/parche, regla en `CLAUDE.md` → «Versión») → `vite.config.js` la inyecta como `__APP_VERSION__` → `utils/version.js` (`VERSION_APP`, «desarrollo» fuera de Vite) → pie de `components/Layout/Sidebar.jsx`. El backend no la tiene: su `/health` da `commit`, y su `version` es siempre 1.0.0 (`npm_package_version` no existe con `node server.js`). La misma versión viaja en cada petición (`X-App-Version`, §3.3) y el backend puede exigir una mínima (`APP_VERSION_MINIMA`, §2.3 y §9). |
+| Los datos personales de `users` (una columna nueva, quién se anonimiza) | `services/anonimizacion.service.js` (vaciarla en `anonimizarUno` si es personal; la condición `SQL_CANDIDATOS`) + su test + §6.5. Una columna personal nueva que no se vacíe ahí sobrevive a la anonimización |
 | Una tarea programada (nueva o su intervalo) | `server.js`, siempre envuelta con `programable('<nombre>', fn)` de `services/tareasProgramadas.service.js` (sin solape + `GET_LOCK` + registro en `tareas_programadas`). Nunca un `setInterval` desnudo: con dos contenedores la pasada saldría doble (§2.1 «Tareas programadas») |
 | La pantalla en la que se entra en la app | Solo `rutaPortada` (`utils/portada.js`), que usa `PortadaInicio` (`App.jsx`). A ella llegan `/`, el `*`, los rebotes de `ProtectedRoute` y el login sin destino (`DESTINO_POR_DEFECTO` de `utils/destinoLogin.js`). No mandar a una ruta que `ProtectedRoute` rechace para ese usuario: bucle (§3.2); el último destino es `/perfil`, sin flag, y si falló la carga de flags la portada enseña el error. Una ruta nueva candidata a portada se añade también a `__tests__/component/pages/Portada.test.jsx`. La impersonación («Ver como») va aparte, a `/dashboard` (`recargarComoOtraIdentidad`) |
 | Colores grises o un fondo de panel | Si debe seguir el tema oscuro: variables de `index.css` (`:root` y `html[data-tema="oscuro"]`) + escalas de `tailwind.config.js`; paneles con `bg-superficie`. Reiniciar `npm run dev` tras tocar la config (§3.4 «Tema oscuro») |
