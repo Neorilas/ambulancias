@@ -2063,6 +2063,26 @@ const TODAS_LAS_MIGRACIONES = [
         FLAGS_RETIRADOS);
     },
   },
+
+  // v57: anonimización de empleados dados de baja (hardening T1, §6.5 del
+  // mapa). `ultimo_acceso_at` lo escriben login y refresh (también lo usa T4);
+  // `baja_at` lo escriben la baja y la desactivación (deleteUser/updateUser).
+  // Las bajas que ya existían toman como fecha de baja `deleted_at` o, si solo
+  // están desactivadas, `updated_at` (la última vez que se tocó la ficha: igual
+  // o posterior a la desactivación, así que solo puede retrasar la
+  // anonimización, nunca adelantarla). Idempotente.
+  {
+    name: 'v57_anonimizacion',
+    description: 'users: ultimo_acceso_at, baja_at, aviso_anonimizar_at, conservar_hasta, anonimizado_at',
+    async run() {
+      for (const col of ['ultimo_acceso_at', 'baja_at', 'aviso_anonimizar_at', 'conservar_hasta', 'anonimizado_at']) {
+        await ensureColumn('users', col, `ALTER TABLE users ADD COLUMN ${col} DATETIME NULL`);
+      }
+      await query(
+        `UPDATE users SET baja_at = COALESCE(deleted_at, updated_at)
+          WHERE activo = 0 AND baja_at IS NULL`);
+    },
+  },
 ];
 
 // Los 13 flags que borra la v56 (todos menos `menu_chat`).

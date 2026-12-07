@@ -91,6 +91,7 @@ describe('auth.controller', () => {
       query.mockResolvedValueOnce([[{ attempts: 0 }]]); // not locked
       query.mockResolvedValueOnce([[makeUser({ password_hash: validHash })]]); // user
       query.mockResolvedValueOnce([]); // recordLoginAttempt (success)
+      query.mockResolvedValueOnce([]); // ultimo_acceso_at
       query.mockResolvedValueOnce([[{ nombre: 'manage_vehicles' }, { nombre: 'manage_users' }]]); // getUserPermissions
       query.mockResolvedValueOnce([]); // insert refresh token
 
@@ -98,6 +99,7 @@ describe('auth.controller', () => {
       const res = mockRes();
       await login(req, res, mockNext());
       expect(res._json.data.user.permissions).toEqual(['manage_vehicles', 'manage_users']);
+      expect(query).toHaveBeenCalledWith('UPDATE users SET ultimo_acceso_at = ? WHERE id = ?', [expect.any(Date), expect.anything()]);
     });
   });
 
@@ -133,12 +135,16 @@ describe('auth.controller', () => {
         id: 1, user_id: 1, expires_at: new Date(Date.now() + 86400000), revoked: 0,
         username: 'admin', activo: 1, deleted_at: null, roles: 'administrador',
       }]]);
-      transaction.mockImplementation(async (cb) => cb({ execute: jest.fn().mockResolvedValue([]) }));
+      const conn = { execute: jest.fn().mockResolvedValue([]) };
+      transaction.mockImplementation(async (cb) => cb(conn));
 
       const res = mockRes();
       await refresh(mockReq({ body: { refreshToken: 'valid' }, ip: '1.1.1.1' }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res._json.data.accessToken).toBeDefined();
+      // Último acceso (anonimización de bajas, mapa §6.5), en la misma transacción
+      const ultimo = conn.execute.mock.calls.find(([sql]) => sql.includes('ultimo_acceso_at'));
+      expect(ultimo[1]).toEqual([expect.any(Date), 1]);
     });
   });
 

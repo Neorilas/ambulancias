@@ -383,6 +383,10 @@ async function updateUser(req, res, next) {
       if (telefono  !== undefined) { updates.push('telefono = ?');  vals.push(telefono || null); }
       if (activo    !== undefined && puedeCamposSensibles) {
         updates.push('activo = ?'); vals.push(activo ? 1 : 0);
+        // Fecha de baja para la anonimización (§6.5): al desactivar se fija
+        // (sin pisar una anterior); al reactivar se borra con su aviso.
+        if (activo) updates.push('baja_at = NULL', 'aviso_anonimizar_at = NULL');
+        else { updates.push('baja_at = COALESCE(baja_at, ?)'); vals.push(ahora()); }
       }
 
       if (password !== undefined && puedeCamposSensibles) {
@@ -561,12 +565,12 @@ async function deleteUser(req, res, next) {
       // de ahí el CASE: CONCAT con NULL da NULL y no rompe nada, pero es más
       // claro dejarlo explícito.
       await conn.execute(
-        `UPDATE users SET deleted_at = ?, activo = 0,
+        `UPDATE users SET deleted_at = ?, activo = 0, baja_at = COALESCE(baja_at, ?),
                 username = CONCAT(username,'__del_',id),
                 dni      = CONCAT(dni,'__del_',id),
                 email    = CASE WHEN email IS NOT NULL THEN CONCAT(email,'__del_',id) ELSE email END
          WHERE id = ?`,
-        [ahora(), targetId]
+        [ahora(), ahora(), targetId]
       );
       // Revocar tokens activos
       await conn.execute(

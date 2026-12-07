@@ -50,6 +50,14 @@ export const adminService = {
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
   },
+  /** { dias_baja, dias_aviso, dias_conservar, usuarios: [{ id, nombre, apellidos, borrado, baja_at, ultimo_acceso_at, fecha_prevista }] } */
+  anonimizacion() {
+    return api.get('/admin/anonimizacion').then(r => r.data.data);
+  },
+  /** Aplaza la anonimización de un empleado de baja (mapa §6.5). */
+  conservarEmpleado(userId) {
+    return api.post(`/admin/anonimizacion/${userId}/conservar`).then(r => r.data);
+  },
   /** { accessToken, expiraEnMin, user } para ver la app como ese usuario. */
   impersonar(userId) {
     return api.post(`/admin/impersonar/${userId}`).then(r => r.data.data);

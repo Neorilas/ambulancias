@@ -105,6 +105,8 @@ async function login(req, res, next) {
 
     // Login correcto → limpiar intentos fallidos recientes
     await recordLoginAttempt(username, ip, userAgent, true);
+    // Último acceso: lo usa la anonimización de bajas (mapa §6.5)
+    await query('UPDATE users SET ultimo_acceso_at = ? WHERE id = ?', [ahora(), user.id]);
 
     const roles       = user.roles ? user.roles.split(',') : [];
     const permissions = await getUserPermissions(user.id);
@@ -206,6 +208,7 @@ async function refresh(req, res, next) {
         'INSERT INTO refresh_tokens (user_id, token_hash, expires_at, ip_address) VALUES (?, ?, ?, ?)',
         [rt.user_id, newTokenHash, expiresAt, req.ip]
       );
+      await conn.execute('UPDATE users SET ultimo_acceso_at = ? WHERE id = ?', [ahora(), rt.user_id]);
     });
 
     const accessToken = generateAccessToken({ id: rt.user_id, username: rt.username, roles });

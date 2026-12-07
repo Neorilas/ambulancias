@@ -13,6 +13,7 @@ const { generateImpersonationToken, decodeToken, IMPERSONATION_EXPIRY_MIN } = re
 const { inicioDelDiaEnEspana, haceHoras } = require('../utils/fecha.utils');
 const { logAudit } = require('../services/auditoria.service');
 const permisos = require('../services/permisos.service');
+const anonimizacion = require('../services/anonimizacion.service');
 
 
 // ============================================================
@@ -236,4 +237,33 @@ async function listRolesPermisos(req, res, next) {
   } catch (err) { next(err); }
 }
 
-module.exports = { listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar, listRolesPermisos };
+// ============================================================
+// GET /admin/anonimizacion — empleados de baja avisados (mapa §6.5)
+// POST /admin/anonimizacion/:id/conservar — aplaza 90 días
+// ============================================================
+async function listAnonimizacion(req, res, next) {
+  try {
+    return success(res, {
+      dias_baja:  anonimizacion.DIAS_BAJA,
+      dias_aviso: anonimizacion.DIAS_AVISO,
+      dias_conservar: anonimizacion.DIAS_CONSERVAR,
+      usuarios: await anonimizacion.listarAvisados(),
+    });
+  } catch (err) { next(err); }
+}
+
+async function conservarEmpleado(req, res, next) {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (!await anonimizacion.conservar(id)) return notFound(res, 'Usuario');
+    logAudit({
+      userId: req.user.id, userInfo: req.user.username,
+      action: 'conservar_datos_usuario', entityType: 'user', entityId: id,
+      details: { dias: anonimizacion.DIAS_CONSERVAR }, ip: req.ip,
+    });
+    return success(res, null, `Datos conservados ${anonimizacion.DIAS_CONSERVAR} días más`);
+  } catch (err) { next(err); }
+}
+
+module.exports = { listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar, listRolesPermisos,
+  listAnonimizacion, conservarEmpleado };
