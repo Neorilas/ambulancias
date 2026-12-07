@@ -18,9 +18,9 @@ vi.mock('../../../pages/asignaciones/AsignacionForm.jsx', () => ({ default: () =
 vi.mock('../../../pages/trabajos/TrabajoForm.jsx', () => ({ default: () => null }));
 // El formulario del encadenado tiene sus propios tests: aquí solo importa cuándo y con qué se abre
 vi.mock('../../../components/trabajos/TrabajoEncadenadoForm.jsx', () => ({
-  default: ({ trabajo, ambulancia, onSaved, onClose }) => (
+  default: ({ trabajo, onSaved, onClose }) => (
     <>
-      <p>encadenado tras {trabajo.identificador} desde {ambulancia.id}</p>
+      <p>encadenado tras {trabajo.identificador}</p>
       <button onClick={() => onSaved({ id: 9 })}>guardar encadenado</button>
       <button onClick={onClose}>cerrar encadenado</button>
     </>
@@ -74,12 +74,12 @@ function montar() {
 describe('TrabajoDetail — trabajos encadenados (v61)', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
-  it('gestión ve «+ Trabajo encadenado» en una ambulancia abierta y abre el formulario con ella; al guardar recarga', async () => {
+  it('gestión ve un solo «+ Trabajo encadenado» (si alguna ambulancia es encadenable) y abre el formulario; al guardar recarga', async () => {
     comoUsuario(GESTOR);
     trabajosService.get.mockResolvedValue(TRABAJO());
     montar();
-    fireEvent.click(await screen.findByTestId('encadenar-201'));
-    expect(screen.getByText('encadenado tras TRB-0001 desde 201')).toBeInTheDocument();
+    fireEvent.click(await screen.findByTestId('encadenar-trabajo'));
+    expect(screen.getByText('encadenado tras TRB-0001')).toBeInTheDocument();
     fireEvent.click(screen.getByText('guardar encadenado'));
     await waitFor(() => expect(trabajosService.get).toHaveBeenCalledTimes(2));
     expect(screen.queryByText(/encadenado tras/)).not.toBeInTheDocument();
@@ -89,7 +89,7 @@ describe('TrabajoDetail — trabajos encadenados (v61)', () => {
     comoUsuario(GESTOR);
     trabajosService.get.mockResolvedValue(TRABAJO());
     montar();
-    fireEvent.click(await screen.findByTestId('encadenar-201'));
+    fireEvent.click(await screen.findByTestId('encadenar-trabajo'));
     fireEvent.click(screen.getByText('cerrar encadenado'));
     expect(screen.queryByText(/encadenado tras/)).not.toBeInTheDocument();
     expect(trabajosService.get).toHaveBeenCalledTimes(1);
@@ -100,7 +100,7 @@ describe('TrabajoDetail — trabajos encadenados (v61)', () => {
     trabajosService.get.mockResolvedValue(TRABAJO({ mi_rol: 'responsable', asignaciones: [AMB({ mi_rol: 'responsable' })] }));
     montar();
     await screen.findByText('Cobertura');
-    expect(screen.queryByTestId('encadenar-201')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('encadenar-trabajo')).not.toBeInTheDocument();
   });
 
   it.each([
@@ -112,7 +112,7 @@ describe('TrabajoDetail — trabajos encadenados (v61)', () => {
     trabajosService.get.mockResolvedValue(TRABAJO({ asignaciones: [amb] }));
     montar();
     await screen.findByText('Cobertura');
-    expect(screen.queryByTestId('encadenar-201')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('encadenar-trabajo')).not.toBeInTheDocument();
   });
 
   it('con el trabajo cerrado no se ofrece', async () => {
@@ -120,7 +120,7 @@ describe('TrabajoDetail — trabajos encadenados (v61)', () => {
     trabajosService.get.mockResolvedValue(TRABAJO({ estado: 'finalizado' }));
     montar();
     await screen.findByText('Cobertura');
-    expect(screen.queryByTestId('encadenar-201')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('encadenar-trabajo')).not.toBeInTheDocument();
   });
 
   it('un trabajo encadenado dice tras cuál va y qué ambulancia va dentro de otra salida', async () => {
