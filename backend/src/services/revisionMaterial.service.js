@@ -141,6 +141,7 @@ async function revisionesDe(asignacionId) {
 /** ¿Esta asignación lleva revisión? Solo con ambulancia y de un tipo que la pida. */
 function exigeRevision(asig) {
   return !asig.solo_personal
+    && !asig.tramo_de
     && !(asig.trabajo && TIPOS_TRABAJO_SIN_REVISION_MATERIAL.includes(asig.trabajo.tipo));
 }
 

@@ -15,6 +15,7 @@ const { ahora, diaYHoraEnEspana, instanteUtc } = require('../utils/fecha.utils')
 const coordinadores   = require('./coordinadores.service');
 const jornadasSrv     = require('./jornadas.service');
 const revisionMaterial = require('./revisionMaterial.service');
+const encadenados     = require('./encadenados.service');
 const { firmarImagenes } = require('../utils/firmaUploads.utils');
 
 // ============================================================
@@ -126,7 +127,7 @@ function trabajoAparte(fila) {
 }
 
 // Helper: obtener asignación completa con relaciones
-async function getAsignacionCompleta(id) {
+async function getAsignacionCompleta(id, { sinTramos = false } = {}) {
   const [rows] = await query(
     `SELECT al.*,
             v.matricula, v.alias AS vehiculo_alias,
@@ -143,7 +144,9 @@ async function getAsignacionCompleta(id) {
             t.coordinador_user_id AS trabajo_coordinador_id,
             co.nombre AS trabajo_coordinador_nombre, co.apellidos AS trabajo_coordinador_apellidos,
             (SELECT COUNT(*) FROM asignacion_revisiones_material rm
-              WHERE rm.asignacion_id = al.id) AS num_revisiones_material
+              WHERE rm.asignacion_id = al.id) AS num_revisiones_material,
+            (SELECT COUNT(*) FROM asignaciones_libres tr
+              WHERE tr.tramo_de = al.id AND tr.deleted_at IS NULL AND tr.estado <> 'cancelada') AS num_tramos
      FROM asignaciones_libres al
      -- LEFT: una asignación de solo personal (v43) no tiene vehículo
      LEFT JOIN vehicles v ON al.vehicle_id = v.id
@@ -284,6 +287,38 @@ async function getAsignacionCompleta(id) {
 
   asig.progreso = await getProgreso(id, asig.solo_personal);
 
+  // Trabajos encadenados (v61). `num_tramos` va en la consulta principal: una
+  // asignación normal no hace consultas nuevas. Una raíz carga sus tramos; un
+  // tramo, su raíz (sin recursión) y los tramos hermanos, y su progreso es el
+  // de la raíz (las fotos de inicio y el cierre van allí).
+  const numTramos = Number(asig.num_tramos) || 0;
+  delete asig.num_tramos;
+  asig.tramos = [];
+  if (asig.tramo_de) {
+    if (!sinTramos) {
+      const raiz = await encadenados.leerRaiz(asig);
+      if (raiz) {
+        asig.raiz = {
+          id: raiz.id, trabajo_id: raiz.trabajo_id,
+          trabajo_identificador: raiz.trabajo?.identificador ?? null,
+          trabajo_nombre: raiz.trabajo?.nombre ?? null,
+          estado: raiz.estado, inicio_real_at: raiz.inicio_real_at,
+          llegada_servicio_at: raiz.llegada_servicio_at, fin_servicio_at: raiz.fin_servicio_at,
+          progreso: raiz.progreso, revision_material: raiz.revision_material,
+          fecha_inicio: raiz.fecha_inicio, fecha_fin: raiz.fecha_fin, vehicle_id: raiz.vehicle_id,
+          evento_inicio: raiz.trabajo?.evento_inicio ?? null, evento_fin: raiz.trabajo?.evento_fin ?? null,
+          trabajo_tipo: raiz.trabajo?.tipo ?? null, trabajo_ubicacion: raiz.trabajo?.ubicacion ?? null,
+          motivo_fin: raiz.motivo_fin ?? null,
+          jornadas: raiz.jornadas,
+        };
+        asig.progreso = raiz.progreso;
+      }
+      asig.tramos = await encadenados.tramosDe(asig.tramo_de);
+    }
+  } else if (numTramos > 0 && !sinTramos) {
+    asig.tramos = await encadenados.tramosDe(id);
+  }
+
   return asig;
 }
 
@@ -306,14 +341,15 @@ function fueraDelTrabajo(trabajo, fechaInicio, fechaFin) {
  */
 async function insertarAsignacion(conn, datos, creadoPor) {
   const { trabajo_id = null, vehicle_id, responsables, personal = [],
-          fecha_inicio, fecha_fin, km_inicio, notas, horario_propio = false, solo_personal = false } = datos;
+          fecha_inicio, fecha_fin, km_inicio, notas, horario_propio = false, solo_personal = false,
+          tramo_de = null } = datos;
   // Solo personal (v43): sin vehículo ni km, nunca a medias
   const [result] = await conn.execute(
     `INSERT INTO asignaciones_libres
-       (vehicle_id, user_id, created_by, fecha_inicio, fecha_fin, km_inicio, notas, solo_personal, trabajo_id, horario_propio)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (vehicle_id, user_id, created_by, fecha_inicio, fecha_fin, km_inicio, notas, tramo_de, solo_personal, trabajo_id, horario_propio)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [solo_personal ? null : vehicle_id, responsables[0], creadoPor, fecha_inicio, fecha_fin,
-     solo_personal ? null : (km_inicio || null), notas || null, solo_personal ? 1 : 0, trabajo_id, horario_propio ? 1 : 0]
+     solo_personal ? null : (km_inicio || null), notas || null, tramo_de, solo_personal ? 1 : 0, trabajo_id, horario_propio ? 1 : 0]
   );
   await guardarMiembros(conn, result.insertId, responsables, personal);
   if (trabajo_id && !solo_personal) await conductorAlEquipo(conn, trabajo_id, [responsables[0]]);
@@ -421,7 +457,7 @@ async function guardarMiembros(conn, asignacionId, responsables, personal) {
  * [inicio, fin). Es un AVISO: no bloquea el guardado, solo se devuelve para
  * que quien asigna lo sepa.
  */
-async function buscarSolapes(userIds, fechaInicio, fechaFin, excluirId = 0) {
+async function buscarSolapes(userIds, fechaInicio, fechaFin, excluirId = 0, raizId = 0) {
   if (!userIds.length) return [];
   const [rows] = await query(
     `SELECT au.user_id, CONCAT(u.nombre,' ',u.apellidos) AS nombre,
@@ -436,10 +472,11 @@ async function buscarSolapes(userIds, fechaInicio, fechaFin, excluirId = 0) {
        AND al.deleted_at IS NULL
        AND al.estado IN ('programada','activa')
        AND al.fecha_inicio < ? AND al.fecha_fin > ?
+       ${raizId ? 'AND COALESCE(al.tramo_de, al.id) <> ?' : ''}
      ORDER BY al.fecha_inicio ASC`,
     // instanteUtc y no new Date: desde createAsignacion llegan los textos
     // del body, UTC sin zona, y new Date los leería en hora española.
-    [...userIds, excluirId, instanteUtc(fechaFin), instanteUtc(fechaInicio)]
+    [...userIds, excluirId, instanteUtc(fechaFin), instanteUtc(fechaInicio), ...(raizId ? [raizId] : [])]
   );
   return rows || [];
 }
@@ -450,7 +487,7 @@ async function buscarSolapes(userIds, fechaInicio, fechaFin, excluirId = 0) {
  * También es solo un AVISO: a veces se encadenan servicios y la hora de fin
  * prevista no es la real.
  */
-async function buscarVehiculoOcupado(vehicleId, fechaInicio, fechaFin, excluirId = 0) {
+async function buscarVehiculoOcupado(vehicleId, fechaInicio, fechaFin, excluirId = 0, raizId = 0) {
   if (!vehicleId) return [];
   const fin = instanteUtc(fechaFin), inicio = instanteUtc(fechaInicio);
   const [rows] = await query(
@@ -460,8 +497,9 @@ async function buscarVehiculoOcupado(vehicleId, fechaInicio, fechaFin, excluirId
        AND al.deleted_at IS NULL
        AND al.estado IN ('programada','activa')
        AND al.fecha_inicio < ? AND al.fecha_fin > ?
+       ${raizId ? 'AND COALESCE(al.tramo_de, al.id) <> ?' : ''}
      ORDER BY al.fecha_inicio ASC`,
-    [vehicleId, excluirId, fin, inicio]
+    [vehicleId, excluirId, fin, inicio, ...(raizId ? [raizId] : [])]
   );
   return rows || [];
 }
@@ -613,9 +651,10 @@ async function ambulanciaEnOtroServicio(asig) {
        AND al.estado IN ('programada','activa')
        AND ((al.inicio_real_at IS NOT NULL AND al.finalizado_at IS NULL AND al.fecha_fin > ?)
             OR (al.fecha_inicio < ? AND al.fecha_fin > ?))
+       AND COALESCE(al.tramo_de, al.id) <> ?
      ORDER BY al.inicio_real_at IS NULL, al.fecha_inicio
      LIMIT 1`,
-    [asig.vehicle_id, asig.id, ahora(), asig.fecha_fin, asig.fecha_inicio]
+    [asig.vehicle_id, asig.id, ahora(), asig.fecha_fin, asig.fecha_inicio, encadenados.raizDe(asig)]
   );
   return (rows || [])[0] || null;
 }

@@ -23,6 +23,9 @@ const estadoTrabajo              = require('../services/estadoTrabajo.service');
 const jornadasSrv                = require('../services/jornadas.service');
 const materialGastado            = require('../services/materialGastado.service');
 const revisionMaterial           = require('../services/revisionMaterial.service');
+const encadenados                = require('../services/encadenados.service');
+// Lo que se descubre dentro de la transacción, con las filas bloqueadas: se deshace y se contesta
+const { FichajeRechazado }      = require('../utils/fichajeRechazado');
 const { huboGastoMaterial }     = require('../utils/gastoMaterial');
 const { firmarUrl }             = require('../utils/firmaUploads.utils');
 const { marcarFinEventoEnBase, esDeRevision, veRevisionFinEvento, SQL_REVISAR_FIN_EVENTO, paramsRevisarFinEvento } = require('../services/revisionFinEvento.service');
@@ -44,6 +47,13 @@ function finEventoPrevisto(asig) {
 }
 
 const MSG_SOLO_PERSONAL_SIN_VEHICULO = 'Esta asignación es solo de personal: no lleva ambulancia';
+
+// Trabajos encadenados (v61, mapa §6.1): textos de lo que no se puede hacer en
+// un tramo y de lo que se pide a la raíz.
+const idRaiz = asig => asig.raiz?.trabajo_identificador || `#${asig.tramo_de}`;
+const MSG_EVENTO_ABIERTO = f =>
+  `Primero finaliza el evento anterior: pulsa «Fin evento/servicio» de ${encadenados.nombreTrabajo(f)}`;
+const textoTramosVivos = tramos => tramos.map(t => t.identificador || `#${t.id}`).join(', ');
 
 // ============================================================
 // Helpers: la asignación dentro de su trabajo (v33)
@@ -465,6 +475,28 @@ async function updateAsignacion(req, res, next) {
       return error(res, `estado inválido. Usa el endpoint /activar o /finalizar`, 400);
     }
 
+    // Trabajos encadenados (v61): la ambulancia y el trabajo de un tramo van
+    // con su salida, y una raíz con tramos vivos no se cancela ni cambia de
+    // ambulancia sin deshacer antes la cadena.
+    if (asig.tramo_de) {
+      if (cambiaVehiculo) {
+        return error(res, `No se puede cambiar la ambulancia de un trabajo encadenado: va con la salida de ${idRaiz(asig)}`, 400);
+      }
+      if (req.body.trabajo_id != null && Number(req.body.trabajo_id) !== asig.trabajo_id) {
+        return error(res, 'No se puede pasar a otro trabajo un trabajo encadenado', 400);
+      }
+      if (estado === 'cancelada' && asig.llegada_servicio_at) {
+        return error(res, 'No se puede cancelar: ya se ha pulsado «Inicio evento/servicio» en este trabajo', 400);
+      }
+    } else if (asig.tramos.length) {
+      if (cambiaVehiculo) {
+        return error(res, `No se puede cambiar la ambulancia: lleva trabajos encadenados (${textoTramosVivos(asig.tramos)})`, 400);
+      }
+      if (estado === 'cancelada') {
+        return error(res, `No se puede cancelar: lleva trabajos encadenados. Cancela antes ${textoTramosVivos(asig.tramos)}`, 400);
+      }
+    }
+
     // ── Volver a programada (2026-10-16) ─────────────────────
     // Una `activa` en la que nadie ha empezado nada (`haEmpezado`) vuelve a
     // `programada` de dos formas: pidiéndolo (`estado: 'programada'`) o,
@@ -655,14 +687,16 @@ async function updateAsignacion(req, res, next) {
 
     const updated = await getAsignacionCompleta(asig.id);
     const solapes = await buscarSolapes(
-      [...responsables, ...personal], updated.fecha_inicio, updated.fecha_fin, asig.id);
+      [...responsables, ...personal], updated.fecha_inicio, updated.fecha_fin, asig.id,
+      encadenados.raizDe(updated));
     // La ambulancia solo se vuelve a mirar si cambia ella o las fechas: una
     // edición de notas no tiene por qué repetir un aviso que ya se dio.
     const instante = v => (v == null ? null : new Date(v).getTime());
     const cambianFechas = instante(updated.fecha_inicio) !== instante(asig.fecha_inicio)
                        || instante(updated.fecha_fin)    !== instante(asig.fecha_fin);
     const vehiculo_ocupado = (!updated.solo_personal && (cambiaVehiculo || cambianFechas))
-      ? await buscarVehiculoOcupado(updated.vehicle_id, updated.fecha_inicio, updated.fecha_fin, asig.id)
+      ? await buscarVehiculoOcupado(updated.vehicle_id, updated.fecha_inicio, updated.fecha_fin, asig.id,
+        encadenados.raizDe(updated))
       : [];
     // D4, con el mismo criterio: solo si algo de lo que lo decide ha cambiado
     const fuera_del_trabajo = (cambianFechas || cambiaTrabajo)
@@ -721,6 +755,10 @@ async function deleteAsignacion(req, res, next) {
     );
     if (!rows.length) return notFound(res, 'Asignación');
     const { trabajo_id: trabajoId } = rows[0];
+    const tramos = await encadenados.tramosDe(rows[0].id);
+    if (tramos.length) {
+      return error(res, `No se puede eliminar: lleva trabajos encadenados. Cancela o elimina antes ${textoTramosVivos(tramos)}`, 400);
+    }
 
     let sincronizado = null;
     await transaction(async (conn) => {
@@ -757,6 +795,9 @@ async function activarAsignacion(req, res, next) {
     // una de solo personal, también su coordinador (`puedeOperar`).
     if (!puedeOperar(asig, req.user)) {
       return forbidden(res, 'Solo un responsable puede iniciar esta asignación');
+    }
+    if (asig.tramo_de) {
+      return error(res, `Este trabajo va dentro de la asignación de la ambulancia en ${idRaiz(asig)}: al llegar, pulsa «Inicio evento/servicio»`, 400);
     }
 
     // "Inicio de la asignación": sella la hora real. Es idempotente y funciona
@@ -817,6 +858,58 @@ async function activarAsignacion(req, res, next) {
   }
 }
 
+/**
+ * «Inicio evento/servicio» dentro de una cadena de trabajos encadenados (v61).
+ * Bloquea la raíz y sus tramos por id, comprueba que no haya otro evento
+ * abierto y sella la llegada. En un tramo sella también `inicio_real_at` (así
+ * la alarma «sin iniciar» vale sin tocarla) y lo activa si estaba programado;
+ * entonces sincroniza el estado de su trabajo (tras los bloqueos de
+ * asignaciones). Devuelve el resultado del UPDATE.
+ */
+async function sellarLlegadaEnCadena(asig) {
+  const raizId = encadenados.raizDe(asig);
+  let result;
+  await transaction(async (conn) => {
+    const [filas] = await conn.execute(
+      `SELECT al.id, al.estado, al.llegada_servicio_at, al.fin_servicio_at,
+              t.identificador, t.nombre
+       FROM asignaciones_libres al
+       LEFT JOIN trabajos t ON t.id = al.trabajo_id
+       WHERE (al.id = ? OR al.tramo_de = ?) AND al.deleted_at IS NULL AND al.estado <> 'cancelada'
+       ORDER BY al.id FOR UPDATE OF al`,
+      [raizId, raizId]
+    );
+    const cadena = Array.isArray(filas) ? filas : [];
+    const abierto = encadenados.eventoAbiertoEnCadena(null, cadena, asig.id);
+    if (abierto) throw new FichajeRechazado(400, MSG_EVENTO_ABIERTO(abierto));
+
+    const instante = ahora();
+    if (asig.tramo_de) {
+      const aqui = cadena.find(f => f.id === asig.id);
+      // `!aqui`: cancelado o borrado desde que se leyó la ficha
+      if (!aqui || ['finalizada', 'cancelada'].includes(aqui.estado)) {
+        throw new FichajeRechazado(400, 'No se puede registrar el inicio del evento/servicio: el trabajo ya está cerrado');
+      }
+      [result] = await conn.execute(
+        `UPDATE asignaciones_libres
+            SET llegada_servicio_at = ?, inicio_real_at = COALESCE(inicio_real_at, ?), estado = 'activa'
+          WHERE id = ? AND llegada_servicio_at IS NULL
+            AND estado <> 'cancelada' AND deleted_at IS NULL`,
+        [instante, instante, asig.id]
+      );
+      if (result?.affectedRows && asig.estado === 'programada' && asig.trabajo_id) {
+        await estadoTrabajo.sincronizarEstadoTrabajo(conn, asig.trabajo_id);
+      }
+    } else {
+      [result] = await conn.execute(
+        'UPDATE asignaciones_libres SET llegada_servicio_at = ? WHERE id = ? AND llegada_servicio_at IS NULL',
+        [instante, asig.id]
+      );
+    }
+  });
+  return result;
+}
+
 // ============================================================
 // POST /asignaciones/:id/llegada
 // ============================================================
@@ -833,6 +926,7 @@ async function registrarLlegada(req, res, next) {
       return forbidden(res, 'Solo un responsable puede registrar el inicio del evento/servicio');
     }
     if (asig.jornadas.length) return error(res, MSG_FICHA_POR_JORNADAS, 400);
+    if (asig.tramo_de && asig.raiz?.jornadas?.length) return error(res, MSG_FICHA_POR_JORNADAS, 400);
 
     // Ya sellada: no-op. Se mira antes que el estado para que repetir la
     // pulsación (doble toque, reintento con mala red) no dé error aunque la
@@ -844,7 +938,13 @@ async function registrarLlegada(req, res, next) {
     if (asig.estado === 'finalizada' || asig.estado === 'cancelada') {
       return error(res, `No se puede registrar la llegada en una asignación ${asig.estado}`, 400);
     }
-    if (asig.estado !== 'activa' || !asig.inicio_real_at) {
+    // Un tramo (v61) no tiene salida ni fotos propias: mira las de su raíz
+    const origen = asig.tramo_de ? (asig.raiz || {}) : asig;
+    if (asig.tramo_de) {
+      if (origen.estado !== 'activa' || !origen.inicio_real_at) {
+        return error(res, `Primero hay que pulsar «Inicio de la asignación» en ${idRaiz(asig)}`, 400);
+      }
+    } else if (asig.estado !== 'activa' || !asig.inicio_real_at) {
       return error(res, 'Primero hay que pulsar «Inicio de la asignación»', 400);
     }
     if (!asig.progreso.inicio.completo) {
@@ -854,16 +954,28 @@ async function registrarLlegada(req, res, next) {
         400
       );
     }
-    if (asig.revision_material.inicio_pendiente) {
+    if ((origen.revision_material || asig.revision_material).inicio_pendiente) {
       return error(res, 'Antes de la llegada haz la revisión de material de inicio', 400);
     }
 
     // `IS NULL` en el WHERE: si dos pulsaciones se cruzan, solo la primera
     // sella la hora y solo ella deja rastro en la auditoría.
-    const [result] = await query(
-      'UPDATE asignaciones_libres SET llegada_servicio_at = ? WHERE id = ? AND llegada_servicio_at IS NULL',
-      [ahora(), asig.id]
-    );
+    let result;
+    if (asig.tramo_de || asig.tramos.length) {
+      // En una cadena (v61) un solo evento abierto a la vez: se mira con toda
+      // la cadena bloqueada (asignaciones por id, antes que el trabajo)
+      try {
+        result = await sellarLlegadaEnCadena(asig);
+      } catch (err) {
+        if (err instanceof FichajeRechazado) return error(res, err.message, err.status);
+        throw err;
+      }
+    } else {
+      [result] = await query(
+        'UPDATE asignaciones_libres SET llegada_servicio_at = ? WHERE id = ? AND llegada_servicio_at IS NULL',
+        [ahora(), asig.id]
+      );
+    }
 
     // Auditoría y aviso, solo quien selló: la pulsación que llegó tarde a la
     // carrera no ha cambiado nada y no debe hacer sonar el teléfono otra vez.
@@ -999,11 +1111,6 @@ async function cargarJornada(req, res, accion) {
 /** «la jornada del 21/10 10:00», para los mensajes. */
 const textoJornada = (j) => `la jornada del ${diaYHoraEnEspana(instanteUtc(j.inicio))}`;
 
-// Lo que se descubre ya dentro de la transacción, con las jornadas bloqueadas:
-// se deshace lo hecho en ella y se contesta con `status` y el mensaje.
-class FichajeRechazado extends Error {
-  constructor(status, message) { super(message); this.status = status; }
-}
 const MSG_JORNADA_CAMBIADA = 'El horario de esta ambulancia ha cambiado: recarga la ficha';
 
 async function iniciarJornada(req, res, next) {
@@ -1190,6 +1297,9 @@ async function finalizarAsignacion(req, res, next) {
     if (!puedeOperar(asig, req.user)) {
       return forbidden(res, 'Solo un responsable puede finalizar esta asignación');
     }
+    if (asig.tramo_de) {
+      return error(res, `Se cierra en la asignación de la ambulancia, en ${idRaiz(asig)}, al volver a base`, 400);
+    }
 
     if (asig.estado === 'finalizada') {
       return error(res, 'La asignación ya está finalizada', 400);
@@ -1319,7 +1429,11 @@ async function finalizarAsignacion(req, res, next) {
     // kilometraje de la flota no avanzara, la ficha del vehículo se quedaría
     // congelada aunque la ambulancia lleve meses saliendo. Y el estado del
     // trabajo, también: la última en cerrar lo deja pendiente de cierre.
+    const cierreAt = ahora();
     let sincronizado = null;
+    let tramosVivos = [];
+    let eventosIncompletos = [];
+    const sincronizadosCadena = new Map();
     try {
       await transaction(async (conn) => {
         // Con jornadas (v39), la asignación bloqueada lo primero: así un
@@ -1329,6 +1443,27 @@ async function finalizarAsignacion(req, res, next) {
         // READ antes del de sincronizarEstadoTrabajo (§6.1).
         if (asig.jornadas.length) {
           await conn.execute('SELECT id FROM asignaciones_libres WHERE id = ? FOR UPDATE', [asig.id]);
+        } else if (!asig.tramo_de) {
+          // Trabajos encadenados (v61): la raíz y sus tramos, por id, antes de
+          // cualquier sincronizarEstadoTrabajo. Con ellos bloqueados se
+          // calcula qué eventos quedan sin marcar. Va SIEMPRE, aunque la ficha
+          // no trajera tramos: un tramo dado de alta en el hueco desde que se
+          // leyó la ficha quedaría colgando de una raíz cerrada.
+          const [filas] = await conn.execute(
+            `SELECT al.id, al.trabajo_id, al.estado, al.llegada_servicio_at, al.fin_servicio_at,
+                    t.identificador, t.nombre
+             FROM asignaciones_libres al
+             LEFT JOIN trabajos t ON t.id = al.trabajo_id
+             WHERE (al.id = ? OR al.tramo_de = ?) AND al.deleted_at IS NULL
+             ORDER BY al.id FOR UPDATE OF al`,
+            [asig.id, asig.id]
+          );
+          const cadena = Array.isArray(filas) ? filas : [];
+          tramosVivos = cadena.filter(f => f.id !== asig.id && ['programada', 'activa'].includes(f.estado));
+          if (tramosVivos.length) {
+            eventosIncompletos = encadenados.eventosIncompletos(
+              [cadena.find(f => f.id === asig.id), ...tramosVivos].filter(Boolean));
+          }
         }
         // `estado` en el WHERE: dos «Finalizar» a la vez (doble toque, o
         // responsable y gestión) ya no cierran, avisan y auditan dos veces
@@ -1347,7 +1482,7 @@ async function finalizarAsignacion(req, res, next) {
           // pone el cierre en la pantalla «Reposición» (§2.11).
           [km_fin ?? null, pideMotivo ? motivo : null, material,
             huboGastoMaterial(material, materialItems.length) ? 1 : 0,
-            req.user.id, ahora(), asig.id]
+            req.user.id, cierreAt, asig.id]
         );
         if (resFin?.affectedRows === 0) {
           throw new FichajeRechazado(400, 'La asignación ya no se puede finalizar: se acaba de finalizar o cancelar');
@@ -1393,8 +1528,25 @@ async function finalizarAsignacion(req, res, next) {
           });
         }
 
-        if (asig.trabajo_id) {
-          sincronizado = await estadoTrabajo.sincronizarEstadoTrabajo(conn, asig.trabajo_id);
+        // Los tramos se cierran con la raíz, a la misma hora y con el material
+        // declarado en ella (v61)
+        if (tramosVivos.length) {
+          const idTrabajoRaiz = asig.trabajo?.identificador || `#${asig.id}`;
+          await conn.execute(
+            `UPDATE asignaciones_libres
+                SET estado = 'finalizada', finalizado_at = ?, finalizado_por = ?,
+                    material_usado = ?, gasto_material = 0
+              WHERE tramo_de = ? AND deleted_at IS NULL AND estado IN ('programada','activa')`,
+            [cierreAt, req.user.id, `Declarado en el cierre de la asignación de ${idTrabajoRaiz}`, asig.id]
+          );
+        }
+        // Cada trabajo de la cadena, en orden de id (orden de bloqueo)
+        const trabajosCadena = [...new Set([asig.trabajo_id, ...tramosVivos.map(t => t.trabajo_id)]
+          .filter(Boolean))].sort((a, b) => a - b);
+        for (const tid of trabajosCadena) {
+          const est = await estadoTrabajo.sincronizarEstadoTrabajo(conn, tid);
+          sincronizadosCadena.set(tid, est);
+          if (tid === asig.trabajo_id) sincronizado = est;
         }
         // Y ya con todo bloqueado (y tras el bloqueo del trabajo, que manda
         // ser el primero), volver a mirar que no se abriera una jornada en el
@@ -1416,8 +1568,11 @@ async function finalizarAsignacion(req, res, next) {
     // Tras la transacción: si el cierre se hubiera deshecho, el aviso habría
     // anunciado un servicio que sigue abierto. Vale también por el aviso de
     // «fotos de fin completas» — llegar aquí exige tenerlas todas.
-    avisos.avisarAsignacionFinalizada(asig, { km_fin });
+    avisos.avisarAsignacionFinalizada(asig, { km_fin, ...(eventosIncompletos.length ? { eventosIncompletos } : {}) });
     if (asig.trabajo_id) estadoTrabajo.avisarSiPendienteCierre(asig.trabajo_id, sincronizado);
+    for (const [tid, est] of sincronizadosCadena) {
+      if (tid !== asig.trabajo_id) estadoTrabajo.avisarSiPendienteCierre(tid, est);
+    }
 
     // Falta material al cerrar: push solo si es la primera vez que esta
     // asignación trae faltas (decisión del usuario): si la de inicio ya
@@ -1443,6 +1598,7 @@ async function finalizarAsignacion(req, res, next) {
       action:   'finalize_asignacion',
       entityType: 'asignacion', entityId: asig.id,
       details:  { vehiculo: asig.matricula, km_fin: km_fin ?? null, anticipada: esAnticipada, motivo_fin: pideMotivo ? motivo : undefined, material_usado: material,
+        eventos_incompletos: eventosIncompletos.length ? eventosIncompletos : undefined,
         material_items: materialItems.length ? materialItems : undefined,
         revision_material: revisionAudit },
       ip: req.ip,
@@ -1473,6 +1629,10 @@ async function uploadEvidencia(req, res, next) {
     if (asig.solo_personal) {
       if (req.processedFile?.url) deleteFile(req.processedFile.url);
       return error(res, 'Una asignación de solo personal no lleva fotos', 400);
+    }
+    if (asig.tramo_de) {
+      if (req.processedFile?.url) deleteFile(req.processedFile.url);
+      return error(res, `Las fotos van en la asignación de la ambulancia (${idRaiz(asig)})`, 400);
     }
 
     if (asig.estado === 'finalizada') {

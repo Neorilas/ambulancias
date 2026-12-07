@@ -12,6 +12,7 @@
 import { ASIGNACION_ESTADO_COLORS, ASIGNACION_ESTADO_LABELS, IMAGEN_TIPOS_INICIO_EXTERIOR } from './constants.js';
 import { resumenJornadas, accionJornada } from './jornadas.js';
 import { revisionInicioPendiente } from './revisionMaterial.js';
+import { eventosDeLaCadena } from './encadenados.js';
 
 /**
  * ¿Lo único que falta de las fotos de inicio es la carrocería? Las de inicio
@@ -40,6 +41,62 @@ export const PASOS_ASIGNACION = [
  */
 const PASO_JORNADAS = { clave: 'jornadas', titulo: 'Jornadas', donde: 'Cada día, en el sitio' };
 
+// Trabajos encadenados (v61): con hasta MAX_EVENTOS_EN_BARRA eventos cada uno
+// es un paso («Evento 1»…); con más, uno solo, «Eventos n de m».
+const MAX_EVENTOS_EN_BARRA = 3;
+const PASO_EVENTOS = { clave: 'eventos', titulo: 'Eventos', donde: '' };
+
+/**
+ * La barra de un tramo encadenado: su «Inicio» y «Fin evento/servicio» y, de
+ * cierre, el de la asignación de la raíz (la salida, las fotos y el cierre van
+ * allí).
+ */
+function pasosDeTramo(asig, cerrada) {
+  const raiz = asig.raiz?.trabajo_identificador || asig.raiz_identificador || `#${asig.tramo_de}`;
+  const lista = [
+    { clave: 'llegada',    titulo: 'Inicio evento/servicio', donde: 'Al llegar al lugar', campo: 'llegada_servicio_at' },
+    { clave: 'fin_evento', titulo: 'Fin evento/servicio',    donde: 'Al irte del lugar',  campo: 'fin_servicio_at' },
+    { clave: 'cierre_raiz', titulo: `Cierre en ${raiz}`,     donde: 'Con la salida',      campo: 'finalizado_at' },
+  ];
+  const hechos = lista.map(p => (p.clave === 'cierre_raiz' ? cerrada : !!asig[p.campo]));
+  const actual = cerrada ? -1 : hechos.indexOf(false);
+  return lista.map((p, i) => {
+    const situacion = hechos[i] ? 'hecho' : cerrada ? 'no_consta' : i === actual ? 'actual' : 'pendiente';
+    return { ...p, situacion, hora: hechos[i] ? asig[p.campo] || null : null };
+  });
+}
+
+/** La barra de una raíz con tramos: Inicio · eventos · Finalizar. */
+function pasosDeCadena(asig, ahora, cerrada) {
+  const eventos = eventosDeLaCadena(asig);
+  const hechosEv = eventos.filter(e => e.fin).length;
+  const inicioHecho = cerrada || (!!asig.inicio_real_at && inicioCompleto(asig));
+  const lista = [PASOS_ASIGNACION[0],
+    ...(eventos.length <= MAX_EVENTOS_EN_BARRA
+      ? eventos.map((e, i) => ({ clave: `evento_${e.id}`, titulo: `Evento ${i + 1}`, donde: e.identificador || '', fin: e.fin }))
+      : [{ ...PASO_EVENTOS, donde: `${hechosEv} de ${eventos.length}` }]),
+    PASOS_ASIGNACION[3]];
+  const hechos = lista.map(p => {
+    if (p.clave === 'cierre') return cerrada;
+    if (p.clave === 'inicio') return inicioHecho;
+    if (p.clave === 'eventos') return hechosEv === eventos.length;
+    return !!p.fin;
+  });
+  const actual = cerrada ? -1 : hechos.indexOf(false);
+  return lista.map((p, i) => {
+    const situacion = hechos[i] ? 'hecho' : cerrada ? 'no_consta' : i === actual ? 'actual' : 'pendiente';
+    const paso = { ...p, situacion,
+      hora: hechos[i] ? (p.clave === 'eventos' ? null : p.fin || asig[p.campo] || null) : null };
+    delete paso.fin;
+    if (p.clave === 'inicio' && situacion === 'actual' && asig.inicio_real_at) {
+      paso.aviso = revisionInicioPendiente(asig)
+        ? 'Falta la revisión de material'
+        : faltaSoloCarroceria(asig.progreso?.inicio) ? 'Faltan fotos de la carrocería' : 'Faltan fotos';
+    }
+    return paso;
+  });
+}
+
 // ¿Están las fotos de inicio? La ficha trae `progreso` y la de un trabajo
 // `progreso_fotos`; sin ninguno de los dos no se sabe y no se le pone pega.
 function fotosInicioCompletas(asig) {
@@ -61,6 +118,8 @@ function inicioCompleto(asig) {
 export function pasosAsignacion(asig, ahora = new Date()) {
   if (!asig || asig.estado === 'cancelada') return null;
   const cerrada = asig.estado === 'finalizada';
+  if (asig.tramo_de) return pasosDeTramo(asig, cerrada);
+  if ((asig.tramos || []).length && !(asig.jornadas || []).length) return pasosDeCadena(asig, ahora, cerrada);
   const jornadas = resumenJornadas(asig);
   const lista = jornadas.total
     ? [PASOS_ASIGNACION[0], PASO_JORNADAS, PASOS_ASIGNACION[3]]

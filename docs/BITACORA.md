@@ -463,6 +463,16 @@ los usuarios que ya estaban borrados antes del fix.
 
 ## §6.1 Quién hace qué en una asignación
 
+<a id="trabajos-encadenados"></a>
+### 2026-12-07 — Trabajos encadenados: raíz + tramos (v61, v12.0.0)
+
+Varios eventos en una sola salida. Se eligió que cada trabajo encadenado sea una fila de
+`asignaciones_libres` con `tramo_de` (hereda estado, visibilidad, chat y cierre) y que la
+raíz lleve fotos, km y revisión. Descartado: cerrar el trabajo padre en «Fin evento» (partía
+las horas de asignación) y una tabla de tramos aparte (el hijo se quedaba sin estado,
+visibilidad, cierre ni chat). El cierre de la raíz no se bloquea con eventos sin marcar:
+avisa en pantalla y a la oficina (push + «A revisar»).
+
 <a id="nombres-antiguos-de-los-botones-de-inicio-y-fin"></a>
 ### 2026-10-03 — Nombres antiguos de los botones de inicio y fin
 

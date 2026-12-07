@@ -1,0 +1,135 @@
+/**
+ * utils/encadenados.js
+ * Trabajos encadenados (v61, mapa §6.1): varios eventos en una misma salida de
+ * la ambulancia. La asignación «raíz» lleva salida, fotos y cierre; cada
+ * trabajo encadenado es un «tramo» (`tramo_de` = id de la raíz) que solo
+ * guarda su evento (llegada y fin). Aquí, lo puro: la lista de eventos de una
+ * cadena, cuál toca ahora, qué falta al cerrar y el payload del alta.
+ *
+ * Sin imports de trabajos.js / pasosAsignacion.js para que estos puedan usar
+ * este módulo sin ciclos.
+ */
+
+import { TIPO_LABELS } from './constants.js';
+import { formatHora, toUtcIso } from './dateUtils.js';
+
+const esTramo = (asig) => !!asig?.tramo_de;
+
+/** Un evento de la cadena, con lo que hace falta para pintarlo y para decidir. */
+function eventoDeRaiz(r) {
+  return {
+    id: r.id, trabajo_id: r.trabajo_id, esRaiz: true,
+    identificador: r.trabajo_identificador ?? r.trabajo?.identificador ?? null,
+    nombre: r.trabajo_nombre ?? r.trabajo?.nombre ?? null,
+    tipo: r.trabajo_tipo ?? r.trabajo?.tipo ?? null,
+    ubicacion: r.trabajo_ubicacion ?? r.trabajo?.ubicacion ?? null,
+    estado: r.estado,
+    previsto_inicio: r.evento_inicio ?? r.trabajo?.evento_inicio ?? r.fecha_inicio ?? null,
+    previsto_fin: r.evento_fin ?? r.trabajo?.evento_fin ?? r.fecha_fin ?? null,
+    llegada: r.llegada_servicio_at || null,
+    fin: r.fin_servicio_at || null,
+  };
+}
+
+function eventoDeTramo(t) {
+  return {
+    id: t.id, trabajo_id: t.trabajo_id, esRaiz: false,
+    identificador: t.identificador ?? null, nombre: t.nombre ?? null,
+    tipo: t.tipo ?? null, ubicacion: t.ubicacion ?? null, estado: t.estado,
+    previsto_inicio: t.evento_inicio ?? t.fecha_inicio ?? null,
+    previsto_fin: t.evento_fin ?? t.fecha_fin ?? null,
+    llegada: t.llegada_servicio_at || null,
+    fin: t.fin_servicio_at || null,
+  };
+}
+
+/**
+ * Los eventos de la cadena de una ficha, por hora prevista (la raíz primero si
+ * empatan): en la raíz, el suyo y los de sus tramos; en un tramo, los mismos
+ * (los de `asig.raiz` y `asig.tramos`). Sin cadena, [].
+ */
+export function eventosDeLaCadena(asig) {
+  if (!asig) return [];
+  const tramos = (asig.tramos || []).filter(t => t.estado !== 'cancelada');
+  if (!esTramo(asig) && !tramos.length) return [];
+  const raiz = esTramo(asig) ? asig.raiz : asig;
+  if (!raiz) return tramos.map(eventoDeTramo);
+  const lista = [eventoDeRaiz(raiz), ...tramos.map(eventoDeTramo)];
+  return lista
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => (new Date(a.e.previsto_inicio) - new Date(b.e.previsto_inicio)) || (a.i - b.i))
+    .map(x => x.e);
+}
+
+/** El evento que toca: el abierto (con llegada y sin fin) o el primero sin llegada. */
+export function eventoActual(eventos) {
+  const vivos = (eventos || []).filter(e => e.estado !== 'cancelada');
+  return vivos.find(e => e.llegada && !e.fin) || vivos.find(e => !e.llegada) || null;
+}
+
+/** El evento abierto de la cadena, que no sea `exceptoId`: impide iniciar otro. */
+export function eventoAbierto(eventos, exceptoId = null) {
+  return (eventos || []).find(e => e.id !== exceptoId && e.estado !== 'cancelada' && e.llegada && !e.fin) || null;
+}
+
+/**
+ * Lo que falta por marcar al cerrar la salida, de la raíz y de sus tramos
+ * vivos: `[{ id, trabajo, nombre, falta: 'inicio' | 'fin' }]`. Vacío si todo
+ * está marcado o si la asignación no tiene tramos (una normal no avisa).
+ */
+export function eventosSinTerminar(asig) {
+  if (!asig || esTramo(asig)) return [];
+  const tramos = (asig.tramos || []).filter(t => t.estado !== 'cancelada');
+  if (!tramos.length) return [];
+  return eventosDeLaCadena(asig)
+    .filter(e => !e.fin)
+    .map(e => ({ id: e.id, trabajo: e.identificador, nombre: e.nombre, falta: e.llegada ? 'fin' : 'inicio' }));
+}
+
+/** «Falta «Inicio evento/servicio» de TRB-… «nombre»». */
+export function textoFalta(f) {
+  const boton = f.falta === 'inicio' ? 'Inicio evento/servicio' : 'Fin evento/servicio';
+  return `Falta «${boton}» de ${[f.trabajo, f.nombre && `«${f.nombre}»`].filter(Boolean).join(' ')}`;
+}
+
+/** «Traslado · TRB-0124 · 13:30 · Hospital»: una línea para el evento siguiente. */
+export function textoTramo(t) {
+  const hora = t?.previsto_inicio ?? t?.evento_inicio ?? t?.fecha_inicio;
+  return [
+    TIPO_LABELS[t?.tipo] || t?.tipo,
+    t?.identificador,
+    hora ? formatHora(hora) : null,
+    t?.ubicacion,
+  ].filter(Boolean).join(' · ');
+}
+
+/**
+ * ¿Se puede encadenar un trabajo a esta ambulancia de la ficha de un trabajo?
+ * Con vehículo (no solo personal), sin horario por días y todavía abierta. Lo
+ * demás (la raíz de un tramo, etc.) lo decide el backend.
+ */
+export function puedeEncadenar(a) {
+  return !!a && !a.solo_personal && !!a.vehicle_id && !(a.jornadas || []).length
+    && (a.estado === 'programada' || a.estado === 'activa');
+}
+
+/** Del padre: lo que no cambia al encadenar (el motivo por el que aparece un aviso). */
+export function padreSinEvento(trabajo) {
+  return !trabajo?.evento_inicio || !trabajo?.evento_fin;
+}
+
+/**
+ * El cuerpo del `POST /trabajos` de un trabajo encadenado: el payload normal
+ * del alta más de qué trabajo viene (`trabajo_padre_id`), desde qué asignación
+ * (`encadenar_a`) y, si la ambulancia es la misma, la vuelta a base prevista.
+ * `form` es el formulario del alta (ya convertido a payload por `payloadTrabajo`).
+ */
+export function payloadEncadenado(payloadBase, { padreId, asignacionId, vehiculoPadre, vuelta }) {
+  const misma = String(payloadBase.asignaciones?.[0]?.vehicle_id) === String(vehiculoPadre);
+  return {
+    ...payloadBase,
+    trabajo_padre_id: padreId,
+    encadenar_a: asignacionId,
+    ...(misma && vuelta ? { vuelta_base: toUtcIso(vuelta) } : {}),
+  };
+}

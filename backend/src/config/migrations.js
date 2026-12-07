@@ -2241,6 +2241,31 @@ const TODAS_LAS_MIGRACIONES = [
       logger.info(`Medicación: ${vehiculos.length - saltados.length} ambulancias como ubicación; sin ubicación (VAL/VIR): ${saltados.length ? saltados.join(', ') : 'ninguna'}`);
     },
   },
+
+  // Trabajos encadenados (MAPA_CODIGO.md §6.1): varios eventos en una misma
+  // salida de la ambulancia. `tramo_de` = asignación raíz de la que cuelga el
+  // tramo; `trabajo_padre_id` = trabajo desde el que se encadenó. Aditiva, sin
+  // backfill; ensureColumn la hace idempotente (columna, índice y FK juntos).
+  {
+    name: 'v61_trabajos_encadenados',
+    description: 'asignaciones_libres.tramo_de y trabajos.trabajo_padre_id (trabajos encadenados)',
+    async run() {
+      await ensureColumn('asignaciones_libres', 'tramo_de',
+        `ALTER TABLE asignaciones_libres
+           ADD COLUMN tramo_de INT UNSIGNED NULL DEFAULT NULL
+             COMMENT 'Asignación raíz de la salida de la que este tramo es un evento encadenado',
+           ADD INDEX idx_al_tramo_de (tramo_de),
+           ADD CONSTRAINT fk_al_tramo_de FOREIGN KEY (tramo_de)
+             REFERENCES asignaciones_libres (id) ON DELETE SET NULL`);
+      await ensureColumn('trabajos', 'trabajo_padre_id',
+        `ALTER TABLE trabajos
+           ADD COLUMN trabajo_padre_id INT UNSIGNED NULL DEFAULT NULL
+             COMMENT 'Trabajo desde el que se encadenó este (se fija al crear)',
+           ADD INDEX idx_trabajos_padre (trabajo_padre_id),
+           ADD CONSTRAINT fk_trabajos_padre FOREIGN KEY (trabajo_padre_id)
+             REFERENCES trabajos (id) ON DELETE SET NULL`);
+    },
+  },
 ];
 
 // Los 13 flags que borra la v56 (todos menos `menu_chat`).

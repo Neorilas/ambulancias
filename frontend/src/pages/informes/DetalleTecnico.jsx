@@ -24,7 +24,7 @@ import { useNotification } from '../../context/NotificationContext.jsx';
 import { usePanelEnUrl } from '../../hooks/useNavegacion.js';
 import { formatDate } from '../../utils/dateUtils.js';
 import {
-  nombreMes, fmtMin, textoAviso, totalesDetalle, tramo, tramosEvento, horasDudosas, ROL_SERVICIO,
+  nombreMes, fmtMin, textoAviso, totalesDetalle, textoAsignacion, ordenarServicios, tramosEvento, horasDudosas, ROL_SERVICIO,
 } from '../../utils/informes.js';
 
 const FONDO_FILA = { grave: 'bg-bad-50', aviso: 'bg-warn-50' };
@@ -87,7 +87,8 @@ export default function DetalleTecnico({ userId, mes, nombre, onClose, onCambios
     }
   };
 
-  const servicios = detalle?.servicios || [];
+  // Cada trabajo encadenado (v61) debajo de su salida
+  const servicios = ordenarServicios(detalle?.servicios || []);
   const t = totalesDetalle(servicios);
 
   return (
@@ -183,7 +184,7 @@ export default function DetalleTecnico({ userId, mes, nombre, onClose, onCambios
                         </td>
                         <td className="px-3 py-2 font-mono whitespace-nowrap text-right align-top">{fmtMin(s.minutos_en_evento)}</td>
                         <td className="px-3 py-2 font-mono whitespace-nowrap align-top">
-                          {tramo(s.inicio_real_at, s.finalizado_at, { sinHasta: 'sin finalizar' })}
+                          {textoAsignacion(s)}
                         </td>
                         <td className="px-3 py-2 font-mono whitespace-nowrap text-right align-top">{fmtMin(s.minutos_asignacion)}</td>
                         <td className="px-3 py-2 align-top min-w-[13rem]">

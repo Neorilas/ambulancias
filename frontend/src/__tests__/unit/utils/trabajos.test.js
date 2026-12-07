@@ -440,3 +440,17 @@ describe('sinCerrar', () => {
       .toBe('falta cerrar el trabajo');
   });
 });
+
+describe('trabajos encadenados (v61): un tramo', () => {
+  const T = (over = {}) => ({ estado: 'activa', tramo_de: 1, ...over });
+  it('siguientePaso: solo marca su evento', () => {
+    expect(siguientePaso(T())).toBe('Inicio evento/servicio');
+    expect(siguientePaso(T({ llegada_servicio_at: 'x' }))).toBe('Fin evento/servicio');
+    expect(siguientePaso(T({ llegada_servicio_at: 'x', fin_servicio_at: 'y' }))).toBe('Cierre con la salida');
+  });
+  it('textoEstadoAmbulancia', () => {
+    expect(textoEstadoAmbulancia(T())).toBe('Sin iniciar');
+    expect(textoEstadoAmbulancia(T({ llegada_servicio_at: 'x' }))).toBe('En el evento/servicio');
+    expect(textoEstadoAmbulancia(T({ llegada_servicio_at: 'x', fin_servicio_at: 'y' }))).toBe('Evento terminado · cierra con la salida');
+  });
+});

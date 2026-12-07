@@ -174,6 +174,8 @@ export function tramo(desde, hasta, { sinDesde = 'sin inicio', sinHasta = 'sin f
  * «… (se cerró sola)»). Lo usan la pantalla y el PDF.
  */
 export function tramosEvento(s, ahora = new Date()) {
+  // Un trabajo encadenado (v61) que nadie marcó: no hay horas de evento que dar
+  if (s?.tramo_de && !s.llegada_servicio_at && !s.fin_servicio_at) return ['no consta'];
   if (!s?.jornadas?.length) return [tramo(s?.llegada_servicio_at, s?.fin_servicio_at)];
   return s.jornadas.map((j) => {
     const dia = formatDate(j.inicio, 'dd/MM');
@@ -189,3 +191,33 @@ export function tramosEvento(s, ahora = new Date()) {
 }
 
 export const ROL_SERVICIO = { responsable: 'Responsable', personal: 'Equipo' };
+
+/**
+ * La columna «Asignación» de un servicio. Un trabajo encadenado (v61, VERSION
+ * 5; con la 4 no hay `tramo_de`) no tiene asignación propia: va dentro de la
+ * salida de otro trabajo y las horas de asignación las lleva ése.
+ */
+export function textoAsignacion(s) {
+  if (s?.tramo_de) return `dentro de ${s.tramo_de_identificador || `#${s.tramo_de}`}`;
+  return tramo(s?.inicio_real_at, s?.finalizado_at, { sinHasta: 'sin finalizar' });
+}
+
+/**
+ * Los servicios con cada trabajo encadenado justo debajo de su raíz (si la
+ * raíz está en la lista; si no, donde le toque por fecha).
+ */
+export function ordenarServicios(servicios = []) {
+  const ids = new Set(servicios.map(s => s.asignacion_id));
+  const hijos = new Map();
+  for (const s of servicios) {
+    if (s.tramo_de && ids.has(s.tramo_de)) {
+      hijos.set(s.tramo_de, [...(hijos.get(s.tramo_de) || []), s]);
+    }
+  }
+  const salida = [];
+  for (const s of servicios) {
+    if (s.tramo_de && ids.has(s.tramo_de)) continue;
+    salida.push(s, ...(hijos.get(s.asignacion_id) || []));
+  }
+  return salida;
+}

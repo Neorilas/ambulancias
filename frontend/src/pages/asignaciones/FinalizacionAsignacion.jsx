@@ -623,6 +623,12 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
     return (
       <div className="space-y-6">
         <Header />
+        {/* Trabajos encadenados (v61): el material de toda la salida se declara aquí */}
+        {(asignacion?.tramos || []).length > 0 && (
+          <p className="text-sm text-neutral-600" data-testid="nota-material-cadena">
+            Incluye lo gastado en {asignacion.tramos.map(t => t.identificador).filter(Boolean).join(', ')}.
+          </p>
+        )}
         <MaterialGastado valor={material} onChange={setMaterial} catalogo={catalogo} />
         <div className="flex gap-3">
           <BotonVolver />

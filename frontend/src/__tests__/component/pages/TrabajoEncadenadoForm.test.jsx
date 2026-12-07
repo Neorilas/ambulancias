@@ -1,0 +1,155 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+
+const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }));
+vi.mock('../../../context/NotificationContext.jsx', () => ({ useNotification: () => ({ notify }) }));
+vi.mock('../../../services/trabajos.service.js', () => ({ trabajosService: { create: vi.fn() } }));
+vi.mock('../../../services/vehicles.service.js', () => ({
+  vehiclesService: { list: vi.fn().mockResolvedValue({ data: [
+    { id: 7, alias: 'UVI-1', matricula: '7777AAA' }, { id: 8, alias: 'SVB-2', matricula: '8888BBB' },
+  ] }) },
+}));
+vi.mock('../../../services/users.service.js', () => ({
+  usersService: { list: vi.fn().mockResolvedValue({ data: [
+    { id: 20, nombre: 'Ana', apellidos: 'Ruiz' }, { id: 30, nombre: 'Eva', apellidos: 'Gil' }, { id: 50, nombre: 'Carla', apellidos: 'Ruiz' },
+  ] }) },
+}));
+
+import { trabajosService }      from '../../../services/trabajos.service.js';
+import TrabajoEncadenadoForm    from '../../../components/trabajos/TrabajoEncadenadoForm.jsx';
+import { toInputDatetime }      from '../../../utils/dateUtils.js';
+
+const PADRE = {
+  id: 10, identificador: 'TRB-0001', nombre: 'Cobertura', tipo: 'cobertura_evento',
+  evento_inicio: '2026-10-15T07:00:00Z', evento_fin: '2026-10-15T10:00:00Z',
+  coordinadores: [{ id: 50, nombre: 'Carla', apellidos: 'Ruiz' }],
+  usuarios: [{ user_id: 30 }, { user_id: 20 }],
+  asignaciones: [{ id: 201, estado: 'activa', responsables: [{ id: 20 }], personal: [{ id: 30 }] }],
+};
+const AMBULANCIA = {
+  id: 201, vehicle_id: 7, vehiculo_alias: 'UVI-1', matricula: '7777AAA', estado: 'activa',
+  fecha_inicio: '2026-10-15T06:00:00Z', fecha_fin: '2026-10-15T14:00:00Z',
+  responsables: [{ id: 20, nombre: 'Ana', apellidos: 'Ruiz' }], personal: [{ id: 30, nombre: 'Eva', apellidos: 'Gil' }],
+};
+
+const alta = (over = {}) => ({ id: 20, identificador: 'TRB-0002', avisos_alta: [], ...over });
+
+function montar(props = {}) {
+  const onSaved = vi.fn(); const onClose = vi.fn();
+  render(
+    <>
+      <TrabajoEncadenadoForm trabajo={PADRE} ambulancia={AMBULANCIA} onSaved={onSaved} onClose={onClose} {...props} />
+    </>
+  );
+  return { onSaved, onClose };
+}
+
+const poner = (etiqueta, valor) => fireEvent.change(screen.getByLabelText(etiqueta, { exact: false }), { target: { value: valor } });
+
+async function rellenar({ inicio = '2026-10-15T13:30', fin = '2026-10-15T14:30' } = {}) {
+  await screen.findByTestId('form-encadenado');
+  fireEvent.change(screen.getByPlaceholderText('Ej.: Traslado al hospital'), { target: { value: 'Traslado' } });
+  const [ini, finEl] = document.querySelectorAll('input[type="datetime-local"]');
+  fireEvent.change(ini, { target: { value: inicio } });
+  fireEvent.change(finEl, { target: { value: fin } });
+}
+
+describe('TrabajoEncadenadoForm', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('viene precargado del padre: tipo, ambulancia y el texto de la misma salida', async () => {
+    montar();
+    expect(await screen.findByDisplayValue('Cobertura de evento')).toBeInTheDocument();
+    expect(screen.getByTestId('texto-ambulancia')).toHaveTextContent('Va en la misma salida: sin fotos entre medias');
+    expect(screen.getByText('Trabajo encadenado tras TRB-0001')).toBeInTheDocument();
+  });
+
+  it('con la misma ambulancia manda el padre, de dónde sale y la vuelta a base (por defecto fin + 1 h)', async () => {
+    trabajosService.create.mockResolvedValue(alta());
+    const { onSaved } = montar();
+    await rellenar();
+    // Vuelta por defecto: el mayor entre la actual (14:00 UTC) y fin + 1 h
+    const vuelta = screen.getByLabelText('Vuelta a base prevista');
+    expect(vuelta.value).toBe(toInputDatetime(new Date('2026-10-15T14:00:00Z') > new Date(new Date(`${'2026-10-15T14:30'}:00`).getTime() + 3600000) ? '2026-10-15T14:00:00Z' : new Date(new Date('2026-10-15T14:30:00').getTime() + 3600000)));
+    fireEvent.click(screen.getByRole('button', { name: 'Crear trabajo encadenado' }));
+    await waitFor(() => expect(trabajosService.create).toHaveBeenCalled());
+    const body = trabajosService.create.mock.calls[0][0];
+    expect(body).toMatchObject({ trabajo_padre_id: 10, encadenar_a: 201, nombre: 'Traslado', tipo: 'cobertura_evento' });
+    expect(body.vuelta_base).toBeTruthy();
+    expect(body.coordinadores).toEqual([50]);
+    expect(body.asignaciones[0]).toMatchObject({ vehicle_id: 7, responsables: [20], personal: [30] });
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it('con otra ambulancia lo dice y no manda vuelta a base', async () => {
+    trabajosService.create.mockResolvedValue(alta());
+    montar();
+    await rellenar();
+    const select = await screen.findByDisplayValue('UVI-1 (7777AAA)');
+    fireEvent.change(select, { target: { value: '8' } });
+    expect(screen.getByTestId('texto-ambulancia')).toHaveTextContent('Será un trabajo enlazado con su propia salida y vuelta');
+    expect(screen.queryByLabelText('Vuelta a base prevista')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear trabajo encadenado' }));
+    await waitFor(() => expect(trabajosService.create).toHaveBeenCalled());
+    const body = trabajosService.create.mock.calls[0][0];
+    expect(body.vuelta_base).toBeUndefined();
+    expect(body.asignaciones[0].vehicle_id).toBe(8);
+    expect(body.trabajo_padre_id).toBe(10);
+  });
+
+  it('avisa si empieza antes del fin del evento anterior y si el padre no tiene evento', async () => {
+    const { rerender } = render(
+      <>
+        <TrabajoEncadenadoForm trabajo={{ ...PADRE, evento_inicio: null, evento_fin: null }} ambulancia={AMBULANCIA}
+          onSaved={() => {}} onClose={() => {}} />
+      </>
+    );
+    expect(await screen.findByTestId('aviso-padre-sin-evento')).toBeInTheDocument();
+    rerender(
+      <>
+        <TrabajoEncadenadoForm trabajo={PADRE} ambulancia={AMBULANCIA} onSaved={() => {}} onClose={() => {}} />
+      </>
+    );
+    expect(screen.queryByTestId('aviso-antes-del-evento')).not.toBeInTheDocument();
+    const [ini] = document.querySelectorAll('input[type="datetime-local"]');
+    fireEvent.change(ini, { target: { value: toInputDatetime('2026-10-15T08:00:00Z') } });
+    expect(screen.getByTestId('aviso-antes-del-evento')).toBeInTheDocument();
+  });
+
+  it('valida lo básico y que la vuelta a base no sea anterior al fin del evento', async () => {
+    montar();
+    await rellenar();
+    fireEvent.change(screen.getByLabelText('Vuelta a base prevista'), { target: { value: '2026-10-15T10:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear trabajo encadenado' }));
+    expect(await screen.findByText('La vuelta a base no puede ser anterior al fin del evento')).toBeInTheDocument();
+    expect(trabajosService.create).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByPlaceholderText('Ej.: Traslado al hospital'), { target: { value: ' ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Crear trabajo encadenado' }));
+    expect(await screen.findByText('Nombre requerido')).toBeInTheDocument();
+  });
+
+  it('enseña los avisos del alta y, si falla, el error del servidor', async () => {
+    trabajosService.create.mockResolvedValueOnce(alta({ avisos_alta: [{ avisos_encadenado: ['Empieza antes de tiempo'], solapes: [], vehiculo_ocupado: [] }] }));
+    const { onSaved } = montar();
+    await rellenar();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear trabajo encadenado' }));
+    await waitFor(() => expect(notify.warning).toHaveBeenCalledWith('Empieza antes de tiempo', 10000));
+    expect(onSaved).toHaveBeenCalled();
+  });
+
+  it('un error del servidor se enseña y no cierra', async () => {
+    trabajosService.create.mockRejectedValueOnce({ response: { data: { message: 'La ambulancia ya ha vuelto' } } });
+    const { onSaved } = montar();
+    await rellenar();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear trabajo encadenado' }));
+    await waitFor(() => expect(notify.error).toHaveBeenCalledWith('La ambulancia ya ha vuelto'));
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('Cancelar cierra', async () => {
+    const { onClose } = montar();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancelar' }));
+    expect(onClose).toHaveBeenCalled();
+  });
+});

@@ -50,7 +50,7 @@ const logger = require('../utils/logger.utils');
 // 2: tiempo por técnico (asignación y en el evento). 3: jornadas por día (v39):
 // con horario por días, las horas son la suma de las jornadas cerradas a mano.
 // 4: horas previstas del evento por técnico y trabajos sin ambulancia.
-const VERSION_INFORME = 4;
+const VERSION_INFORME = 5;
 const MINUTO = 60000;
 // «Inicio evento/servicio» (la llegada, v26) llegó a PRO el 25-sep a las
 // 17:32: desde el 26 a las 00:00 en hora española se echa de menos. Antes, no
@@ -201,6 +201,17 @@ function analizarServicio(a, limiteSinIniciar) {
     previsto:       previstoEvento(a),
   };
   s.tardio = s.retraso_min != null && s.retraso_min > INICIO_TARDIO_MINUTOS;
+  // Un tramo encadenado (v61) es solo un evento dentro de la salida de otra
+  // asignación (la raíz): sus horas de asignación, el desplazamiento y el
+  // cierre los lleva ella. Su «inicio» ES la llegada (se sellan a la vez), y
+  // `tardio` compara esa llegada con la hora prevista de su evento.
+  if (a.tramo_de) {
+    s.tramo = true;
+    s.con_llegada = false;
+    s.desplazamiento = null;
+    s.sin_finalizar = false;
+    return s;
+  }
   if (s.finalizado) {
     const margen = minutosEntre(a.fecha_fin, a.finalizado_at);
     s.cierre_tardio     = margen > INICIO_TARDIO_MINUTOS;
@@ -242,6 +253,11 @@ function acumular(acc, s) {
   if (s.tardio)          { acc.inicios_tardios++; acc._retrasos.push(s.retraso_min); }
   if (s.sin_iniciar)       acc.sin_iniciar++;
   if (s.con_llegada)     { acc.con_llegada++; acc._desplazamientos.push(s.desplazamiento); }
+  // Un tramo (v61) cuenta como servicio, con su puntualidad y su «sin
+  // iniciar», pero no tiene cierre ni fotos propios: lo cierra la raíz. Si
+  // sumara en `finalizados`, los porcentajes de cierres saldrían rebajados
+  // (2 de 4 en vez de 2 de 2).
+  if (s.tramo) return;
   if (s.fotos_tarde)       acc.con_fotos_inicio_tarde++;
   if (s.finalizado)        acc.finalizados++;
   if (s.cierre_tardio)     acc.cierres_tardios++;
@@ -275,6 +291,7 @@ async function calcularInforme(mes, instante = ahora()) {
   const [asignaciones] = await query(
     `SELECT al.id, al.vehicle_id, al.solo_personal, al.estado, al.fecha_inicio, al.fecha_fin,
             al.inicio_real_at, al.llegada_servicio_at, al.fin_servicio_at, al.finalizado_at,
+            al.tramo_de, rt.identificador AS tramo_de_identificador,
             v.alias, v.matricula, t.evento_inicio, t.evento_fin,
             (SELECT COUNT(*) FROM vehicle_images ti
               WHERE ti.asignacion_id = al.id AND ti.momento = 'inicio'
@@ -285,6 +302,8 @@ async function calcularInforme(mes, instante = ahora()) {
        -- cualquier servicio; solo se quedan fuera de la flota (abajo)
        LEFT JOIN vehicles v ON v.id = al.vehicle_id
        LEFT JOIN trabajos t ON t.id = al.trabajo_id
+       LEFT JOIN asignaciones_libres rz ON rz.id = al.tramo_de
+       LEFT JOIN trabajos rt ON rt.id = rz.trabajo_id
       WHERE ${filtro}`,
     [FOTOS_INICIO_TARDE_MINUTOS, desde, hasta]
   );
@@ -514,7 +533,8 @@ function avisosServicio(a, s, limite) {
     }
     return avisos;
   }
-  if (s.iniciado && debioCerrar && !a.llegada_servicio_at && desde(LLEGADA_EXIGIDA_DESDE)) {
+  // En un tramo (v61) el inicio ES la llegada: lo cubre `sin_iniciar`
+  if (!a.tramo_de && s.iniciado && debioCerrar && !a.llegada_servicio_at && desde(LLEGADA_EXIGIDA_DESDE)) {
     avisos.push({ codigo: 'sin_inicio_evento', nivel: 'grave' });
   }
   if (s.evento_sin_fin && debioCerrar && desde(FIN_EVENTO_EXIGIDO_DESDE)) {
@@ -557,11 +577,14 @@ async function detalleTecnico(mes, userId, viewerId, instante = ahora()) {
             al.inicio_real_at, al.llegada_servicio_at, al.fin_servicio_at, al.finalizado_at,
             au.rol, al.solo_personal, v.alias, v.matricula, t.nombre AS trabajo_nombre, t.identificador AS trabajo_identificador,
             t.evento_inicio, t.evento_fin,
+            al.tramo_de, rt.identificador AS tramo_de_identificador,
             ${SQL_REVISAR_FIN_EVENTO} AS revisar_fin_evento
        FROM asignacion_usuarios au
        JOIN asignaciones_libres al ON al.id = au.asignacion_id
        LEFT JOIN vehicles v ON v.id = al.vehicle_id   -- solo personal (v43)
        LEFT JOIN trabajos t ON t.id = al.trabajo_id
+       LEFT JOIN asignaciones_libres rz ON rz.id = al.tramo_de
+       LEFT JOIN trabajos rt ON rt.id = rz.trabajo_id
       WHERE au.user_id = ?
         AND al.deleted_at IS NULL AND al.estado <> 'cancelada'
         AND al.fecha_inicio >= ? AND al.fecha_inicio < ?
@@ -580,6 +603,8 @@ async function detalleTecnico(mes, userId, viewerId, instante = ahora()) {
       trabajo: a.trabajo_id ? (a.trabajo_nombre || a.trabajo_identificador || null) : null,
       alias: a.alias, matricula: a.matricula, solo_personal: !!Number(a.solo_personal),
       rol: a.rol, estado: a.estado,
+      // Trabajos encadenados (v61): la fila de un tramo va «dentro de» su raíz
+      tramo_de: a.tramo_de ?? null, tramo_de_identificador: a.tramo_de_identificador ?? null,
       fecha_inicio: iso(a.fecha_inicio), fecha_fin: iso(a.fecha_fin),
       inicio_real_at: iso(a.inicio_real_at), llegada_servicio_at: iso(a.llegada_servicio_at),
       fin_servicio_at: iso(a.fin_servicio_at), finalizado_at: iso(a.finalizado_at),

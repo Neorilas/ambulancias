@@ -137,6 +137,24 @@ describe('avisosAsignacion.service', () => {
       await avisos.avisarAsignacionFinalizada(ASIGNACION);
       expect(push.notificarAdmins).toHaveBeenCalled();
     });
+
+    it('con eventos sin marcar (v61) añade qué falta y cambia el título, con el mismo tag', async () => {
+      await avisos.avisarAsignacionFinalizada(ASIGNACION, { km_fin: 1000, eventosIncompletos: [
+        { trabajo: 'TRB-0123', nombre: 'A', falta: 'inicio' },
+        { trabajo: 'TRB-0124', nombre: 'B', falta: 'fin' },
+      ] });
+      const { titulo, cuerpo, tag } = push.notificarAdmins.mock.calls[0][0];
+      expect(titulo).toBe('Alfa 1 · asignación finalizada con eventos sin marcar');
+      expect(cuerpo).toContain('Sin evento completo en TRB-0123 (falta «Inicio evento/servicio»), TRB-0124 (falta «Fin evento/servicio»).');
+      expect(tag).toBe('asig-12-finalizada');
+    });
+
+    it('sin eventos incompletos el texto es el de siempre', async () => {
+      await avisos.avisarAsignacionFinalizada(ASIGNACION, { eventosIncompletos: [] });
+      const { titulo, cuerpo } = push.notificarAdmins.mock.calls[0][0];
+      expect(titulo).toBe('Alfa 1 · asignación finalizada');
+      expect(cuerpo).not.toMatch(/Sin evento completo/);
+    });
   });
 
   describe('texto de los avisos del evento', () => {

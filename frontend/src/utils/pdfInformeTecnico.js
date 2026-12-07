@@ -13,7 +13,7 @@
  */
 
 import {
-  nombreMes, fmtMin, textoAviso, totalesDetalle, tramo, tramosEvento, horasDudosas, ROL_SERVICIO,
+  nombreMes, fmtMin, textoAviso, totalesDetalle, textoAsignacion, ordenarServicios, tramosEvento, horasDudosas, ROL_SERVICIO,
 } from './informes.js';
 import { formatDate } from './dateUtils.js';
 
@@ -32,7 +32,7 @@ export function nombreFicheroPdf(detalle) {
 
 /** Las filas de la tabla del PDF (texto plano) y el nivel de cada una. */
 export function filasPdf(servicios = []) {
-  return servicios.map(s => ({
+  return ordenarServicios(servicios).map(s => ({
     nivel: horasDudosas(s) ? 'grave' : s.avisos?.length ? 'aviso' : null,
     celdas: [
       formatDate(s.fecha_inicio, 'dd/MM HH:mm'),
@@ -42,7 +42,7 @@ export function filasPdf(servicios = []) {
       ROL_SERVICIO[s.rol] || s.rol || '',
       tramosEvento(s).join('\n'),
       fmtMin(s.minutos_en_evento),
-      tramo(s.inicio_real_at, s.finalizado_at, { sinHasta: 'sin finalizar' }),
+      textoAsignacion(s),
       fmtMin(s.minutos_asignacion),
       (s.avisos || []).map(textoAviso).join('\n'),
     ],
