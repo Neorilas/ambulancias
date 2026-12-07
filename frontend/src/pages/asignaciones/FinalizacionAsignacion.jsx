@@ -48,8 +48,11 @@ async function trabajoQuePuedoCerrar(trabajoId) {
  *                 colgando de una asignación sin cerrar.
  *   3. exterior — 4 caras del vehículo (orden libre)
  *   4. km       — foto del cuadro + kilómetros finales
- *   5. motivo   — solo si es anticipada y no hay motivo guardado
- *   6. confirm  — resumen y envío
+ *   5. incidencias — golpes o siniestros NUEVOS durante el trabajo (fotos
+ *                 opcionales + descripción), como el último paso del inicio.
+ *                 Solo con ambulancia. Lo ya reseñado al inicio no se repite.
+ *   6. motivo   — solo si es anticipada y no hay motivo guardado
+ *   7. confirm  — resumen y envío
  *
  * El motivo de fin anticipado se pide en «Fin evento/servicio»
  * (AsignacionDetalle), que es lo que de verdad termina antes de tiempo. Aquí
@@ -57,7 +60,11 @@ async function trabajoQuePuedoCerrar(trabajoId) {
  *
  * El material va primero, antes de las fotos de fin: decisión de negocio.
  *
- * Al confirmar sube las fotos de fin (momento='fin') y llama a /finalizar.
+ * Al confirmar sube las fotos de fin (momento='fin'), las de la incidencia
+ * (momento='general') y la registra, y por último llama a /finalizar. La
+ * incidencia va ANTES del cierre porque `uploadEvidencia` corta en
+ * `finalizada`. Si el cierre falla después, el reintento no la duplica
+ * (`incidenciaHecha`) ni resube sus fotos (`subidasInc`).
  *
  * Si era la última ambulancia del trabajo y quien finaliza puede cerrarlo
  * (coordinador o gestión: `puede_cerrar` de la API), en vez de salir enseña
@@ -106,6 +113,12 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
   // 429) el reintento manda sólo las que faltan; y si el técnico repite una
   // foto, el File es otro y vuelve a subirse.
   const [subidas,   setSubidas]   = useState({});
+  // Incidencia nueva durante el trabajo (como en InicioAsignacion)
+  const [hayInc,    setHayInc]    = useState(false);
+  const [incFotos,  setIncFotos]  = useState([]);          // File[]
+  const [incDesc,   setIncDesc]   = useState('');
+  const [subidasInc, setSubidasInc] = useState(() => new Set());
+  const [incidenciaHecha, setIncidenciaHecha] = useState(false);
   // Tras finalizar: el trabajo que queda por cerrar (ver arriba)
   const [porCerrar, setPorCerrar] = useState(null);
   const [cerrando,  setCerrando]  = useState(false);
@@ -114,6 +127,7 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
   const [showCamera, setShowCamera] = useState(false);
   const [camTipos,   setCamTipos]   = useState([]);
   const [camIndex,   setCamIndex]   = useState(0);
+  const [camTarget,  setCamTarget]  = useState('fin'); // 'fin' | 'incidencia'
 
   // Previews
   const previews = useMemo(() => {
@@ -122,6 +136,8 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
     return map;
   }, [fotos]);
   useEffect(() => () => Object.values(previews).forEach(URL.revokeObjectURL), [previews]);
+  const incPreviews = useMemo(() => incFotos.map(f => URL.createObjectURL(f)), [incFotos]);
+  useEffect(() => () => incPreviews.forEach(URL.revokeObjectURL), [incPreviews]);
 
   // Solo personal (v43): sin ambulancia no hay fotos de fin ni km
   const sinAmbulancia = !!asignacion?.solo_personal;
@@ -141,6 +157,8 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
         subtitulo: 'Las cuatro caras del vehículo (orden libre)', fotos: IMAGEN_TIPOS_FIN_EXTERIOR },
       { id: 'km', tipo: 'km', titulo: 'Kilometraje',
         subtitulo: 'Foto del cuadro y kilómetros finales' },
+      { id: 'incidencias', tipo: 'incidencias', titulo: 'Incidencias',
+        subtitulo: 'Golpes o siniestros nuevos durante este trabajo' },
     );
     if (pideMotivo) base.push({ id: 'motivo', tipo: 'motivo', titulo: 'Motivo de finalización anticipada' });
     base.push({ id: 'confirm', tipo: 'confirm', titulo: 'Confirmar finalización' });
@@ -150,9 +168,15 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
   const seccion = secciones[step];
 
   // ── Cámara ──────────────────────────────────────────────────
-  const openCamera = (tipos, index) => { setCamTipos(tipos); setCamIndex(index); setShowCamera(true); };
+  const openCamera = (tipos, index, target = 'fin') => {
+    setCamTipos(tipos); setCamIndex(index); setCamTarget(target); setShowCamera(true);
+  };
   const handleCameraComplete = (captures) => {
     setShowCamera(false);
+    if (camTarget === 'incidencia') {
+      setIncFotos(prev => [...prev, ...captures.map(c => c.file)]);
+      return;
+    }
     setFotos(prev => {
       const next = { ...prev };
       captures.forEach(c => { next[c.tipo] = c.file; });
@@ -206,7 +230,11 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
     // Cuenta local para el mensaje de error: el estado `subidas` no se ve
     // actualizado dentro de esta misma ejecución.
     const conFoto = IMAGEN_TIPOS_FIN.filter(t => fotos[t.key]);
-    let enServidor = conFoto.filter(t => subidas[t.key] === fotos[t.key]).length;
+    const reportaInc = hayInc && !sinAmbulancia && !incidenciaHecha;
+    const incPendientes = reportaInc ? incFotos : [];
+    let enServidor = conFoto.filter(t => subidas[t.key] === fotos[t.key]).length
+      + incPendientes.filter(f => subidasInc.has(f)).length;
+    const totalFotos = conFoto.length + incPendientes.length;
     try {
       for (const tipo of IMAGEN_TIPOS_FIN) {
         const file = fotos[tipo.key];
@@ -221,6 +249,23 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
         enServidor++;
         setSubidas(s => ({ ...s, [tipo.key]: file }));
         setProgress(p => ({ ...p, [tipo.key]: 'Subida' }));
+      }
+      // Incidencia nueva: antes del cierre (con la asignación finalizada ya
+      // no se aceptan fotos). Queda en el historial del vehículo.
+      if (reportaInc) {
+        for (const file of incPendientes) {
+          if (subidasInc.has(file)) continue;
+          const fd = new FormData();
+          fd.append('image', file);
+          fd.append('tipo_imagen', 'danos');
+          fd.append('momento', 'general');
+          await asignacionesService.uploadEvidencia(asignacion.id, fd);
+          enServidor++;
+          setSubidasInc(s => new Set(s).add(file));
+        }
+        const descripcion = incDesc.trim() || 'Incidencia nueva reportada al finalizar la asignación (ver fotos).';
+        await asignacionesService.crearIncidencia(asignacion.id, { descripcion });
+        setIncidenciaHecha(true);
       }
       await asignacionesService.finalizar(asignacion.id, {
         km_fin:     sinAmbulancia ? null : parseKm(kmFin),
@@ -241,7 +286,7 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
         setPideMotivo(true);
         notify.error(err.response.data.message);
       } else if (esFalloDeRed(err)) {
-        notify.error(mensajeFalloSubida({ subidas: enServidor, total: conFoto.length, boton: 'Finalizar asignación' }), DURACION_AVISO_FALLO_SUBIDA_MS);
+        notify.error(mensajeFalloSubida({ subidas: enServidor, total: totalFotos, boton: 'Finalizar asignación' }), DURACION_AVISO_FALLO_SUBIDA_MS);
       } else {
         notify.error(err.response?.data?.message || err.message);
       }
@@ -439,6 +484,88 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
     );
   }
 
+  // ── Sección: incidencias nuevas ─────────────────────────────
+  // Igual que el último paso del inicio, pero solo para lo que ha pasado
+  // DURANTE el trabajo: lo reseñado al inicio ya está registrado.
+  if (seccion.tipo === 'incidencias') {
+    return (
+      <div className="space-y-6">
+        <Header />
+        <p className="text-sm text-neutral-500">
+          ¿Habéis dado algún golpe a la ambulancia o habéis tenido algún siniestro durante este trabajo?
+        </p>
+        <div className="card bg-neutral-50 text-xs text-neutral-600" data-testid="aviso-incidencias-nuevas">
+          Solo incidencias <strong>nuevas</strong>. Si ya lo reseñaste al inicio de la
+          asignación, no hace falta repetirlo.
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <button
+            onClick={() => setHayInc(false)}
+            disabled={incidenciaHecha}
+            className={`card text-sm font-medium py-4 border-2 ${!hayInc ? 'border-ok-500 bg-ok-50 text-ok-600' : 'border-neutral-200 text-neutral-600'}`}
+          >
+            No hay incidencias nuevas
+          </button>
+          <button
+            onClick={() => setHayInc(true)}
+            disabled={incidenciaHecha}
+            className={`card text-sm font-medium py-4 border-2 ${hayInc ? 'border-warn-500 bg-warn-50 text-warn-600' : 'border-neutral-200 text-neutral-600'}`}
+          >
+            Reportar incidencia
+          </button>
+        </div>
+
+        {incidenciaHecha ? (
+          <p className="text-xs text-ok-600">Incidencia ya registrada.</p>
+        ) : hayInc && (
+          <div className="space-y-4">
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <label className="label mb-0">Fotos de la incidencia</label>
+                <button
+                  onClick={() => openCamera([{ key: 'danos', label: 'Daños / Incidencias', instruccion: 'Fotografía el golpe o el daño', landscape: false, multiple: true }], 0, 'incidencia')}
+                  className="btn-secondary text-xs"
+                >
+                  Añadir foto
+                </button>
+              </div>
+              {incFotos.length === 0 ? (
+                <p className="text-xs text-neutral-400">Aún no has añadido fotos (opcional).</p>
+              ) : (
+                <div className="grid grid-cols-3 gap-2">
+                  {incPreviews.map((src, i) => (
+                    <div key={i} className="relative aspect-square rounded-lg overflow-hidden border border-neutral-200">
+                      <img src={src} alt={`Incidencia ${i + 1}`} className="w-full h-full object-cover" />
+                      <button
+                        onClick={() => setIncFotos(prev => prev.filter((_, j) => j !== i))}
+                        className="absolute top-0.5 right-0.5 w-5 h-5 bg-black/60 text-white rounded-full text-xs flex items-center justify-center"
+                      >✕</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div>
+              <label className="label">Qué ha pasado</label>
+              <textarea
+                className="input resize-none" rows={4}
+                placeholder="Describe el golpe, el siniestro o el daño…"
+                value={incDesc}
+                onChange={e => setIncDesc(e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="flex gap-3">
+          <BotonVolver />
+          <button onClick={() => setStep(step + 1)} className="btn-primary flex-1">Siguiente →</button>
+        </div>
+      </div>
+    );
+  }
+
   // ── Sección: motivo (anticipada sin «Fin evento/servicio») ──
   if (seccion.tipo === 'motivo') {
     return (
@@ -528,6 +655,12 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
           <span className="text-neutral-500">Fotos</span>
           <span className="font-medium data text-ok-600">
             {IMAGEN_TIPOS_FIN.filter(t => fotos[t.key]).length} / {IMAGEN_TIPOS_FIN.length}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-neutral-500">Incidencias nuevas</span>
+          <span className={`font-medium ${hayInc ? 'text-warn-600' : ''}`} data-testid="resumen-incidencia">
+            {hayInc ? `sí${incFotos.length ? ` (${incFotos.length} foto${incFotos.length === 1 ? '' : 's'})` : ''}` : 'no'}
           </span>
         </div>
         </>)}
