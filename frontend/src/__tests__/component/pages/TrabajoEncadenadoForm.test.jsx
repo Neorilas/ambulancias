@@ -68,9 +68,12 @@ describe('TrabajoEncadenadoForm', () => {
     trabajosService.create.mockResolvedValue(alta());
     const { onSaved } = montar();
     await rellenar();
-    // Vuelta por defecto: el mayor entre la actual (14:00 UTC) y fin + 1 h
+    // Vuelta por defecto: el mayor entre la actual (14:00 UTC) y fin + 1 h.
+    // El fin se teclea en hora española (14:30 = 12:30 UTC; +1 h = 13:30 UTC),
+    // así que gana la actual. Sin depender de la zona de la máquina: la CI va
+    // en UTC y un `new Date('…T14:30:00')` local daba otro resultado allí.
     const vuelta = screen.getByLabelText('Vuelta a base prevista');
-    expect(vuelta.value).toBe(toInputDatetime(new Date('2026-10-15T14:00:00Z') > new Date(new Date(`${'2026-10-15T14:30'}:00`).getTime() + 3600000) ? '2026-10-15T14:00:00Z' : new Date(new Date('2026-10-15T14:30:00').getTime() + 3600000)));
+    expect(vuelta.value).toBe(toInputDatetime('2026-10-15T14:00:00Z'));
     fireEvent.click(screen.getByRole('button', { name: 'Crear trabajo encadenado' }));
     await waitFor(() => expect(trabajosService.create).toHaveBeenCalled());
     const body = trabajosService.create.mock.calls[0][0];
