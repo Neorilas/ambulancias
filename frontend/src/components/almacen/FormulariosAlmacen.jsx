@@ -17,7 +17,7 @@ import { formatFechaSola } from '../../utils/dateUtils.js';
 import { PRESENTACIONES, TIPOS_PRODUCTO, claseCaducidad, textoCaducidad } from '../../utils/almacen.js';
 
 /** Pie de los popups: Cancelar + el botón de guardar. */
-function Pie({ onClose, enviando, texto, form }) {
+export function Pie({ onClose, enviando, texto, form }) {
   return (
     <>
       <button type="button" className="btn-secondary" onClick={onClose} disabled={enviando}>Cancelar</button>
@@ -29,7 +29,7 @@ function Pie({ onClose, enviando, texto, form }) {
 }
 
 /** Estado de envío común: llama a `accion`, y si falla deja el mensaje en `fallo`. */
-function useEnvio(onHecho) {
+export function useEnvio(onHecho) {
   const [enviando, setEnviando] = useState(false);
   const [fallo, setFallo] = useState('');
   const enviar = async (accion) => {
@@ -46,10 +46,10 @@ function useEnvio(onHecho) {
   return { enviando, fallo, setFallo, enviar };
 }
 
-const Fallo = ({ texto }) => (texto ? <p role="alert" className="text-sm text-bad-600">{texto}</p> : null);
+export const Fallo = ({ texto }) => (texto ? <p role="alert" className="text-sm text-bad-600">{texto}</p> : null);
 
 /** Cantidad entera positiva escrita en el campo, o null. */
-const cantidadValida = (t) => (/^\d{1,6}$/.test(String(t).trim()) && Number(t) > 0 ? Number(t) : null);
+export const cantidadValida = (t) => (/^\d{1,6}$/.test(String(t).trim()) && Number(t) > 0 ? Number(t) : null);
 
 // ── Producto ──────────────────────────────────────────────────────────────────
 

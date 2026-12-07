@@ -196,6 +196,34 @@ export const TIPO_LABELS = {
   otro:             'Otro',
 };
 
+// ── Medicación (MAPA_CODIGO.md §2.13). Espejo de backend/src/config/constants.js ──
+export const TIPOS_DOSIS = ['inyectable', 'pastillas', 'cajas', 'botes', 'blister', 'nebulizacion'];
+export const TIPO_DOSIS_LABELS = {
+  inyectable:   'Inyectable',
+  pastillas:    'Pastillas',
+  cajas:        'Cajas',
+  botes:        'Botes',
+  blister:      'Blíster',
+  nebulizacion: 'Nebulización',
+};
+
+export const TIPOS_MOV_MEDICACION = [
+  'carga_inicial', 'alta', 'reposicion', 'uso', 'descarte_caducidad', 'descarte_otro',
+  'ajuste', 'traslado_salida', 'traslado_entrada', 'cambio_fecha',
+];
+export const TIPO_MOV_MEDICACION_LABELS = {
+  carga_inicial:      'Carga inicial',
+  alta:               'Alta',
+  reposicion:         'Reposición',
+  uso:                'Uso',
+  descarte_caducidad: 'Descarte por caducidad',
+  descarte_otro:      'Descarte (otro)',
+  ajuste:             'Ajuste',
+  traslado_salida:    'Traslado (sale)',
+  traslado_entrada:   'Traslado (entra)',
+  cambio_fecha:       'Cambio de fecha',
+};
+
 export const ASIGNACION_ESTADO_COLORS = {
   programada: 'badge-yellow',
   activa:     'badge-blue',

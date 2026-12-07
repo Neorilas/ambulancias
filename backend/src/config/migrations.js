@@ -22,7 +22,9 @@
 
 const { query, transaction } = require('./database');
 const logger    = require('../utils/logger.utils');
-const { instanteEnEspana } = require('../utils/fecha.utils');
+const { instanteEnEspana, ahora: ahoraUtc } = require('../utils/fecha.utils');
+const { esValVir } = require('../services/medicacion.service');
+const { DOTACION_MINIMA_UVI_2026 } = require('./medicacionMinima');
 const { SQL_FIJAR_PROXIMO_MANTENIMIENTO } = require('../utils/mantenimiento.utils');
 
 // ============================================================
@@ -2118,6 +2120,125 @@ const TODAS_LAS_MIGRACIONES = [
         `ALTER TABLE asignacion_revisiones_material
            ADD COLUMN descartado TINYINT(1) NOT NULL DEFAULT 0
              COMMENT '1 = la falta se descartó (no se repuso nada)'`);
+    },
+  },
+
+  // Medicación de ambulancias y Enfermería (MAPA_CODIGO.md §2.13). Solo crea
+  // tablas, catálogo y ubicaciones: NO mete stock (la lista mínima se carga
+  // desde la pantalla). Nombre v60 porque la v59 ya es «Descartar» de
+  // Reposición. Como en la v44, el stock no se guarda: es la suma de los
+  // movimientos de cada lote.
+  {
+    name: 'v60_medicacion',
+    description: 'Medicación: catálogo, ubicaciones (ambulancias y Enfermería), lotes y movimientos',
+    async run() {
+      await query(`CREATE TABLE IF NOT EXISTS medicamentos (
+        id                INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        nombre            VARCHAR(150) NOT NULL,
+        tipo_dosis        ENUM('inyectable','pastillas','cajas','botes','blister','nebulizacion') NOT NULL,
+        minimo_ambulancia INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '0 = no está en la lista mínima de UVI',
+        activo            TINYINT(1)   NOT NULL DEFAULT 1,
+        created_at        DATETIME     NOT NULL COMMENT 'UTC',
+        updated_at        DATETIME     NOT NULL COMMENT 'UTC',
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_medicamento (nombre, tipo_dosis)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      await query(`CREATE TABLE IF NOT EXISTS medicacion_ubicaciones (
+        id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        tipo        ENUM('ambulancia','enfermeria') NOT NULL,
+        vehicle_id  INT UNSIGNED NULL DEFAULT NULL COMMENT 'Solo ambulancia; NULL en Enfermería',
+        activa      TINYINT(1)   NOT NULL DEFAULT 1 COMMENT '0 = quitada de medicación; se conserva por su historial',
+        usa_minimo  TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = cuenta faltas contra la lista mínima de UVI',
+        updated_by  INT UNSIGNED NULL DEFAULT NULL,
+        created_at  DATETIME     NOT NULL COMMENT 'UTC',
+        updated_at  DATETIME     NOT NULL COMMENT 'UTC',
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_medicacion_ubic_vehiculo (vehicle_id),
+        CONSTRAINT fk_med_ubic_vehiculo FOREIGN KEY (vehicle_id) REFERENCES vehicles (id) ON DELETE RESTRICT,
+        CONSTRAINT fk_med_ubic_usuario  FOREIGN KEY (updated_by) REFERENCES users (id) ON DELETE SET NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      // cad_clave: con caducidad NULL un UNIQUE normal no impide duplicados.
+      await query(`CREATE TABLE IF NOT EXISTS medicacion_lotes (
+        id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        medicamento_id INT UNSIGNED NOT NULL,
+        ubicacion_id   INT UNSIGNED NOT NULL,
+        caducidad      DATE         NULL DEFAULT NULL COMMENT 'NULL = sin fecha apuntada',
+        cad_clave      DATE AS (IFNULL(caducidad, '9999-12-31')) STORED,
+        created_at     DATETIME     NOT NULL COMMENT 'UTC',
+        PRIMARY KEY (id),
+        UNIQUE KEY uq_medicacion_lote (ubicacion_id, medicamento_id, cad_clave),
+        INDEX idx_medicacion_lote_cad (caducidad),
+        CONSTRAINT fk_med_lote_medicamento FOREIGN KEY (medicamento_id) REFERENCES medicamentos (id) ON DELETE RESTRICT,
+        CONSTRAINT fk_med_lote_ubicacion   FOREIGN KEY (ubicacion_id)   REFERENCES medicacion_ubicaciones (id) ON DELETE RESTRICT
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      await query(`CREATE TABLE IF NOT EXISTS medicacion_movimientos (
+        id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+        lote_id        INT UNSIGNED NOT NULL,
+        tipo           ENUM('carga_inicial','alta','reposicion','uso','descarte_caducidad','descarte_otro',
+                            'ajuste','traslado_salida','traslado_entrada','cambio_fecha') NOT NULL,
+        cantidad       INT          NOT NULL COMMENT 'Con signo: + entra en el lote, - sale',
+        notas          VARCHAR(255) NULL DEFAULT NULL,
+        repone_id      INT UNSIGNED NULL DEFAULT NULL COMMENT 'reposicion: el descarte al que repone',
+        relacionado_id INT UNSIGNED NULL DEFAULT NULL COMMENT 'traslado/cambio_fecha: la otra mitad de la pareja',
+        cierre_at      DATETIME     NULL DEFAULT NULL COMMENT 'descarte: cerrado sin reponer (UTC)',
+        cierre_por     INT UNSIGNED NULL DEFAULT NULL,
+        cierre_motivo  VARCHAR(255) NULL DEFAULT NULL,
+        user_id        INT UNSIGNED NULL DEFAULT NULL,
+        fecha          DATETIME     NOT NULL COMMENT 'UTC',
+        created_at     DATETIME     NOT NULL COMMENT 'UTC',
+        PRIMARY KEY (id),
+        INDEX idx_med_mov_lote (lote_id),
+        INDEX idx_med_mov_tipo_fecha (tipo, fecha),
+        INDEX idx_med_mov_fecha (fecha),
+        INDEX idx_med_mov_repone (repone_id),
+        CONSTRAINT fk_med_mov_lote    FOREIGN KEY (lote_id)    REFERENCES medicacion_lotes (id) ON DELETE RESTRICT,
+        CONSTRAINT fk_med_mov_repone  FOREIGN KEY (repone_id)  REFERENCES medicacion_movimientos (id) ON DELETE RESTRICT,
+        CONSTRAINT fk_med_mov_usuario FOREIGN KEY (user_id)    REFERENCES users (id) ON DELETE SET NULL,
+        CONSTRAINT fk_med_mov_cierre  FOREIGN KEY (cierre_por) REFERENCES users (id) ON DELETE SET NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      const t = ahoraUtc();
+
+      // Catálogo: la dotación mínima de la UVI. INSERT IGNORE: un segundo
+      // arranque no duplica nada (UNIQUE nombre + tipo).
+      for (const med of DOTACION_MINIMA_UVI_2026) {
+        await query(
+          `INSERT IGNORE INTO medicamentos (nombre, tipo_dosis, minimo_ambulancia, activo, created_at, updated_at)
+           VALUES (?, ?, ?, 1, ?, ?)`,
+          [med.nombre, med.tipo_dosis, med.minimo, t, t]
+        );
+      }
+
+      // Enfermería: una sola ubicación, sin mínimos.
+      const [enfermeria] = await query(`SELECT id FROM medicacion_ubicaciones WHERE tipo = 'enfermeria' LIMIT 1`);
+      if (enfermeria.length === 0) {
+        await query(
+          `INSERT INTO medicacion_ubicaciones (tipo, vehicle_id, activa, usa_minimo, created_at, updated_at)
+           VALUES ('enfermeria', NULL, 1, 0, ?, ?)`,
+          [t, t]
+        );
+      }
+
+      // Una ubicación por vehículo vivo, menos VAL y VIR (decisión 1 del
+      // usuario). Se reconocen SOLO aquí, por el alias; a partir de ahora
+      // manda la tabla. Un vehículo nuevo no es ubicación hasta que se añade.
+      const [vehiculos] = await query(`SELECT id, alias FROM vehicles WHERE deleted_at IS NULL ORDER BY id`);
+      const saltados = [];
+      for (const v of vehiculos) {
+        if (esValVir(v.alias)) {
+          saltados.push(v.alias);
+          continue;
+        }
+        await query(
+          `INSERT IGNORE INTO medicacion_ubicaciones (tipo, vehicle_id, activa, usa_minimo, created_at, updated_at)
+           VALUES ('ambulancia', ?, 1, 1, ?, ?)`,
+          [v.id, t, t]
+        );
+      }
+      logger.info(`Medicación: ${vehiculos.length - saltados.length} ambulancias como ubicación; sin ubicación (VAL/VIR): ${saltados.length ? saltados.join(', ') : 'ninguna'}`);
     },
   },
 ];

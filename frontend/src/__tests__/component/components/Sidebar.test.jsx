@@ -32,6 +32,11 @@ vi.mock('../../../services/reposicion.service.js', () => ({
   EVENTO_REPOSICION: 'reposicion:pendientes',
 }));
 
+vi.mock('../../../services/avisosMedicacion.service.js', () => ({
+  avisosMedicacionService: { avisos: vi.fn() },
+  EVENTO_MEDICACION: 'medicacion:avisos',
+}));
+
 vi.mock('../../../services/chat.service.js', () => ({
   chatService: { noLeidos: vi.fn() },
   EVENTO_CHAT: 'chat:no-leidos',
@@ -40,6 +45,7 @@ vi.mock('../../../services/chat.service.js', () => ({
 import Sidebar from '../../../components/Layout/Sidebar.jsx';
 import { reposicionService } from '../../../services/reposicion.service.js';
 import { chatService } from '../../../services/chat.service.js';
+import { avisosMedicacionService } from '../../../services/avisosMedicacion.service.js';
 
 const pintar = () => render(<MemoryRouter><Sidebar isOpen onClose={() => {}} /></MemoryRouter>);
 
@@ -52,6 +58,8 @@ describe('Sidebar: menú por rol', () => {
     reposicionService.pendientes.mockResolvedValue(0);
     chatService.noLeidos.mockReset();
     chatService.noLeidos.mockResolvedValue(0);
+    avisosMedicacionService.avisos.mockReset();
+    avisosMedicacionService.avisos.mockResolvedValue({ caducados: 0, pendientes_reponer: 0 });
   });
 
   const ADMINISTRACION = ['Dashboard', 'Mis trabajos', 'Chat', 'Vehículos', 'Trabajos', 'Mapa de flota',
@@ -154,5 +162,66 @@ describe('Sidebar: «Chat» con los mensajes sin leer', () => {
     pintar();
     expect(screen.queryByRole('link', { name: /Chat/ })).not.toBeInTheDocument();
     expect(chatService.noLeidos).not.toHaveBeenCalled();
+  });
+});
+
+// Medicación (§2.13): contador rojo en «Almacén» = caducados + pendientes de reponer
+describe('Sidebar: «Almacén» con los avisos de medicación', () => {
+  beforeEach(() => {
+    estado.roles = ['administrador'];
+    estado.features = ['menu_chat'];
+    reposicionService.pendientes.mockReset();
+    reposicionService.pendientes.mockResolvedValue(0);
+    chatService.noLeidos.mockReset();
+    chatService.noLeidos.mockResolvedValue(0);
+    avisosMedicacionService.avisos.mockReset();
+  });
+
+  it('con permiso: suma caducados y pendientes (lo que caduca pronto no cuenta)', async () => {
+    avisosMedicacionService.avisos.mockResolvedValue({ caducados: 3, por_caducar: 9, sin_fecha: 40, pendientes_reponer: 2 });
+    pintar();
+    expect(await screen.findByRole('link', { name: /Almacén.*5 avisos/ })).toHaveAttribute('href', '/almacen');
+  });
+
+  it('un solo aviso, en singular', async () => {
+    avisosMedicacionService.avisos.mockResolvedValue({ caducados: 1, pendientes_reponer: 0 });
+    pintar();
+    expect(await screen.findByRole('link', { name: /Almacén.*1 aviso$/ })).toBeInTheDocument();
+  });
+
+  it('sin avisos, sin contador', async () => {
+    avisosMedicacionService.avisos.mockResolvedValue({ caducados: 0, pendientes_reponer: 0 });
+    pintar();
+    await act(async () => {});
+    expect(screen.getByRole('link', { name: 'Almacén' })).toBeInTheDocument();
+  });
+
+  it('se actualiza tras una escritura de medicación (evento)', async () => {
+    avisosMedicacionService.avisos.mockResolvedValue({ caducados: 2, pendientes_reponer: 0 });
+    pintar();
+    await screen.findByRole('link', { name: /2 avisos/ });
+    avisosMedicacionService.avisos.mockResolvedValue({ caducados: 0, pendientes_reponer: 0 });
+    await act(async () => { window.dispatchEvent(new CustomEvent('medicacion:avisos')); });
+    expect(screen.getByRole('link', { name: 'Almacén' })).toBeInTheDocument();
+  });
+
+  it('si la consulta falla, sin contador y sin romper el menú', async () => {
+    avisosMedicacionService.avisos.mockRejectedValue(new Error('caída'));
+    pintar();
+    await act(async () => {});
+    expect(screen.getByRole('link', { name: 'Almacén' })).toBeInTheDocument();
+  });
+
+  it('el gestor no ve «Almacén» ni pregunta por los avisos', () => {
+    estado.roles = ['gestor'];
+    pintar();
+    expect(screen.queryByRole('link', { name: /Almacén/ })).not.toBeInTheDocument();
+    expect(avisosMedicacionService.avisos).not.toHaveBeenCalled();
+  });
+
+  it('el técnico tampoco pregunta', () => {
+    estado.roles = ['tecnico'];
+    pintar();
+    expect(avisosMedicacionService.avisos).not.toHaveBeenCalled();
   });
 });

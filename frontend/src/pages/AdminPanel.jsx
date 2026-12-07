@@ -123,6 +123,17 @@ const ACTION_LABEL = {
   falta_material_repuesta_deshecha: 'Devolvió a pendiente el material que faltaba en una revisión',
   material_descartado:        'Descartó el aviso de material gastado en un servicio',
   falta_material_descartada:  'Descartó el aviso de material que faltaba en una revisión',
+  // Medicación de ambulancias y Enfermería (v60, mapa §2.13)
+  create_medicamento:         'Añadió un medicamento al catálogo',
+  update_medicamento:         'Cambió un medicamento del catálogo',
+  medicacion_ubicacion_alta:  'Añadió una ubicación de medicación',
+  medicacion_ubicacion_baja:  'Quitó una ubicación de medicación',
+  medicacion_ubicacion_minimo: 'Cambió si una ubicación usa la lista mínima',
+  medicacion_fecha:           'Cambió la caducidad de un lote de medicación',
+  medicacion_descarte:        'Descartó medicación',
+  medicacion_descarte_cerrado: 'Cerró un descarte de medicación sin reponer',
+  medicacion_descarte_reabierto: 'Deshizo el cierre de un descarte de medicación',
+  medicacion_sembrar:         'Cargó la lista mínima de medicación',
   // La hace el buzón de facturas@ (user_info «sistema (buzón de facturas)»).
   import_factura:      'Llegó una factura por correo',
 };

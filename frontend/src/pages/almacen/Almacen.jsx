@@ -2,20 +2,25 @@
  * pages/almacen/Almacen.jsx
  *
  * Inventario del almacén de material (sustituye al AppSheet «AmbulanciaDB»,
- * MAPA_CODIGO.md §2.10). Dos vistas:
- *   - Stock: el catálogo con lo que queda de cada producto, el mínimo y la
- *     caducidad más próxima. Desde cada fila se apunta una entrada o una
- *     salida; el nombre abre la ficha con sus lotes (recuento, corregir
- *     caducidad) y sus últimos movimientos.
- *   - Movimientos: el historial, filtrable por tipo y, en las salidas, por
- *     destino (ambulancia, enfermería u otro sitio con texto).
+ * MAPA_CODIGO.md §2.10) y control de la medicación de las ambulancias y de
+ * Enfermería (§2.13). Cinco vistas:
+ *   - Stock: con el selector de ubicación en «Almacén» (el catálogo con lo que
+ *     queda de cada producto, el mínimo y la caducidad más próxima; desde cada
+ *     fila se apunta una entrada o una salida; el nombre abre la ficha con sus
+ *     lotes) o en una ambulancia / Enfermería (su medicación, MedicacionUbicacion).
+ *   - Caducidades: lo caducado, lo que caduca en 30 días y lo que no tiene
+ *     fecha, en todas las ubicaciones (con contador).
+ *   - Reponer: descartes sin reponer y ambulancias bajo el mínimo (con contador).
+ *   - Historial medicación: descartes, reposiciones, usos, traslados…
+ *   - Movimientos: el historial del material, filtrable por tipo y, en las
+ *     salidas, por destino (ambulancia, enfermería u otro sitio con texto).
  *
  * Solo admin y superadmin, y oculta para el resto como Facturas: lo decide el
  * backend por rol (routes/almacen.routes.js). Va en su propio chunk (lazy en App.jsx) fuera del precache
  * de la PWA.
  *
- * Las ambulancias todavía no tienen inventario propio (2026-11-18): una salida
- * a una ambulancia solo dice a cuál fue.
+ * Una salida de material a una ambulancia solo dice a cuál fue (no suma en la
+ * ambulancia); la medicación sí tiene stock por ubicación (§2.13).
  *
  * Vista, filtros y la ficha abierta van en la URL (`useEstadoEnUrl`,
  * `usePanelEnUrl`): «atrás» cierra la ficha y no se pierden los filtros.
@@ -30,6 +35,14 @@ import Modal from '../../components/common/Modal.jsx';
 import {
   ProductoForm, EntradaForm, SalidaForm, RecuentoForm, RecuentoProductoForm, CaducidadForm,
 } from '../../components/almacen/FormulariosAlmacen.jsx';
+import {
+  AnadirUbicacionForm,
+} from '../../components/almacen/FormulariosMedicacion.jsx';
+import MedicacionUbicacion from '../../components/almacen/MedicacionUbicacion.jsx';
+import CaducidadesMedicacion from '../../components/almacen/CaducidadesMedicacion.jsx';
+import ReponerMedicacion from '../../components/almacen/ReponerMedicacion.jsx';
+import HistorialMedicacion from '../../components/almacen/HistorialMedicacion.jsx';
+import { etiquetaUbicacion, ordenarUbicaciones } from '../../utils/medicacion.js';
 import { useBuscadorEnUrl, useEstadoEnUrl, usePanelEnUrl, paginaDeUrl } from '../../hooks/useNavegacion.js';
 import { formatDateTime, formatFechaSola } from '../../utils/dateUtils.js';
 import {
@@ -38,9 +51,14 @@ import {
 } from '../../utils/almacen.js';
 
 const VISTAS = [
-  { key: 'stock',       label: 'Stock' },
-  { key: 'movimientos', label: 'Movimientos' },
+  { key: 'stock',         label: 'Stock' },
+  { key: 'caducidades',   label: 'Caducidades' },
+  { key: 'reponer',       label: 'Reponer' },
+  { key: 'historial-med', label: 'Historial medicación' },
+  { key: 'movimientos',   label: 'Movimientos' },
 ];
+// Valor del selector de ubicación que abre «Añadir vehículo…»
+const ANADIR_VEHICULO = '__anadir';
 const POR_PAGINA = 50;
 
 const nombreAmbulancia = (a) => (a.alias ? `${a.alias} · ${a.matricula}` : a.matricula);
@@ -291,8 +309,11 @@ export default function Almacen() {
   const [loading, setLoading] = useState(true);
   const [falloCarga, setFalloCarga] = useState('');
   const [ambulancias, setAmbulancias] = useState([]);
-  const [url, cambiar] = useEstadoEnUrl({ vista: 'stock', q: '', tipo: '', estado: '', retirados: '' });
-  const vista = url.vista === 'movimientos' ? 'movimientos' : 'stock';
+  // `ubicacion`: '' = el almacén; si no, el id de la ubicación de medicación
+  const [url, cambiar] = useEstadoEnUrl({ vista: 'stock', q: '', tipo: '', estado: '', retirados: '', ubicacion: '' });
+  const vista = VISTAS.some(v => v.key === url.vista) ? url.vista : 'stock';
+  // Las ubicaciones de medicación (null mientras cargan; sin ellas si falla: el almacén sigue funcionando)
+  const [medicacion, setMedicacion] = useState(null);
   const [texto, setTexto] = useBuscadorEnUrl(url.q, (q) => cambiar({ q }));
   // La ficha abierta va en la URL con push: «atrás» la cierra
   const [abierto, abrirFicha, cerrarFicha] = usePanelEnUrl('producto');
@@ -316,6 +337,36 @@ export default function Almacen() {
   useEffect(() => {
     listarAmbulancias().then(setAmbulancias).catch(() => {});
   }, []);
+
+  /** Vuelve a pedir las ubicaciones con su resumen (contadores de las pestañas y del selector). */
+  const refrescarMedicacion = useCallback(() => {
+    return almacenService.medicacionUbicaciones()
+      .then(setMedicacion)
+      .catch(() => setMedicacion(m => m || { ubicaciones: [], dias_aviso: 30, hoy: hoyEnEspana() }));
+  }, []);
+  useEffect(() => { refrescarMedicacion(); }, [refrescarMedicacion]);
+
+  const ubicaciones = useMemo(() => ordenarUbicaciones(medicacion?.ubicaciones || []), [medicacion]);
+  // Una ubicación de la URL que ya no está activa cae a Almacén (una vez cargadas)
+  const ubicacionUrl = url.ubicacion && url.ubicacion !== ANADIR_VEHICULO ? url.ubicacion : '';
+  const ubicacion = medicacion && ubicaciones.some(u => String(u.id) === ubicacionUrl) ? ubicacionUrl : '';
+  const cargandoUbicacion = Boolean(ubicacionUrl) && !medicacion;
+  const contadores = useMemo(() => ({
+    caducidades: ubicaciones.reduce((n, u) => n + u.caducados, 0),
+    reponer: ubicaciones.reduce((n, u) => n + u.pendientes_reponer, 0),
+  }), [ubicaciones]);
+
+  /** Cambiar de ubicación limpia los filtros del stock, en UNA sola llamada. */
+  const elegirUbicacion = (valor) => {
+    if (valor === ANADIR_VEHICULO) {
+      almacenService.medicacionUbicaciones({ disponibles: true })
+        .then(d => setPopup({ tipo: 'anadirUbicacion', disponibles: d.disponibles || [] }))
+        .catch(err => notify.error(err.message));
+      return;
+    }
+    setTexto('');
+    cambiar({ ubicacion: valor, q: '', tipo: '', estado: '', retirados: '' });
+  };
 
   const visibles = useMemo(
     () => filtrarProductos(productos, { q: url.q, tipo: url.tipo, estado: url.estado, retirados: url.retirados === '1' }, hoy),
@@ -360,23 +411,51 @@ export default function Almacen() {
       <div className="flex flex-col sm:flex-row sm:items-end gap-3">
         <div className="flex-1 min-w-0">
           <h1 className="text-[19px] font-semibold text-neutral-900">Almacén</h1>
-          <p className="text-neutral-500 text-sm">Material y medicación del almacén: existencias, caducidades y movimientos</p>
+          <p className="text-neutral-500 text-sm">Material y medicación: existencias, caducidades, descartes y reposición</p>
         </div>
-        <button className="btn-primary self-start sm:self-auto" onClick={() => setPopup({ tipo: 'editar', producto: null })}>
-          Nuevo producto
-        </button>
+        {(vista === 'stock' || vista === 'movimientos') && !ubicacion && (
+          <button className="btn-primary self-start sm:self-auto" onClick={() => setPopup({ tipo: 'editar', producto: null })}>
+            Nuevo producto
+          </button>
+        )}
       </div>
 
       <div className="tabs">
-        {VISTAS.map(v => (
-          <button key={v.key} onClick={() => cambiar({ vista: v.key })} aria-pressed={vista === v.key}
-            className={vista === v.key ? 'tab-active' : 'tab'}>
-            {v.label}
-          </button>
-        ))}
+        {VISTAS.map(v => {
+          const n = contadores[v.key];
+          return (
+            <button key={v.key} onClick={() => cambiar({ vista: v.key })} aria-pressed={vista === v.key}
+              className={vista === v.key ? 'tab-active' : 'tab'}>
+              {v.label}
+              {n > 0 && <>{' '}<span className="font-mono text-bad-600">({n})</span></>}
+            </button>
+          );
+        })}
       </div>
 
-      {vista === 'movimientos' ? <VistaMovimientos ambulancias={ambulancias} version={version} /> : loading ? <PageLoading /> : falloCarga ? (
+      {vista === 'stock' && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <label htmlFor="almacen-ubicacion" className="text-neutral-600">Ubicación</label>
+          <select id="almacen-ubicacion" className="input py-1.5 text-sm w-auto" aria-label="Ubicación"
+            value={ubicacion} onChange={e => elegirUbicacion(e.target.value)}>
+            <option value="">Almacén</option>
+            {ubicaciones.map(u => <option key={u.id} value={u.id}>{etiquetaUbicacion(u)}</option>)}
+            <option value={ANADIR_VEHICULO}>+ Añadir vehículo…</option>
+          </select>
+        </div>
+      )}
+
+      {vista === 'caducidades' ? (
+        <CaducidadesMedicacion ubicaciones={ubicaciones} onCambio={refrescarMedicacion} />
+      ) : vista === 'reponer' ? (
+        <ReponerMedicacion ubicaciones={ubicaciones} hoy={medicacion?.hoy} onCambio={refrescarMedicacion} />
+      ) : vista === 'historial-med' ? (
+        <HistorialMedicacion ubicaciones={ubicaciones} onCambio={refrescarMedicacion} />
+      ) : vista === 'movimientos' ? <VistaMovimientos ambulancias={ambulancias} version={version} /> : cargandoUbicacion ? <PageLoading /> : ubicacion ? (
+        <MedicacionUbicacion id={ubicacion} ubicaciones={ubicaciones} q={texto} onBuscar={setTexto}
+          estado={url.estado} onEstado={(estado) => cambiar({ estado })}
+          onCambio={refrescarMedicacion} onQuitada={() => { refrescarMedicacion(); cambiar({ ubicacion: '', q: '', estado: '' }); }} />
+      ) : loading ? <PageLoading /> : falloCarga ? (
         <div className="card text-sm">
           <p className="text-bad-600">{falloCarga}</p>
           <button className="btn-secondary mt-3 py-1.5 text-sm" onClick={cargar}>Reintentar</button>
@@ -489,6 +568,13 @@ export default function Almacen() {
         onHecho={hecho(r => r?.message || 'Recuento apuntado')} />
       <CaducidadForm isOpen={popup?.tipo === 'caducidad'} producto={popup?.producto} lote={popup?.lote} onClose={() => setPopup(null)}
         onHecho={hecho('Caducidad corregida')} />
+      <AnadirUbicacionForm isOpen={popup?.tipo === 'anadirUbicacion'} disponibles={popup?.disponibles} onClose={() => setPopup(null)}
+        onHecho={(r) => {
+          setPopup(null);
+          notify.success(r?.message || 'Vehículo añadido a medicación');
+          refrescarMedicacion();
+          if (r?.id) cambiar({ ubicacion: String(r.id), q: '', tipo: '', estado: '', retirados: '' });
+        }} />
     </div>
   );
 }

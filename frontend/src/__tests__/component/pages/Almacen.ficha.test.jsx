@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 
 vi.mock('../../../services/almacen.service.js', () => ({
   almacenService: {
+    medicacionUbicaciones: vi.fn(),
     productos: vi.fn(), producto: vi.fn(), crearProducto: vi.fn(), guardarProducto: vi.fn(),
     movimiento: vi.fn(), recuento: vi.fn(), recuentoProducto: vi.fn(), corregirCaducidad: vi.fn(), movimientos: vi.fn(),
   },
@@ -42,6 +43,7 @@ const MOV = (id, extra = {}) => ({
 describe('Almacén · ficha del producto, movimientos y popups', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    almacenService.medicacionUbicaciones.mockResolvedValue({ ubicaciones: [], dias_aviso: 30, hoy: '2026-12-07' });
     almacenService.productos.mockResolvedValue(PRODUCTOS);
     almacenService.producto.mockResolvedValue(FICHA);
     almacenService.movimientos.mockResolvedValue({ data: [MOV(1)], pagination: { total: 1, page: 1, totalPages: 1 } });
