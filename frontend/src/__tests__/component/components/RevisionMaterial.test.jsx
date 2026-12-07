@@ -96,6 +96,13 @@ describe('ResumenRevisionMaterial', () => {
     }} />);
     expect(screen.queryByText('Pendiente de reponer')).not.toBeInTheDocument();
     expect(screen.getByText(/Repuesto por Marta Gil el /)).toBeInTheDocument();
+
+    // v59: descartada desde Reposición
+    rerender(<ResumenRevisionMaterial revision={{
+      ...base, repuesto_at: '2026-12-07T09:00:00.000Z', repuesto_por: { id: 7, nombre: 'Marta', apellidos: 'Gil' }, descartado: true,
+    }} />);
+    expect(screen.getByText(/Descartado por Marta Gil el /)).toBeInTheDocument();
+    expect(screen.queryByText(/Repuesto por/)).not.toBeInTheDocument();
   });
 
   it('todo presente no habla de reponer', () => {

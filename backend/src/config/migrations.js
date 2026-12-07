@@ -2103,6 +2103,23 @@ const TODAS_LAS_MIGRACIONES = [
           WHERE activo = 0 AND baja_at IS NULL`);
     },
   },
+
+  // «Descartar» en Reposición (MAPA_CODIGO.md §2.11): quita la alerta como
+  // «Repuesto» (mismas columnas _at/_por) pero dice que no se repuso nada.
+  {
+    name: 'v59_reposicion_descartar',
+    description: 'Reposición: marca «descartado» en el gasto del cierre y en las faltas de la revisión',
+    async run() {
+      await ensureColumn('asignaciones_libres', 'material_descartado',
+        `ALTER TABLE asignaciones_libres
+           ADD COLUMN material_descartado TINYINT(1) NOT NULL DEFAULT 0
+             COMMENT '1 = la alerta de reposición se descartó (no se repuso nada)'`);
+      await ensureColumn('asignacion_revisiones_material', 'descartado',
+        `ALTER TABLE asignacion_revisiones_material
+           ADD COLUMN descartado TINYINT(1) NOT NULL DEFAULT 0
+             COMMENT '1 = la falta se descartó (no se repuso nada)'`);
+    },
+  },
 ];
 
 // Los 13 flags que borra la v56 (todos menos `menu_chat`).

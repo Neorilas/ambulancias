@@ -25,8 +25,10 @@ router.get('/pendientes', ctrl.pendientes);
 // Faltas de la revisión (v51): antes que /:id/repuesto
 router.get('/faltas', ctrl.listFaltas);
 router.post('/faltas/:id/repuesto', ctrl.marcarFaltaRepuesta);
+router.post('/faltas/:id/descartado', ctrl.descartarFalta);
 router.delete('/faltas/:id/repuesto', ctrl.desmarcarFaltaRepuesta);
 router.post('/:id/repuesto', ctrl.marcarRepuesto);
+router.post('/:id/descartado', ctrl.descartar);
 router.delete('/:id/repuesto', ctrl.desmarcarRepuesto);
 
 module.exports = router;

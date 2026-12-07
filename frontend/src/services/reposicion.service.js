@@ -53,6 +53,19 @@ export const reposicionService = {
     return data;
   },
 
+  /** Quita el aviso sin reponer nada (v59). Se deshace con `deshacer`. */
+  async descartar(id) {
+    const data = (await api.post(`/reposicion/${id}/descartado`)).data.data;
+    avisarMenu(data.pendientes);
+    return data;
+  },
+
+  async descartarFalta(id) {
+    const data = (await api.post(`/reposicion/faltas/${id}/descartado`)).data.data;
+    avisarMenu(data.pendientes);
+    return data;
+  },
+
   async deshacer(id) {
     const data = (await api.delete(`/reposicion/${id}/repuesto`)).data.data;
     avisarMenu(data.pendientes);

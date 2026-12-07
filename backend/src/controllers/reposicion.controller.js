@@ -15,9 +15,15 @@
  * GET    /reposicion/pendientes                  { pendientes: n } (contador del menú: gasto + faltas)
  * GET    /reposicion/faltas?estado=...           lista (revisiones con faltas)
  * POST   /reposicion/faltas/:id/repuesto         marca la revisión repuesta (:id = id de la revisión)
- * DELETE /reposicion/faltas/:id/repuesto         deshace la marca
+ * POST   /reposicion/faltas/:id/descartado       la descarta: sale de pendientes sin reponer nada (v59)
+ * DELETE /reposicion/faltas/:id/repuesto         deshace la marca (repuesto o descartado)
  * POST   /reposicion/:id/repuesto                marca repuesto (:id = asignación)
+ * POST   /reposicion/:id/descartado              la descarta (v59)
  * DELETE /reposicion/:id/repuesto                deshace la marca (pulsado por error)
+ *
+ * «Descartar» (v59) usa las mismas columnas _at/_por que «Repuesto» y además
+ * pone la marca `descartado`: todo lo que mira «pendiente» (contador, ficha
+ * del vehículo, listVehicles) sigue leyendo solo `*_repuesto_at IS NULL`.
  */
 
 'use strict';
@@ -56,6 +62,22 @@ async function clasificarSinMarcar() {
   }
 }
 
+// Lo que faltaba en una revisión, como texto comparable (NULL si no hay nombres)
+const faltabanDe = (alias) => `(SELECT GROUP_CONCAT(i.nombre ORDER BY i.nombre SEPARATOR '|')
+     FROM asignacion_revision_material_items i WHERE i.revision_id = ${alias}.id AND i.presente = 0)`;
+
+/**
+ * Una revisión de fin sin reponer que repite exactamente lo que faltaba en la
+ * de inicio (también sin reponer) es el mismo aviso: la pantalla las junta en
+ * una tarjeta (`agruparFaltas` del front) y el contador no la suma dos veces.
+ * Mismo criterio: mismos nombres, sin orden, y alguno.
+ */
+const ES_FALTA_REPETIDA = `rm.momento = 'fin' AND EXISTS (
+  SELECT 1 FROM asignacion_revisiones_material ri
+   WHERE ri.asignacion_id = rm.asignacion_id AND ri.momento = 'inicio'
+     AND ri.faltan > 0 AND ri.repuesto_at IS NULL
+     AND ${faltabanDe('ri')} = ${faltabanDe('rm')})`;
+
 async function contarPendientes() {
   await clasificarSinMarcar();
   const [rows] = await query(
@@ -65,7 +87,7 @@ async function contarPendientes() {
     `SELECT COUNT(*) AS n
        FROM asignacion_revisiones_material rm
        JOIN asignaciones_libres al ON al.id = rm.asignacion_id
-      WHERE ${WHERE_FALTA} AND rm.repuesto_at IS NULL`);
+      WHERE ${WHERE_FALTA} AND rm.repuesto_at IS NULL AND NOT (${ES_FALTA_REPETIDA})`);
   return Number(rows[0]?.n || 0) + Number(faltas[0]?.n || 0);
 }
 
@@ -89,7 +111,7 @@ async function listReposicion(req, res, next) {
     const [rows] = await query(
       `SELECT al.id, al.trabajo_id, al.vehicle_id, al.solo_personal,
               al.material_usado, al.finalizado_at,
-              al.material_repuesto_at, al.material_repuesto_por,
+              al.material_repuesto_at, al.material_repuesto_por, al.material_descartado,
               v.matricula, v.alias AS vehiculo_alias,
               t.identificador AS trabajo_identificador, t.nombre AS trabajo_nombre,
               fp.nombre AS cerrado_por_nombre, fp.apellidos AS cerrado_por_apellidos,
@@ -144,12 +166,15 @@ async function listReposicion(req, res, next) {
       repuesto_at:    r.material_repuesto_at,
       // NULL con fecha = dado por repuesto al estrenar la pantalla (v48)
       repuesto_por:   r.material_repuesto_at ? nombre(r.repuesto_por_nombre, r.repuesto_por_apellidos) : null,
+      descartado:     !!r.material_descartado,
     }));
     return success(res, lista);
   } catch (err) { next(err); }
 }
 
-async function cambiarMarca(req, res, next, repuesto) {
+// marca: 'repuesto' | 'descartado' | null (deshacer)
+async function cambiarMarca(req, res, next, marca) {
+  const repuesto = !!marca;
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id < 1) return error(res, 'Id no válido', 400);
@@ -163,26 +188,30 @@ async function cambiarMarca(req, res, next, repuesto) {
     // La condición va en el WHERE: dos «Repuesto» a la vez no pisan quién lo marcó
     const [r] = repuesto
       ? await query(
-          `UPDATE asignaciones_libres SET material_repuesto_at = ?, material_repuesto_por = ?
-            WHERE id = ? AND material_repuesto_at IS NULL`, [ahora(), req.user.id, id])
+          `UPDATE asignaciones_libres SET material_repuesto_at = ?, material_repuesto_por = ?, material_descartado = ?
+            WHERE id = ? AND material_repuesto_at IS NULL`, [ahora(), req.user.id, marca === 'descartado' ? 1 : 0, id])
       : await query(
-          `UPDATE asignaciones_libres SET material_repuesto_at = NULL, material_repuesto_por = NULL
+          `UPDATE asignaciones_libres SET material_repuesto_at = NULL, material_repuesto_por = NULL, material_descartado = 0
             WHERE id = ? AND material_repuesto_at IS NOT NULL`, [id]);
 
     if (r?.affectedRows) {
       logAudit({
         userId:     req.user.id,
         userInfo:   req.user.username,
-        action:     repuesto ? 'material_repuesto' : 'material_repuesto_deshecho',
+        action:     ACCION_GASTO[marca] || 'material_repuesto_deshecho',
         entityType: 'asignacion', entityId: id,
         details:    { vehiculo: filas[0].matricula || null },
         ip:         req.ip,
       });
     }
-    return success(res, { id, repuesto, pendientes: await contarPendientes() },
-      repuesto ? 'Material marcado como repuesto' : 'Vuelve a estar pendiente');
+    return success(res, { id, repuesto, descartado: marca === 'descartado', pendientes: await contarPendientes() },
+      MENSAJE[marca] || 'Vuelve a estar pendiente');
   } catch (err) { next(err); }
 }
+
+const MENSAJE = { repuesto: 'Material marcado como repuesto', descartado: 'Aviso descartado' };
+const ACCION_GASTO = { repuesto: 'material_repuesto', descartado: 'material_descartado' };
+const ACCION_FALTA = { repuesto: 'falta_material_repuesta', descartado: 'falta_material_descartada' };
 
 // GET /reposicion/faltas?estado=pendiente|repuesto
 async function listFaltas(req, res, next) {
@@ -193,7 +222,7 @@ async function listFaltas(req, res, next) {
 
     const [rows] = await query(
       `SELECT rm.id, rm.asignacion_id, rm.momento, rm.faltan, rm.nota, rm.created_at,
-              rm.repuesto_at, al.trabajo_id, al.vehicle_id,
+              rm.repuesto_at, rm.descartado, al.trabajo_id, al.vehicle_id,
               v.matricula, v.alias AS vehiculo_alias,
               t.identificador AS trabajo_identificador, t.nombre AS trabajo_nombre,
               ru.nombre AS revisado_por_nombre, ru.apellidos AS revisado_por_apellidos,
@@ -237,12 +266,14 @@ async function listFaltas(req, res, next) {
       faltaban:      faltaban.get(r.id) || [],
       repuesto_at:   r.repuesto_at,
       repuesto_por:  r.repuesto_at ? nombre(r.repuesto_por_nombre, r.repuesto_por_apellidos) : null,
+      descartado:    !!r.descartado,
     })));
   } catch (err) { next(err); }
 }
 
 // :id = id de la REVISIÓN (no de la asignación)
-async function cambiarMarcaFalta(req, res, next, repuesto) {
+async function cambiarMarcaFalta(req, res, next, marca) {
+  const repuesto = !!marca;
   try {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id < 1) return error(res, 'Id no válido', 400);
@@ -258,34 +289,36 @@ async function cambiarMarcaFalta(req, res, next, repuesto) {
     // La condición va en el WHERE: dos «Repuesto» a la vez no pisan quién lo marcó
     const [r] = repuesto
       ? await query(
-          `UPDATE asignacion_revisiones_material SET repuesto_at = ?, repuesto_por = ?
-            WHERE id = ? AND repuesto_at IS NULL`, [ahora(), req.user.id, id])
+          `UPDATE asignacion_revisiones_material SET repuesto_at = ?, repuesto_por = ?, descartado = ?
+            WHERE id = ? AND repuesto_at IS NULL`, [ahora(), req.user.id, marca === 'descartado' ? 1 : 0, id])
       : await query(
-          `UPDATE asignacion_revisiones_material SET repuesto_at = NULL, repuesto_por = NULL
+          `UPDATE asignacion_revisiones_material SET repuesto_at = NULL, repuesto_por = NULL, descartado = 0
             WHERE id = ? AND repuesto_at IS NOT NULL`, [id]);
 
     if (r?.affectedRows) {
       logAudit({
         userId:     req.user.id,
         userInfo:   req.user.username,
-        action:     repuesto ? 'falta_material_repuesta' : 'falta_material_repuesta_deshecha',
+        action:     ACCION_FALTA[marca] || 'falta_material_repuesta_deshecha',
         entityType: 'asignacion', entityId: filas[0].asignacion_id,
         details:    { vehiculo: filas[0].matricula || null, momento: filas[0].momento, revision_id: id },
         ip:         req.ip,
       });
     }
-    return success(res, { id, repuesto, pendientes: await contarPendientes() },
-      repuesto ? 'Material marcado como repuesto' : 'Vuelve a estar pendiente');
+    return success(res, { id, repuesto, descartado: marca === 'descartado', pendientes: await contarPendientes() },
+      MENSAJE[marca] || 'Vuelve a estar pendiente');
   } catch (err) { next(err); }
 }
 
-const marcarFaltaRepuesta   = (req, res, next) => cambiarMarcaFalta(req, res, next, true);
-const desmarcarFaltaRepuesta = (req, res, next) => cambiarMarcaFalta(req, res, next, false);
+const marcarFaltaRepuesta    = (req, res, next) => cambiarMarcaFalta(req, res, next, 'repuesto');
+const descartarFalta         = (req, res, next) => cambiarMarcaFalta(req, res, next, 'descartado');
+const desmarcarFaltaRepuesta = (req, res, next) => cambiarMarcaFalta(req, res, next, null);
 
-const marcarRepuesto   = (req, res, next) => cambiarMarca(req, res, next, true);
-const desmarcarRepuesto = (req, res, next) => cambiarMarca(req, res, next, false);
+const marcarRepuesto    = (req, res, next) => cambiarMarca(req, res, next, 'repuesto');
+const descartar         = (req, res, next) => cambiarMarca(req, res, next, 'descartado');
+const desmarcarRepuesto = (req, res, next) => cambiarMarca(req, res, next, null);
 
 module.exports = {
-  listReposicion, pendientes, marcarRepuesto, desmarcarRepuesto, contarPendientes,
-  listFaltas, marcarFaltaRepuesta, desmarcarFaltaRepuesta,
+  listReposicion, pendientes, marcarRepuesto, descartar, desmarcarRepuesto, contarPendientes,
+  listFaltas, marcarFaltaRepuesta, descartarFalta, desmarcarFaltaRepuesta,
 };
