@@ -128,21 +128,14 @@ describe('MisAsignaciones', () => {
     expect(screen.getByText('Fin previsto')).toBeInTheDocument();
   });
 
-  it('el trabajo es un enlace solo si su pantalla está abierta; con las notas', async () => {
+  // Sin flags de menú (v10.1.3): el trabajo siempre enlaza a su ficha.
+  it('el trabajo enlaza a su ficha; con las notas', async () => {
     asignacionesService.list.mockResolvedValue({ data: [
       fila({ trabajo_id: 5, trabajo_nombre: 'Maratón', notas: 'Llevar el desfibrilador' }),
     ] });
     await abrir();
-    expect(screen.queryByRole('link', { name: 'Maratón' })).not.toBeInTheDocument();
-    expect(screen.getByText('Maratón')).toBeInTheDocument();
-    expect(screen.getByText('Llevar el desfibrilador')).toBeInTheDocument();
-  });
-
-  it.each(['menu_trabajos', 'menu_mis_trabajos'])('con %s el trabajo enlaza a su ficha', async (flag) => {
-    flags.activos = [flag];
-    asignacionesService.list.mockResolvedValue({ data: [fila({ trabajo_id: 5, trabajo_nombre: 'Maratón' })] });
-    await abrir();
     expect(screen.getByRole('link', { name: 'Maratón' })).toHaveAttribute('href', '/trabajos/5?asignacion=1');
+    expect(screen.getByText('Llevar el desfibrilador')).toBeInTheDocument();
   });
 
   it('el botón abre el detalle en ?ver=; «atrás» lo cierra y al cerrar recarga', async () => {

@@ -4,7 +4,6 @@ import { trabajosService } from '../../services/trabajos.service.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useFeatures } from '../../context/FeaturesContext.jsx';
 import { chatService } from '../../services/chat.service.js';
-import { esAdministracion } from '../../utils/chat.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import { EstadoBadge, TipoBadge } from '../../components/common/StatusBadge.jsx';
 import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
@@ -12,7 +11,7 @@ import ConfirmDialog from '../../components/common/ConfirmDialog.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import EnlaceMaps from '../../components/common/EnlaceMaps.jsx';
 import { formatDateTime, formatDateTimeShort, duration } from '../../utils/dateUtils.js';
-import { ESTADO_LABELS } from '../../utils/constants.js';
+import { ESTADO_LABELS, PERMISSIONS } from '../../utils/constants.js';
 import { estadoVisible } from '../../utils/pasosAsignacion.js';
 import PasosAsignacion from '../../components/common/PasosAsignacion.jsx';
 import { horarioDesdeApi, etiquetaDia, textoTramos } from '../../utils/jornadas.js';
@@ -135,7 +134,8 @@ export default function TrabajoDetail() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const location = useLocation();
-  const { user, canManageTrabajos } = useAuth();
+  const { canManageTrabajos, hasPermission } = useAuth();
+  const esAdministracion = hasPermission(PERMISSIONS.CHAT_ADMINISTRACION);
   const { isFeatureEnabled } = useFeatures();
   const { notify } = useNotification();
   const [abriendoChat, setAbriendoChat] = useState(false);
@@ -212,13 +212,13 @@ export default function TrabajoDetail() {
   // Chat del trabajo (§2.12): un previsto no tiene; uno cerrado solo lo ve
   // Administración (en «Archivados», solo lectura)
   const verChat = isFeatureEnabled('menu_chat') && trabajo.estado !== 'previsto'
-    && (!cerrado || esAdministracion(user?.roles));
+    && (!cerrado || esAdministracion);
   const abrirChat = async () => {
     setAbriendoChat(true);
     try {
       const idChat = await chatService.abrirTrabajo(trabajo.id);
       // Administración abre la lista en su pestaña (Trabajos o Archivados)
-      const vistaChat = esAdministracion(user?.roles) ? `vista=${cerrado ? 'archivados' : 'trabajos'}&` : '';
+      const vistaChat = esAdministracion ? `vista=${cerrado ? 'archivados' : 'trabajos'}&` : '';
       navigate(`/chat?${vistaChat}c=${idChat}`);
     } catch (err) {
       notify.error(err.response?.status === 404

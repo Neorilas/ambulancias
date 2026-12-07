@@ -1,5 +1,5 @@
 # Caddy propio del contenedor `ambulancia-web` (Hetzner, /root/ambulancia-web):
-# sirve el build de la PWA para https://app.vapss.net (frontend/dist-app).
+# sirve el build de la PWA para https://app.vapss.net (frontend/dist, modo production).
 # Delante está el Caddy COMÚN del Hetzner (/root/caddy), que pone el
 # certificado y comprime; este solo sirve ficheros por la red proxy-net.
 #

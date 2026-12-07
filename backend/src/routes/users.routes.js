@@ -8,18 +8,17 @@ const express  = require('express');
 const { body, param, query } = require('express-validator');
 const ctrl     = require('../controllers/users.controller');
 const { authenticate }       = require('../middleware/auth.middleware');
-const { requireRole }        = require('../middleware/roles.middleware');
-const { ROLES }              = require('../config/constants');
+const { requirePermission }  = require('../middleware/roles.middleware');
+const { PERMISSIONS }        = require('../config/constants');
 const { handleValidation }   = require('../middleware/validate.middleware');
 
 const router = express.Router();
 
-// El superadmin es el rol por encima de todo, pero no está incluido en los
-// alias `requireAdmin`/`requireAdminOrGestor` del middleware: aquí se añade
-// explícitamente para que una cuenta solo-superadmin pueda gestionar usuarios
-// (y, sobre todo, repartir el rol `superadmin`, que ya solo puede dar ella).
-const soloAdmin     = requireRole(ROLES.ADMINISTRADOR, ROLES.SUPERADMIN);
-const adminOGestor  = requireRole(ROLES.ADMINISTRADOR, ROLES.SUPERADMIN, ROLES.GESTOR);
+// Por permiso de BD (§6.4 del mapa); el superadmin pasa siempre por código, así
+// una cuenta solo-superadmin también gestiona usuarios (y reparte el rol
+// `superadmin`, que ya solo puede dar ella).
+const soloAdmin     = requirePermission(PERMISSIONS.ADMINISTRAR_USUARIOS);
+const adminOGestor  = requirePermission(PERMISSIONS.MANAGE_USERS);
 
 // Todas las rutas requieren autenticación
 router.use(authenticate);

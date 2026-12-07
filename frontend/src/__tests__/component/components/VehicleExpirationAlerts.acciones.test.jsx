@@ -6,12 +6,19 @@ import { MemoryRouter } from 'react-router-dom';
 vi.mock('../../../services/vehicles.service.js', () => ({
   vehiclesService: { listAlertas: vi.fn() },
 }));
-const auth = { isAdmin: () => true, isSuperAdmin: () => false, isAuthenticated: true };
+// Como el AuthContext real: el superadmin pasa por código; el resto, por sus permisos (v55).
+const auth = {};
+const comoRol = (rol) => ({
+  isAuthenticated: true,
+  isSuperAdmin: () => rol === 'superadmin',
+  hasPermission: (p) => rol === 'superadmin' || permisosDe([rol]).includes(p),
+});
 vi.mock('../../../context/AuthContext.jsx', () => ({ useAuth: () => auth }));
 
 import { vehiclesService } from '../../../services/vehicles.service.js';
 import VehicleExpirationAlerts from '../../../components/common/VehicleExpirationAlerts.jsx';
 import { isDismissed } from '../../../utils/vehicleAlerts.js';
+import { permisosDe } from '../../helpers/permisosPorRol.js';
 
 const ALERTAS = [
   { vehicle_id: 7, tipo: 'itv', alias: 'Ambu 7', matricula: '1234ABC', fecha_caducidad: '2026-10-01', dias_restantes: -3 },
@@ -23,7 +30,7 @@ const montar = () => render(<MemoryRouter><VehicleExpirationAlerts /></MemoryRou
 beforeEach(() => {
   vi.clearAllMocks();
   vehiclesService.listAlertas.mockReset().mockResolvedValue(ALERTAS);
-  Object.assign(auth, { isAdmin: () => true, isSuperAdmin: () => false, isAuthenticated: true });
+  Object.assign(auth, comoRol('administrador'));
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -72,7 +79,8 @@ describe('VehicleExpirationAlerts · tarjetas', () => {
 
 describe('VehicleExpirationAlerts · quién la ve y el refresco', () => {
   it.each([
-    ['un gestor', { isAdmin: () => false }],
+    ['un gestor', comoRol('gestor')],
+    ['un técnico', comoRol('tecnico')],
     ['alguien sin sesión', { isAuthenticated: false }],
   ])('%s no la ve ni consulta', async (_n, cambio) => {
     Object.assign(auth, cambio);
@@ -83,7 +91,7 @@ describe('VehicleExpirationAlerts · quién la ve y el refresco', () => {
   });
 
   it('un superadmin sin ser admin sí la ve', async () => {
-    Object.assign(auth, { isAdmin: () => false, isSuperAdmin: () => true });
+    Object.assign(auth, comoRol('superadmin'));
     montar();
     await act(async () => {});
     expect(screen.getByRole('button', { name: 'Ver 2 alertas' })).toBeInTheDocument();

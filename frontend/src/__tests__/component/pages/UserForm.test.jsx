@@ -15,7 +15,10 @@ import UserForm         from '../../../pages/users/UserForm.jsx';
 import { montar, esperarCarga } from '../../helpers/montar.jsx';
 import { iniciarSesion, ADMIN, GESTOR, SUPERADMIN } from '../../helpers/sesion.js';
 
-const ROLES = ['superadmin', 'administrador', 'gestor', 'tecnico'].map((nombre, i) => ({ id: i + 1, nombre }));
+// `de_mando` lo calcula GET /users/roles con los permisos de cada rol (v55):
+// superadmin, administrador y gestor lo son; el técnico (solo `trabajo_de_campo`) no.
+const ROLES = ['superadmin', 'administrador', 'gestor', 'tecnico']
+  .map((nombre, i) => ({ id: i + 1, nombre, de_mando: nombre === 'tecnico' ? 0 : 1 }));
 const campo = (re) => screen.getByText(re, { selector: 'label' }).parentElement.querySelector('input');
 const rol = (nombre) => screen.getByRole('button', { name: nombre });
 

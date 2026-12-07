@@ -11,8 +11,7 @@
  *     destino (ambulancia, enfermería u otro sitio con texto).
  *
  * Solo admin y superadmin, y oculta para el resto como Facturas: lo decide el
- * backend por rol (routes/almacen.routes.js); el flag `menu_almacen` solo la
- * pone en el menú. Va en su propio chunk (lazy en App.jsx) fuera del precache
+ * backend por rol (routes/almacen.routes.js). Va en su propio chunk (lazy en App.jsx) fuera del precache
  * de la PWA.
  *
  * Las ambulancias todavía no tienen inventario propio (2026-11-18): una salida

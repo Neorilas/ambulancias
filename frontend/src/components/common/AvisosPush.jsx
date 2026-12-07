@@ -143,13 +143,14 @@ function AjustesDelTelefono({ ios }) {
 
 export default function AvisosPush() {
   const { notify } = useNotification();
-  const { hasPermission, isAdmin, isSuperAdmin } = useAuth();
+  const { hasPermission } = useAuth();
   // Los avisos de gestión solo llegan a quien gestiona; el de «nuevo
   // servicio», a cualquiera que vaya en una asignación. Mismo criterio que
-  // `notificarAdmins` en el backend: el permiso o el rol de administración.
-  // El de mantenimiento a 500 km va SOLO a administrador y superadmin
-  // (`notificarAdministracion`): un gestor tiene MANAGE_TRABAJOS y no lo recibe.
-  const administra = isAdmin() || isSuperAdmin();
+  // `notificarAdmins` en el backend: el permiso MANAGE_TRABAJOS (o superadmin).
+  // El de mantenimiento a 500 km va SOLO a quien ve las alertas
+  // (`notificarAdministracion`, permiso VER_ALERTAS): un gestor tiene
+  // MANAGE_TRABAJOS y no lo recibe.
+  const administra = hasPermission(PERMISSIONS.VER_ALERTAS);
   const gestiona   = administra || hasPermission(PERMISSIONS.MANAGE_TRABAJOS);
 
   const [estado,    setEstado]    = useState('cargando');

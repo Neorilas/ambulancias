@@ -1,12 +1,38 @@
 'use strict';
 
 const { query } = require('../../../config/database');
-const { listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar } = require('../../../controllers/admin.controller');
+const { listAuditLogs, listAuditUsers, listErrorLogs, getAdminStats, impersonar, listRolesPermisos } = require('../../../controllers/admin.controller');
 const { verifyAccessToken } = require('../../../utils/jwt.utils');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 
 describe('admin.controller', () => {
   beforeEach(() => jest.clearAllMocks());
+
+  // ── listRolesPermisos ──────────────────────────────────
+  describe('listRolesPermisos', () => {
+    beforeEach(() => query.mockReset());
+
+    it('devuelve lo de rolesYPermisos: permisos y roles con su reparto', async () => {
+      query
+        .mockResolvedValueOnce([[{ nombre: 'ver_informes', descripcion: 'Informes' }]])
+        .mockResolvedValueOnce([[{ id: 1, nombre: 'administrador', descripcion: null, usuarios: 2 }]])
+        .mockResolvedValueOnce([[{ role_id: 1, nombre: 'ver_informes' }]]);
+      const res = mockRes();
+      await listRolesPermisos(mockReq({ user: { id: 1, roles: ['superadmin'] } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res._json.data).toEqual({
+        permisos: [{ nombre: 'ver_informes', descripcion: 'Informes' }],
+        roles: [{ id: 1, nombre: 'administrador', descripcion: null, usuarios: 2, permisos: ['ver_informes'] }],
+      });
+    });
+
+    it('un fallo de BD va a next', async () => {
+      query.mockRejectedValueOnce(new Error('DB down'));
+      const next = mockNext();
+      await listRolesPermisos(mockReq({}), mockRes(), next);
+      expect(next).toHaveBeenCalledWith(expect.any(Error));
+    });
+  });
 
   // ── impersonar ─────────────────────────────────────────
   describe('impersonar', () => {

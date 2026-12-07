@@ -49,6 +49,7 @@ const claves = (tipos) => tipos.map(t => t.key);
 describe('constantes', () => {
   test('ROLES', () => assert.deepEqual(fC.ROLES, bC.ROLES));
   test('PERMISSIONS', () => assert.deepEqual(fC.PERMISSIONS, bC.PERMISSIONS));
+  test('PERMISOS_SIN_MANDO', () => assert.deepEqual(fC.PERMISOS_SIN_MANDO, bC.PERMISOS_SIN_MANDO));
   test('TRABAJO_ESTADOS', () => assert.deepEqual(fC.TRABAJO_ESTADOS, bC.TRABAJO_ESTADOS));
   test('TRABAJO_TIPOS', () => assert.deepEqual(fC.TRABAJO_TIPOS, bC.TRABAJO_TIPOS));
 
@@ -77,9 +78,6 @@ describe('constantes', () => {
   });
 
   test('chat', () => {
-    // El orden no significa nada (solo se usa con includes): se compara como conjunto.
-    // Hoy backend ['administrador','superadmin','gestor'] y frontend [..., 'gestor', 'superadmin'].
-    assert.deepEqual(ordenado(fC.ROLES_ADMINISTRACION_CHAT), ordenado(bC.ROLES_ADMINISTRACION_CHAT));
     assert.equal(fC.CHAT_TEXTO_MAX, bC.CHAT_TEXTO_MAX);
     assert.equal(fC.CHAT_PAGINA, bC.CHAT_PAGINA);
     assert.equal(fC.CHAT_ARCHIVO_DIAS, bC.CHAT_ARCHIVO_DIAS);
@@ -89,20 +87,27 @@ describe('constantes', () => {
 });
 
 describe('roles: personal de campo sin mando', () => {
-  test('esOperacional (front) = isOperacional (back) para TODAS las combinaciones de roles', () => {
-    const todos = Object.values(bC.ROLES);
-    for (let mascara = 0; mascara < 2 ** todos.length; mascara++) {
-      const roles = todos.filter((_, i) => mascara & (1 << i));
-      assert.equal(fC.esOperacional(roles), bRol.isOperacional({ roles }), `roles: ${roles.join(',') || '(ninguno)'}`);
+  test('esOperacional (front) = isOperacional (back) para permisos y roles combinados', () => {
+    const conjuntos = [
+      [], ['trabajo_de_campo'], ['trabajo_de_campo', 'manage_trabajos'],
+      ['trabajo_de_campo', 'ver_panel_gestion'], ['manage_users'],
+    ];
+    for (const permissions of conjuntos) {
+      for (const roles of [[], ['tecnico'], ['superadmin'], ['superadmin', 'tecnico'], ['rol_inventado']]) {
+        const user = { roles, permissions };
+        assert.equal(fC.esOperacional(user), bRol.isOperacional(user),
+          `roles: ${roles.join(',') || '(ninguno)'}; permisos: ${permissions.join(',') || '(ninguno)'}`);
+      }
     }
     assert.equal(fC.esOperacional(undefined), bRol.isOperacional({}));
-    assert.equal(fC.esOperacional(['rol_inventado']), bRol.isOperacional({ roles: ['rol_inventado'] }));
+    assert.equal(fC.esOperacional({ roles: ['tecnico'] }), bRol.isOperacional({ roles: ['tecnico'] }));
   });
 
-  test('ROLES_DE_CAMPO son los que reconoce tieneRolDeCampo', () => {
-    for (const rol of Object.values(bC.ROLES)) {
-      assert.equal(fC.ROLES_DE_CAMPO.includes(rol), bRol.tieneRolDeCampo({ roles: [rol] }), rol);
-    }
+  test('tieneRolDeCampo solo mira el permiso trabajo_de_campo (ni el rol ni el superadmin)', () => {
+    assert.equal(bRol.tieneRolDeCampo({ roles: ['tecnico'], permissions: [] }), false);
+    assert.equal(bRol.tieneRolDeCampo({ roles: ['superadmin'], permissions: [] }), false);
+    assert.equal(bRol.tieneRolDeCampo({ roles: [], permissions: ['trabajo_de_campo'] }), true);
+    assert.equal(bRol.tieneRolDeCampo({ roles: ['rol_inventado'], permissions: ['trabajo_de_campo'] }), true);
   });
 });
 

@@ -22,6 +22,7 @@ require('dotenv').config({ path: require('path').join(__dirname, '../.env') });
 const mysql  = require('mysql2/promise');
 const bcrypt = require('bcryptjs');
 const { siguienteMultiplo } = require('../src/utils/mantenimiento.utils');
+const { ahora, haceHoras, fechaEnEspana, instanteEnEspana } = require('../src/utils/fecha.utils');
 
 const PASSWORD      = process.env.SEED_PASSWORD || 'Local.2026';
 const BCRYPT_ROUNDS = parseInt(process.env.BCRYPT_ROUNDS) || 4;
@@ -92,6 +93,8 @@ function dbConfig() {
     database: process.env.DB_NAME,
     user:     process.env.DB_USER,
     password: process.env.DB_PASSWORD,
+    // Contrato de fechas: los Date viajan en UTC, como en el pool del backend.
+    timezone: '+00:00',
   };
 }
 
@@ -171,17 +174,21 @@ async function main() {
 
     if (yaHay[0].c === 0) {
       const adminId = ids['admin'];
+      // Los instantes los pone Node, nunca NOW()/CURDATE() (contrato de fechas).
+      // La programada, mañana de 08:00 a 16:00 en hora española.
+      const [a, m, d] = fechaEnEspana(new Date(ahora().getTime() + 24 * 3600 * 1000)).split('-').map(Number);
       await conn.query(
         `INSERT INTO asignaciones_libres
            (vehicle_id, user_id, created_by, fecha_inicio, fecha_fin, estado, km_inicio, notas)
-         VALUES (?, ?, ?, NOW() - INTERVAL 2 HOUR, NOW() + INTERVAL 6 HOUR, 'activa', ?, ?)`,
-        [vehIds['1111AAA'], ids['tecnico'], adminId, 84200, 'Asignación de prueba en curso']
+         VALUES (?, ?, ?, ?, ?, 'activa', ?, ?)`,
+        [vehIds['1111AAA'], ids['tecnico'], adminId, haceHoras(2), haceHoras(-6), 84200, 'Asignación de prueba en curso']
       );
       await conn.query(
         `INSERT INTO asignaciones_libres
            (vehicle_id, user_id, created_by, fecha_inicio, fecha_fin, estado, notas)
-         VALUES (?, ?, ?, CURDATE() + INTERVAL 1 DAY, CURDATE() + INTERVAL 1 DAY + INTERVAL 8 HOUR, 'programada', ?)`,
-        [vehIds['2222BBB'], ids['tecnico2'], adminId, 'Programada: debe activarse sola al llegar la hora']
+         VALUES (?, ?, ?, ?, ?, 'programada', ?)`,
+        [vehIds['2222BBB'], ids['tecnico2'], adminId,
+         instanteEnEspana(a, m, d, 8), instanteEnEspana(a, m, d, 16), 'Programada: debe activarse sola al llegar la hora']
       );
     }
 

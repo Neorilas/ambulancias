@@ -12,13 +12,13 @@
 const express = require('express');
 const ctrl    = require('../controllers/reposicion.controller');
 const { authenticate } = require('../middleware/auth.middleware');
-const { ocultarSalvoRoles } = require('../middleware/roles.middleware');
-const { ROLES } = require('../config/constants');
+const { ocultarSinPermiso } = require('../middleware/roles.middleware');
+const { PERMISSIONS } = require('../config/constants');
 
 const router = express.Router();
 
 router.use(authenticate);
-router.use(ocultarSalvoRoles(ROLES.SUPERADMIN, ROLES.ADMINISTRADOR, ROLES.GESTOR));
+router.use(ocultarSinPermiso(PERMISSIONS.REPONER_MATERIAL));
 
 router.get('/', ctrl.listReposicion);
 router.get('/pendientes', ctrl.pendientes);

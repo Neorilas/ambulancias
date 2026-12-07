@@ -21,9 +21,8 @@ vi.mock('../../../services/users.service.js', () => ({
 vi.mock('../../../services/auth.service.js', () => ({
   authService: { login: vi.fn(), logout: vi.fn(), me: vi.fn() },
 }));
-// La ficha consulta los feature flags para decidir si ofrece «Ver en el mapa».
-// Sin flags activos el botón no sale, que es lo que le toca a un administrador
-// con `menu_flota` apagado.
+// El proveedor de flags sigue en el árbol (la App lo monta): la ficha ya no
+// los lee, solo el chat. Sin flags activos.
 vi.mock('../../../services/features.service.js', () => ({
   featuresService: { getActive: vi.fn().mockResolvedValue([]) },
 }));
@@ -34,19 +33,19 @@ vi.mock('../../../services/facturas.service.js', () => ({
 
 import { vehiclesService } from '../../../services/vehicles.service.js';
 import { facturasService } from '../../../services/facturas.service.js';
-import { featuresService } from '../../../services/features.service.js';
 import { usersService }    from '../../../services/users.service.js';
 import { NotificationProvider } from '../../../context/NotificationContext.jsx';
 import { AuthProvider }         from '../../../context/AuthContext.jsx';
 import { FeaturesProvider }     from '../../../context/FeaturesContext.jsx';
 import { PREFIJO }              from '../../../utils/sessionStorage.js';
 import VehicleHistory           from '../../../pages/vehicles/VehicleHistory.jsx';
+import { permisosDe } from '../../helpers/permisosPorRol.js';
 
 /** Deja en sesion un administrador con permiso para editar la flota. */
 function sesionConPermiso() {
   localStorage.setItem(PREFIJO + 'accessToken', 'tok');
   localStorage.setItem(PREFIJO + 'user', JSON.stringify({
-    id: 1, username: 'admin', roles: ['administrador'], permissions: ['manage_vehicles'],
+    id: 1, username: 'admin', roles: ['administrador'], permissions: permisosDe(['administrador']),
   }));
 }
 
@@ -350,8 +349,11 @@ describe('VehicleHistory · resumen de asignaciones', () => {
     };
 
     it('la nombra en la cabecera y lleva a su detalle', async () => {
-      sesionConPermiso();
-      featuresService.getActive.mockResolvedValueOnce(['menu_asignaciones']);
+      // /asignaciones es solo del superadmin
+      localStorage.setItem(PREFIJO + 'accessToken', 'tok');
+      localStorage.setItem(PREFIJO + 'user', JSON.stringify({
+        id: 1, username: 'root', roles: ['superadmin'], permissions: [],
+      }));
       vehiclesService.get.mockResolvedValue(CON_ACTIVA);
       montar();
 
@@ -359,7 +361,8 @@ describe('VehicleHistory · resumen de asignaciones', () => {
       expect(enlace).toHaveAttribute('href', '/asignaciones?id=44');
     });
 
-    it('sin acceso a /asignaciones la nombra pero no la enlaza', async () => {
+    it('un administrador la nombra pero no la enlaza', async () => {
+      sesionConPermiso();
       vehiclesService.get.mockResolvedValue(CON_ACTIVA);
       montar();
 
@@ -745,7 +748,7 @@ describe('VehicleHistory · facturas de mantenimiento', () => {
   it('quien no es administración no ve ni pide facturas', async () => {
     localStorage.setItem(PREFIJO + 'accessToken', 'tok');
     localStorage.setItem(PREFIJO + 'user', JSON.stringify({
-      id: 2, username: 'gestor', roles: ['gestor'], permissions: ['manage_vehicles'],
+      id: 2, username: 'gestor', roles: ['gestor'], permissions: permisosDe(['gestor']),
     }));
     montar(['/vehiculos/7?tab=revisiones']);
 

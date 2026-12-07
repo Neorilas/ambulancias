@@ -33,8 +33,8 @@ function htaccessConBase(base, apiUrl) {
   let apiOrigin = '';
   try { apiOrigin = new URL(apiUrl).origin; } catch { /* relativa: mismo origen */ }
   const apiBase = (apiUrl || '/api/v1').replace(/\/+$/, '');
-  // La carpeta de salida real: producción se construye dos veces (dist/ para
-  // vapss.net/app/ y dist-app/ para app.vapss.net, con --outDir).
+  // La carpeta de salida real (la de config.build.outDir, por si se pasa
+  // --outDir).
   let outDir = resolve(process.cwd(), 'dist');
   return {
     name: 'htaccess-con-base',

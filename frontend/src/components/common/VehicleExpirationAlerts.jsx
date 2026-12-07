@@ -15,6 +15,7 @@ import { Link } from 'react-router-dom';
 import { useAuth }         from '../../context/AuthContext.jsx';
 import { vehiclesService } from '../../services/vehicles.service.js';
 import { formatFechaSola } from '../../utils/dateUtils.js';
+import { PERMISSIONS } from '../../utils/constants.js';
 import {
   tituloAlerta,
   venceAlerta,
@@ -63,8 +64,8 @@ function AlertCard({ alerta, onDismiss }) {
 }
 
 export default function VehicleExpirationAlerts() {
-  const { isAdmin, isSuperAdmin, isAuthenticated } = useAuth();
-  const puedeVer = isAuthenticated && (isAdmin() || isSuperAdmin());
+  const { hasPermission, isAuthenticated } = useAuth();
+  const puedeVer = isAuthenticated && hasPermission(PERMISSIONS.VER_ALERTAS);
 
   const [alertas,   setAlertas]   = useState([]);
   // Plegadas al montar: tapaban la pantalla en cada arranque (pedido 2026-10-17).

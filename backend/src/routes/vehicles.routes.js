@@ -8,8 +8,8 @@ const express = require('express');
 const { body, param } = require('express-validator');
 const ctrl    = require('../controllers/vehicles.controller');
 const { authenticate, reabrirContexto } = require('../middleware/auth.middleware');
-const { requireAdminOrGestor, requireAdmin, requireRole } = require('../middleware/roles.middleware');
-const { ROLES } = require('../config/constants');
+const { requirePermission } = require('../middleware/roles.middleware');
+const { PERMISSIONS } = require('../config/constants');
 const { handleValidation }      = require('../middleware/validate.middleware');
 const { subirImagen, processAndSave } = require('../middleware/upload.middleware');
 const { uploadLimiter }         = require('../middleware/rateLimiter.middleware');
@@ -28,17 +28,17 @@ router.use(authenticate);
 // GET /vehicles
 router.get('/', ctrl.listVehicles);
 
-// GET /vehicles/tarjeta-transporte/proximas  (admin o gestor)
+// GET /vehicles/tarjeta-transporte/proximas  (permiso manage_vehicles)
 // Debe ir ANTES de /:id para no colisionar con la ruta con parámetro
 router.get('/tarjeta-transporte/proximas',
-  requireAdminOrGestor,
+  requirePermission(PERMISSIONS.MANAGE_VEHICLES),
   ctrl.listTarjetaTransporteProximas
 );
 
-// GET /vehicles/alertas  (admin o superadmin)
+// GET /vehicles/alertas  (permiso ver_alertas)
 // Debe ir ANTES de /:id para no colisionar
 router.get('/alertas',
-  requireRole(ROLES.ADMINISTRADOR, ROLES.SUPERADMIN),
+  requirePermission(PERMISSIONS.VER_ALERTAS),
   ctrl.listAlertasVehiculos
 );
 
@@ -56,18 +56,18 @@ router.get('/:id/images',
   ctrl.getVehicleImages
 );
 
-// GET /vehicles/:id/historial  (admin o gestor)
+// GET /vehicles/:id/historial  (permiso manage_vehicles)
 // Historial completo de trabajos + fotos + responsables
 router.get('/:id/historial',
-  requireAdminOrGestor,
+  requirePermission(PERMISSIONS.MANAGE_VEHICLES),
   [param('id').isInt({ min: 1 })],
   handleValidation,
   ctrl.getVehicleHistorial
 );
 
-// POST /vehicles  (admin o gestor)
+// POST /vehicles  (permiso manage_vehicles)
 router.post('/',
-  requireAdminOrGestor,
+  requirePermission(PERMISSIONS.MANAGE_VEHICLES),
   [
     body('matricula').trim().notEmpty().withMessage('Matrícula requerida')
       .isLength({ max: 20 }).withMessage('Matrícula demasiado larga')
@@ -88,9 +88,9 @@ router.post('/',
   ctrl.createVehicle
 );
 
-// PUT /vehicles/:id  (admin o gestor)
+// PUT /vehicles/:id  (permiso manage_vehicles)
 router.put('/:id',
-  requireAdminOrGestor,
+  requirePermission(PERMISSIONS.MANAGE_VEHICLES),
   [
     param('id').isInt({ min: 1 }),
     body('matricula').optional().trim().notEmpty().withMessage('Matrícula requerida')
@@ -112,9 +112,9 @@ router.put('/:id',
   ctrl.updateVehicle
 );
 
-// DELETE /vehicles/:id  (solo admin)
+// DELETE /vehicles/:id  (permiso borrar_registros)
 router.delete('/:id',
-  requireAdmin,
+  requirePermission(PERMISSIONS.BORRAR_REGISTROS),
   [param('id').isInt({ min: 1 })],
   handleValidation,
   ctrl.deleteVehicle
@@ -142,17 +142,17 @@ router.post('/:id/images',
 
 // ── Incidencias ───────────────────────────────────────────────
 
-// GET  /vehicles/:id/incidencias        (admin o gestor)
+// GET  /vehicles/:id/incidencias        (permiso manage_incidencias)
 router.get('/:id/incidencias',
-  requireAdminOrGestor,
+  requirePermission(PERMISSIONS.MANAGE_INCIDENCIAS),
   [param('id').isInt({ min: 1 })],
   handleValidation,
   ctrl.listIncidencias
 );
 
-// POST /vehicles/:id/incidencias        (admin o gestor)
+// POST /vehicles/:id/incidencias        (permiso manage_incidencias)
 router.post('/:id/incidencias',
-  requireAdminOrGestor,
+  requirePermission(PERMISSIONS.MANAGE_INCIDENCIAS),
   [
     param('id').isInt({ min: 1 }),
     body('descripcion').trim().notEmpty().withMessage('Descripción requerida')
@@ -164,9 +164,9 @@ router.post('/:id/incidencias',
   ctrl.createIncidencia
 );
 
-// PATCH /vehicles/:vehicleId/incidencias/:incId  (admin o gestor)
+// PATCH /vehicles/:vehicleId/incidencias/:incId  (permiso manage_incidencias)
 router.patch('/:vehicleId/incidencias/:incId',
-  requireAdminOrGestor,
+  requirePermission(PERMISSIONS.MANAGE_INCIDENCIAS),
   [
     param('vehicleId').isInt({ min: 1 }),
     param('incId').isInt({ min: 1 }),
@@ -182,7 +182,7 @@ router.patch('/:vehicleId/incidencias/:incId',
 );
 
 // POST /vehicles/:vehicleId/incidencias/:incId/comentarios
-// Sin requireAdminOrGestor: el técnico responsable (o quien la reportó)
+// Sin requirePermission: el técnico responsable (o quien la reportó)
 // también puede aportar su comentario. La autorización va en el controlador.
 router.post('/:vehicleId/incidencias/:incId/comentarios',
   [
@@ -197,17 +197,17 @@ router.post('/:vehicleId/incidencias/:incId/comentarios',
 
 // ── Revisiones / mantenimiento ────────────────────────────────
 
-// GET  /vehicles/:id/revisiones         (admin o gestor)
+// GET  /vehicles/:id/revisiones         (permiso manage_incidencias)
 router.get('/:id/revisiones',
-  requireAdminOrGestor,
+  requirePermission(PERMISSIONS.MANAGE_INCIDENCIAS),
   [param('id').isInt({ min: 1 })],
   handleValidation,
   ctrl.listRevisiones
 );
 
-// POST /vehicles/:id/revisiones         (admin o gestor)
+// POST /vehicles/:id/revisiones         (permiso manage_incidencias)
 router.post('/:id/revisiones',
-  requireAdminOrGestor,
+  requirePermission(PERMISSIONS.MANAGE_INCIDENCIAS),
   [
     param('id').isInt({ min: 1 }),
     body('tipo').notEmpty().isIn(['itv','its','mantenimiento','revision_preventiva','reparacion','otro'])
@@ -229,9 +229,9 @@ router.post('/:id/revisiones',
   ctrl.createRevision
 );
 
-// PUT  /vehicles/:vehicleId/revisiones/:revId  (admin o gestor)
+// PUT  /vehicles/:vehicleId/revisiones/:revId  (permiso manage_incidencias)
 router.put('/:vehicleId/revisiones/:revId',
-  requireAdminOrGestor,
+  requirePermission(PERMISSIONS.MANAGE_INCIDENCIAS),
   [
     param('vehicleId').isInt({ min: 1 }),
     param('revId').isInt({ min: 1 }),
@@ -251,9 +251,9 @@ router.put('/:vehicleId/revisiones/:revId',
   ctrl.updateRevision
 );
 
-// DELETE /vehicles/:vehicleId/revisiones/:revId  (solo admin)
+// DELETE /vehicles/:vehicleId/revisiones/:revId  (permiso borrar_registros)
 router.delete('/:vehicleId/revisiones/:revId',
-  requireAdmin,
+  requirePermission(PERMISSIONS.BORRAR_REGISTROS),
   [
     param('vehicleId').isInt({ min: 1 }),
     param('revId').isInt({ min: 1 }),

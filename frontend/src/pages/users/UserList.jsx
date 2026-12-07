@@ -8,7 +8,7 @@ import ConfirmDialog from '../../components/common/ConfirmDialog.jsx';
 import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
 import UserForm from './UserForm.jsx';
 import ResetPasswordModal from './ResetPasswordModal.jsx';
-import { ROLES, ROL_LABELS, labelRol } from '../../utils/constants.js';
+import { ROLES, ROL_LABELS, PERMISSIONS, labelRol } from '../../utils/constants.js';
 
 // Valor del filtro «Sin rol». Mismo literal que ROL_FILTRO_NINGUNO en
 // backend (users.controller → listUsers); ningún rol real puede llamarse así.
@@ -18,11 +18,11 @@ const SIN_ROL = 'sin-rol';
  * ¿A este usuario se le mandan avisos push?
  *
  * Mismo criterio que `suscripcionesDeAdmins` en el backend
- * (services/push.service.js): permiso de gestión o rol de mando. Si allí
- * cambia, aquí también — esta columna solo sirve si dice la verdad.
+ * (services/push.service.js): el permiso manage_trabajos (o superadmin). Lo
+ * calcula GET /users en SQL (`recibe_avisos`): el frontend no conoce los
+ * permisos de los demás. Esta columna solo sirve si dice la verdad.
  */
-const RECIBE_AVISOS = ['administrador', 'gestor', 'superadmin'];
-const recibeAvisos = (u) => (u.roles || []).some(r => RECIBE_AVISOS.includes(r));
+const recibeAvisos = (u) => Boolean(Number(u.recibe_avisos));
 
 /** Cuántos dispositivos tiene este usuario con los avisos puestos. */
 function AvisosCelda({ user }) {
@@ -41,18 +41,18 @@ function AvisosCelda({ user }) {
 }
 
 export default function UserList() {
-  const { user: yo, isAdmin, isSuperAdmin, isGestor, canDeleteAny, impersonar } = useAuth();
+  const { user: yo, hasPermission, isSuperAdmin, impersonar } = useAuth();
   const { notify } = useNotification();
 
-  const canResetPassword = isAdmin() || isSuperAdmin();
+  const puedeAdministrar = hasPermission(PERMISSIONS.ADMINISTRAR_USUARIOS);
+  const canResetPassword = puedeAdministrar;
   // El gestor da de alta y edita usuarios, pero solo por debajo de su rol: a
   // gestores y administradores no los toca (salvo su propia ficha). La regla
   // de verdad está en el backend (users.controller → motivoGestor).
-  const soloGestor = isGestor() && !isAdmin() && !isSuperAdmin();
-  const puedeCrear = isAdmin() || isSuperAdmin() || isGestor();
-  const ROLES_MANDO = [ROLES.SUPERADMIN, ROLES.ADMINISTRADOR, ROLES.GESTOR];
-  const puedeEditar = (u) => !soloGestor || u.id === yo?.id
-    || !(u.roles || []).some(r => ROLES_MANDO.includes(r));
+  const soloGestor = !puedeAdministrar;
+  const puedeCrear = hasPermission(PERMISSIONS.MANAGE_USERS);
+  // `de_mando` lo calcula GET /users (SQL): tiene algún rol de mando
+  const puedeEditar = (u) => !soloGestor || u.id === yo?.id || !Number(u.de_mando);
 
   const [users,      setUsers]      = useState([]);
   const [pagination, setPagination] = useState(null);
@@ -244,7 +244,7 @@ export default function UserList() {
                             Resetear clave
                           </button>
                         )}
-                        {canDeleteAny() && (
+                        {puedeAdministrar && (
                           <button
                             onClick={() => setDeleteId(u.id)}
                             className="btn-ghost text-xs px-2 py-1 text-bad-600 hover:bg-bad-50"

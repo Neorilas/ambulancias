@@ -106,7 +106,7 @@ describe('push.service', () => {
 
   // ── Destinatarios ────────────────────────────────────────
   describe('suscripcionesDeAdmins', () => {
-    it('filtra por permiso manage_trabajos o rol de mando, y solo usuarios activos', async () => {
+    it('filtra por permiso manage_trabajos o superadmin, y solo usuarios activos', async () => {
       const push = cargarPush();
       query.mockResolvedValueOnce([[SUSCRIPCION(1)]]);
 
@@ -116,7 +116,9 @@ describe('push.service', () => {
       expect(sql).toMatch(/manage_trabajos|p\.nombre = \?/);
       expect(sql).toMatch(/u\.activo = 1/);
       expect(sql).toMatch(/u\.deleted_at IS NULL/);
-      expect(params.slice(0, 3)).toEqual(['manage_trabajos', 'administrador', 'superadmin']);
+      expect(params.slice(0, 2)).toEqual(['manage_trabajos', 'superadmin']);
+      // Ningún nombre de rol más que el superadmin: administrador y gestor van por su permiso
+      expect(params).not.toContain('administrador');
     });
 
     it('excluye al responsable de la asignación', async () => {
@@ -127,8 +129,8 @@ describe('push.service', () => {
 
       const [sql, params] = query.mock.calls[0];
       expect(sql).toMatch(/ps\.user_id <> \?/);
+      expect(params[2]).toBe(7);
       expect(params[3]).toBe(7);
-      expect(params[4]).toBe(7);
     });
 
     it('sin nadie a quien excluir manda NULL, que deja pasar a todos', async () => {
@@ -138,8 +140,8 @@ describe('push.service', () => {
       await push.suscripcionesDeAdmins();
 
       const params = query.mock.calls[0][1];
+      expect(params[2]).toBeNull();
       expect(params[3]).toBeNull();
-      expect(params[4]).toBeNull();
     });
   });
 
@@ -388,7 +390,7 @@ describe('push.service', () => {
   });
 
   describe('notificarAdministracion', () => {
-    it('avisa a administrador y superadmin, no al gestor', async () => {
+    it('avisa a quien tiene el permiso ver_alertas (superadmin incluido), no al gestor', async () => {
       const push = cargarPush();
       query.mockResolvedValueOnce([[{ id: 2 }]]);
       query.mockResolvedValueOnce([[SUSCRIPCION(4, 2)]]);
@@ -399,8 +401,9 @@ describe('push.service', () => {
 
       expect(res.enviados).toBe(1);
       const [sql, params] = query.mock.calls[0];
-      expect(params).toEqual(['administrador', 'superadmin']);
-      expect(sql).toContain('r.nombre IN (?,?)');
+      expect(params).toBeUndefined();
+      expect(sql).toContain("p_p.nombre = 'ver_alertas'");
+      expect(sql).toContain("r_p.nombre = 'superadmin'");
     });
   });
 

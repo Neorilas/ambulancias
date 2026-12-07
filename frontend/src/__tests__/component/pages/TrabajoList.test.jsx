@@ -7,7 +7,7 @@ vi.mock('../../../services/trabajos.service.js', () => ({
   trabajosService: { list: vi.fn(), listCalendario: vi.fn(), delete: vi.fn() },
 }));
 vi.mock('../../../context/AuthContext.jsx', () => ({
-  useAuth: () => ({ canManageTrabajos: () => false, canDeleteAny: () => false }),
+  useAuth: () => ({ canManageTrabajos: () => false, hasPermission: () => false }),
 }));
 
 import { trabajosService }      from '../../../services/trabajos.service.js';

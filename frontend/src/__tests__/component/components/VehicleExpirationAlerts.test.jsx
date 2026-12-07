@@ -6,7 +6,7 @@ vi.mock('../../../services/vehicles.service.js', () => ({
   vehiclesService: { listAlertas: vi.fn() },
 }));
 vi.mock('../../../context/AuthContext.jsx', () => ({
-  useAuth: () => ({ isAdmin: () => true, isSuperAdmin: () => false, isAuthenticated: true }),
+  useAuth: () => ({ hasPermission: (p) => p === 'ver_alertas', isAuthenticated: true }),
 }));
 
 import { vehiclesService } from '../../../services/vehicles.service.js';

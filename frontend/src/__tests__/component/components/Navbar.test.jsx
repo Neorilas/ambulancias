@@ -18,10 +18,6 @@ const logout = vi.fn();
 const usuario = (roles, extra = {}) => ({
   user: { nombre: 'Ana', apellidos: 'Pérez', username: 'ana', roles, ...extra },
   logout,
-  isAdmin: () => roles.includes('administrador'),
-  isGestor: () => roles.includes('gestor'),
-  canManageUsers: () => roles.includes('administrador'),
-  canManageVehicles: () => roles.includes('gestor'),
 });
 
 function montar(onMenuToggle = vi.fn()) {

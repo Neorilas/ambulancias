@@ -25,8 +25,9 @@ const { query, transaction } = require('../config/database');
 const logger = require('../utils/logger.utils');
 const { ahora } = require('../utils/fecha.utils');
 const {
-  ROLES_ADMINISTRACION_CHAT, CHAT_TEXTO_MAX, CHAT_PAGINA, CHAT_ARCHIVO_DIAS,
+  PERMISSIONS, CHAT_TEXTO_MAX, CHAT_PAGINA, CHAT_ARCHIVO_DIAS,
 } = require('../config/constants');
+const { hasPermission } = require('../middleware/roles.middleware');
 const { FILTRO_CHAT, paramsChat } = require('./miembrosTrabajo.service');
 const avisos = require('./avisosChat.service');
 const { logAudit } = require('./auditoria.service');
@@ -43,8 +44,8 @@ class ChatError extends Error {
 
 const nombreCompleto = (r) => [r.nombre, r.apellidos].filter(Boolean).join(' ').trim();
 
-const esAdministracion = (user) =>
-  (user.roles || []).some(r => ROLES_ADMINISTRACION_CHAT.includes(r));
+// «Administración» en el chat = el permiso `chat_administracion` (superadmin por código)
+const esAdministracion = (user) => hasPermission(user, PERMISSIONS.CHAT_ADMINISTRACION);
 
 const trabajoCerrado = (t) => CERRADOS.includes(t.estado) || t.deleted_at != null;
 

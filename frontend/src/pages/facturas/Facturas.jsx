@@ -6,8 +6,7 @@
  *   - Mantenimiento vehículos: las que llevan `vehicle_id`. Se suben desde la
  *     ficha del vehículo (pestaña Revisiones) y aquí se ven todas juntas.
  * Solo admin y superadmin: lo decide el backend por rol
- * (routes/facturas.routes.js); el flag `menu_facturas` solo pone la pantalla
- * en el menú.
+ * (routes/facturas.routes.js).
  *
  * Las de proveedor se suben a mano en dos pasos (el backend lee el PDF y el
  * admin revisa y completa, ver components/facturas/SubirFactura) o llegan

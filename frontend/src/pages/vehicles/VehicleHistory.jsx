@@ -17,7 +17,6 @@ import { facturasService } from '../../services/facturas.service.js';
 import { usersService } from '../../services/users.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { useFeatures } from '../../context/FeaturesContext.jsx';
 import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
 import ComentariosIncidencia from '../../components/common/ComentariosIncidencia.jsx';
 import Modal from '../../components/common/Modal.jsx';
@@ -30,7 +29,7 @@ import { parseKm, formatKm as fmtKm } from '../../utils/kmUtils.js';
 import { getImageUrl } from '../../utils/imageUtils.js';
 import { calcProximaITV, calcProximaITS, diasHasta } from '../../utils/vehicleAlerts.js';
 import { ESTADO_LABELS, ESTADO_COLORS, ASIGNACION_ESTADO_LABELS, ASIGNACION_ESTADO_COLORS,
-         MANTENIMIENTO_INTERVALO_KM, MANTENIMIENTO_AVISO_KM } from '../../utils/constants.js';
+         MANTENIMIENTO_INTERVALO_KM, MANTENIMIENTO_AVISO_KM, PERMISSIONS } from '../../utils/constants.js';
 import { TIPO_REVISION_LABELS as TIPO_REV_LABELS, fmtEuros, fmtTamano, nombreDescarga } from '../../utils/facturas.js';
 
 // El popup de subida de facturas, como la pantalla de Facturas, solo lo
@@ -1483,8 +1482,7 @@ export default function VehicleHistory() {
   const { id } = useParams();
   const { pathname, search } = useLocation();
   const [params, setParams] = useSearchParams();
-  const { canManageVehicles, isSuperAdmin, isAdmin } = useAuth();
-  const { isFeatureEnabled } = useFeatures();
+  const { canManageVehicles, hasPermission, isSuperAdmin } = useAuth();
   // «← Volver» es la pantalla de donde se vino (el listado, Informes, Alertas,
   // el mapa…), no siempre el listado; sin pantalla anterior, el listado
   const volver = useVolver('/vehiculos');
@@ -1507,8 +1505,8 @@ export default function VehicleHistory() {
   const [destino, setDestino] = useState(null);
 
   // Facturas de mantenimiento: solo administración, como la sección Facturas
-  // (el backend da 404 al resto, §2.8). Por rol, no por el flag del menú.
-  const veFacturas = isAdmin() || isSuperAdmin();
+  // (el backend da 404 al resto, §2.8). Por permiso, no por el flag del menú.
+  const veFacturas = hasPermission(PERMISSIONS.VER_FACTURAS);
   const ficha   = useDatosFicha(id, veFacturas);
   const edicion = useEdicionVehiculo(ficha.vehicle, ficha.cargarVehiculo);
 
@@ -1590,7 +1588,7 @@ export default function VehicleHistory() {
   const asignaciones = ficha.vehicle?.asignaciones || null;
   const activa       = asignaciones?.activa || null;
   // Misma condición que el menú y la ruta /flota (§2.6 del mapa).
-  const puedeVerMapa = isFeatureEnabled('menu_flota') && (isSuperAdmin() || isAdmin());
+  const puedeVerMapa = hasPermission(PERMISSIONS.VER_MAPA_FLOTA);
 
   return (
     <div className="space-y-5 max-w-4xl mx-auto">
@@ -1606,7 +1604,7 @@ export default function VehicleHistory() {
             <p className="text-sm mt-0.5">
               <EnlaceAsignacion
                 asignacion={activa}
-                enlazar={isFeatureEnabled('menu_asignaciones')}
+                enlazar={isSuperAdmin()}
               />
             </p>
           )}
@@ -1721,9 +1719,9 @@ export default function VehicleHistory() {
           recargarVehiculo={ficha.cargarVehiculo}
           facturas={ficha.facturas}
           recargarFacturas={ficha.cargarFacturas}
-          puedeBorrar={isAdmin() || isSuperAdmin()}
+          puedeBorrar={hasPermission(PERMISSIONS.BORRAR_REGISTROS)}
 
-          enlaceFacturas={isFeatureEnabled('menu_facturas')}
+          enlaceFacturas={veFacturas}
         />
       )}
 

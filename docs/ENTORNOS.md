@@ -243,9 +243,11 @@ con valor `true`. **Este es el último paso de todos**: hasta que exista, los
 workflows no intentan desplegar a PRE. Si algo del §5 se queda a medias, ponerla
 a cualquier otra cosa (o borrarla) vuelve a apagar PRE sin tocar código.
 
-Los secrets `HETZNER_HOST`, `HETZNER_SSH_KEY`, `FTP_HOST`, `FTP_USER`,
-`FTP_PASSWORD` y `FTP_REMOTE_DIR` siguen a nivel de repositorio y valen para los
-dos entornos, salvo `FTP_REMOTE_DIR`, que el entorno `pre` sobrescribe.
+Los secrets `HETZNER_HOST`, `HETZNER_SSH_KEY`, `FTP_HOST`, `FTP_USER` y
+`FTP_PASSWORD` siguen a nivel de repositorio. Desde 2026-12-06 producción ya no
+se sube por FTPS (va al Hetzner, `app.vapss.net`): los `FTP_*` solo los usa PRE,
+y `FTP_REMOTE_DIR` tiene que ser el del entorno `pre`. El del repositorio
+(la carpeta `/app/`) ya no lo lee nadie.
 
 > El secret `VITE_API_URL` ya no se usa: las URLs de cada entorno están en
 > `frontend/.env.production` y `frontend/.env.pre`, que son públicas de todos

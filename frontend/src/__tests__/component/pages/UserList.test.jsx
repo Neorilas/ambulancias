@@ -31,10 +31,18 @@ import { authService }  from '../../../services/auth.service.js';
 import { adminService } from '../../../services/admin.service.js';
 import UserList         from '../../../pages/users/UserList.jsx';
 import { montar, esperarCarga } from '../../helpers/montar.jsx';
+import { permisosDe } from '../../helpers/permisosPorRol.js';
 import { iniciarSesion, ADMIN, GESTOR, SUPERADMIN, GESTOR_Y_TECNICO } from '../../helpers/sesion.js';
 
-const U = (o) => ({ id: 10, username: 'u10', nombre: 'Nora', apellidos: 'Gil', dni: '1A', email: 'n@x.es',
-  roles: ['tecnico'], activo: 1, dispositivos_push: 0, ...o });
+// `recibe_avisos` y `de_mando` los calcula GET /users en SQL con los permisos
+// de sus roles (v55); aquí, con el mismo reparto.
+const U = (o) => {
+  const u = { id: 10, username: 'u10', nombre: 'Nora', apellidos: 'Gil', dni: '1A', email: 'n@x.es',
+    roles: ['tecnico'], activo: 1, dispositivos_push: 0, ...o };
+  const permisos = permisosDe(u.roles);
+  return { recibe_avisos: permisos.includes('manage_trabajos') ? 1 : 0,
+    de_mando: permisos.some(p => p !== 'trabajo_de_campo') ? 1 : 0, ...u };
+};
 const USERS = [
   U({ id: 10, username: 'tec10', nombre: 'Nora' }),
   U({ id: 11, username: 'ges11', nombre: 'Gabi', roles: ['gestor'], dispositivos_push: 1 }),

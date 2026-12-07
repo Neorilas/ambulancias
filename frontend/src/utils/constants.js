@@ -27,24 +27,25 @@ export const ROL_LABELS = {
 
 export const labelRol = (nombre) => ROL_LABELS[nombre] || nombre;
 
-// Roles que salen de servicio con la ambulancia y roles de mando. Espejo de
-// tieneRolDeCampo / isOperacional de backend/src/middleware/roles.middleware.js
-// (scripts/espejos.test.mjs los compara con todas las combinaciones de roles).
-export const ROLES_DE_CAMPO = [ROLES.TECNICO, ROLES.ENFERMERO, ROLES.MEDICO, ROLES.TES_CONDUCTOR];
-export const ROLES_DE_MANDO = [ROLES.SUPERADMIN, ROLES.ADMINISTRADOR, ROLES.GESTOR];
-
 /**
- * ¿Personal de campo SIN mando? Los roles no son excluyentes: un
+ * ¿Personal de campo SIN mando? Espejo de `isOperacional` de
+ * backend/src/middleware/roles.middleware.js (scripts/espejos.test.mjs los
+ * compara con todas las combinaciones). Los permisos no son excluyentes: un
  * administrador o un gestor que además es técnico manda como gestión.
+ *
+ * De campo = tiene el permiso `trabajo_de_campo` (a pelo, sin el bypass del
+ * superadmin). Mando = superadmin o algún permiso fuera de PERMISOS_SIN_MANDO.
  */
-export function esOperacional(roles) {
-  const lista = roles || [];
-  return lista.some(r => ROLES_DE_CAMPO.includes(r)) && !lista.some(r => ROLES_DE_MANDO.includes(r));
+export function esOperacional(user) {
+  const permisos = user?.permissions || [];
+  const deCampo = permisos.includes(PERMISSIONS.TRABAJO_DE_CAMPO);
+  const tieneMando = (user?.roles || []).includes(ROLES.SUPERADMIN)
+    || permisos.some(p => !PERMISOS_SIN_MANDO.includes(p));
+  return deCampo && !tieneMando;
 }
 
-// Chat (§2.12). Espejo de backend/src/config/constants.js: quién es
-// «Administración» en el chat y los límites que el backend también impone.
-export const ROLES_ADMINISTRACION_CHAT = [ROLES.ADMINISTRADOR, ROLES.GESTOR, ROLES.SUPERADMIN];
+// Chat (§2.12). Espejo de backend/src/config/constants.js: los límites que el
+// backend también impone. «Administración» es el permiso `chat_administracion`.
 export const CHAT_TEXTO_MAX = 2000;
 export const CHAT_PAGINA = 50;
 export const CHAT_ARCHIVO_DIAS = 7;
@@ -59,7 +60,24 @@ export const PERMISSIONS = {
   MANAGE_TRABAJOS:    'manage_trabajos',
   VIEW_ALL_TRABAJOS:  'view_all_trabajos',
   MANAGE_INCIDENCIAS: 'manage_incidencias',
+  // v55: control de acceso por permiso de BD (MAPA_CODIGO.md §6.4)
+  ADMINISTRAR_USUARIOS: 'administrar_usuarios',
+  BORRAR_REGISTROS:     'borrar_registros',
+  VER_ALERTAS:          'ver_alertas',
+  VER_INFORMES:         'ver_informes',
+  VER_FACTURAS:         'ver_facturas',
+  GESTIONAR_ALMACEN:    'gestionar_almacen',
+  VER_MAPA_FLOTA:       'ver_mapa_flota',
+  INICIO_EN_TRABAJOS:   'inicio_en_trabajos',
+  VER_PANEL_GESTION:    'ver_panel_gestion',
+  REPONER_MATERIAL:     'reponer_material',
+  CHAT_ADMINISTRACION:  'chat_administracion',
+  REVISAR_FIN_EVENTO:   'revisar_fin_evento',
+  TRABAJO_DE_CAMPO:     'trabajo_de_campo',
 };
+
+// Permisos que NO hacen «de mando» (espejo del backend, config/constants.js)
+export const PERMISOS_SIN_MANDO = ['trabajo_de_campo'];
 
 export const TRABAJO_ESTADOS = {
   // Entra a semanas vista, aún sin ambulancia o sin coordinador (v41). Pasa a

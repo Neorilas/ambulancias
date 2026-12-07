@@ -1,18 +1,12 @@
 /**
  * utils/chat.js — lógica pura del chat (§2.12).
  */
-import { ROLES_ADMINISTRACION_CHAT } from './constants.js';
 import { diaEnEspana, formatDiaCalendario, sumarDias } from './dateUtils.js';
 
 /** Texto del contador del menú: nada con 0, «99+» por encima. */
 export function contadorChat(n) {
   if (!Number.isFinite(n) || n <= 0) return '';
   return n > 99 ? '99+' : String(n);
-}
-
-/** ¿Alguno de estos roles es «Administración» en el chat? */
-export function esAdministracion(roles) {
-  return (roles || []).some(r => ROLES_ADMINISTRACION_CHAT.includes(r));
 }
 
 /** «Hoy», «Ayer» o dd/MM/yyyy para el día español (yyyy-MM-dd) de un mensaje. */
@@ -80,7 +74,7 @@ export function destinatariosDifusion(usuarios, yoId) {
 export function candidatosChat(usuarios, yoId) {
   return (usuarios || [])
     .filter(u => u.activo && u.id !== yoId)
-    .map(u => ({ ...u, administracion: esAdministracion(u.roles) }));
+    .map(u => ({ ...u, administracion: Boolean(Number(u.administracion_chat)) }));
 }
 
 /** Clave estable de una fila de la lista (las que aún no tienen conversación no tienen id). */

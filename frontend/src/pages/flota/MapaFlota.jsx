@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom';
 import { flotaService } from '../../services/flota.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
-import { useFeatures } from '../../context/FeaturesContext.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 import EnlaceAsignacion from '../../components/common/EnlaceAsignacion.jsx';
 import { rutaAsignacion, tituloAsignacion } from '../../utils/enlaceAsignacion.js';
 import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
@@ -27,12 +27,11 @@ import {
  * Dónde está cada ambulancia, según el GPS de Cartrack, con lo que el GPS no
  * sabe: el alias de la ambulancia, su ficha y quién la lleva hoy.
  *
- * **Superadmin siempre; administradores solo si el superadmin ha encendido
- * `menu_flota`** en /admin (`App.jsx` para el menú, `routes/flota.routes.js`
- * para lo que manda de verdad). Es una pantalla que enseña dónde está un
- * vehículo en tiempo casi real, y por tanto dónde está la persona que lo
- * conduce: por eso quién la ve se amplía a mano y queda en `audit_logs`, en
- * vez de venir abierta de fábrica como el resto de la flota.
+ * **Superadmin y administradores, por rol** (`App.jsx` para el menú,
+ * `routes/flota.routes.js` para lo que manda de verdad; el flag `menu_flota`
+ * se retiró el 2026-12-06). Es una pantalla que enseña dónde está un vehículo
+ * en tiempo casi real, y por tanto dónde está la persona que lo conduce: por
+ * eso no la ven los gestores, aunque vean el resto de la flota.
  */
 
 /** Cada cuánto se vuelve a preguntar. Lo marca la caché del backend (30 s). */
@@ -223,11 +222,10 @@ function Ficha({ entrada, onCerrar, puedeVerAsignaciones, recorrido }) {
 export default function MapaFlota() {
   const { notify } = useNotification();
   const navigate = useNavigate();
-  // Quien ve el mapa (superadmin, o admin con `menu_flota`) casi siempre ve
-  // también /asignaciones, pero es otro flag: si está apagado, se nombra la
-  // asignación sin enlazarla.
-  const { isFeatureEnabled } = useFeatures();
-  const puedeVerAsignaciones = isFeatureEnabled('menu_asignaciones');
+  // /asignaciones es solo del superadmin: el administrador, que también ve el
+  // mapa, la asignación la nombra sin enlazarla.
+  const { isSuperAdmin } = useAuth();
+  const puedeVerAsignaciones = isSuperAdmin();
 
   const [datos, setDatos] = useState(null);
   const [cargando, setCargando] = useState(true);
@@ -464,9 +462,9 @@ export default function MapaFlota() {
               seleccionada={seleccionada}
               onSeleccionar={elegir}
               onAbrirAsignacion={puedeVerAsignaciones
-                ? (asig) => navigate(rutaAsignacion(asig, isFeatureEnabled('menu_trabajos')))
+                ? (asig) => navigate(rutaAsignacion(asig, true))
                 : null}
-              trabajosVisibles={isFeatureEnabled('menu_trabajos')}
+              trabajosVisibles={true}
               recorrido={rutaEnMapa}
             />
           </div>

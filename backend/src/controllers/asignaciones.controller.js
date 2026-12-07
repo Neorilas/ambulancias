@@ -24,6 +24,7 @@ const jornadasSrv                = require('../services/jornadas.service');
 const materialGastado            = require('../services/materialGastado.service');
 const revisionMaterial           = require('../services/revisionMaterial.service');
 const { huboGastoMaterial }     = require('../utils/gastoMaterial');
+const { firmarUrl }             = require('../utils/firmaUploads.utils');
 const { marcarFinEventoEnBase, esDeRevision, veRevisionFinEvento, SQL_REVISAR_FIN_EVENTO, paramsRevisarFinEvento } = require('../services/revisionFinEvento.service');
 const { getProgreso, getAsignacionCompleta, fueraDelTrabajo, insertarAsignacion, leerMiembros, usuariosNoValidos, guardarMiembros,
   buscarSolapes, buscarVehiculoOcupado, rolEnAsignacion, esCoordinador, puedeOperar, vehiculoYaEnTrabajo,
@@ -274,9 +275,9 @@ async function createAsignacion(req, res, next) {
       return error(res, 'fecha_fin debe ser posterior a fecha_inicio', 400);
     }
 
-    // La ambulancia dentro de su trabajo (v33). Opcional hasta la fase 8, que
-    // va DESPUÉS de encender menu_trabajos: con el flag apagado, el alta
-    // suelta de AsignacionList no lo manda (MAPA_CODIGO.md §7).
+    // La ambulancia dentro de su trabajo (v33). Sigue siendo opcional,
+    // pero ninguna pantalla ofrece ya el alta suelta (AsignacionList sin botón
+    // de alta). Exigir trabajo_id es una decisión aparte.
     const trabajoId = req.body.trabajo_id ? Number(req.body.trabajo_id) : null;
     let trabajo = null;
     if (trabajoId && !soloPersonal && responsables.length !== 1) return error(res, MSG_UN_CONDUCTOR, 400);
@@ -1547,7 +1548,7 @@ async function uploadEvidencia(req, res, next) {
 
     return success(res, {
       id:          imageId,
-      image_url:   imageUrl,
+      image_url:   firmarUrl(imageUrl),
       tipo_imagen,
       momento,
       asignacion_id: asig.id,

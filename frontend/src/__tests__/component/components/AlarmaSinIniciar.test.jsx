@@ -4,8 +4,6 @@ import { MemoryRouter } from 'react-router-dom';
 
 const useAuth = vi.fn();
 vi.mock('../../../context/AuthContext.jsx', () => ({ useAuth: () => useAuth() }));
-const isFeatureEnabled = vi.fn();
-vi.mock('../../../context/FeaturesContext.jsx', () => ({ useFeatures: () => ({ isFeatureEnabled }) }));
 vi.mock('../../../services/asignaciones.service.js', () => ({
   asignacionesService: { alarmas: vi.fn() },
 }));
@@ -64,7 +62,6 @@ describe('AlarmaSinIniciar', () => {
     vi.stubGlobal('AudioContext', FakeAudioContext);
     navigator.vibrate = vi.fn();
     useAuth.mockReturnValue({ isAuthenticated: true, hasPermission: () => true });
-    isFeatureEnabled.mockReturnValue(true);
     asignacionesService.alarmas.mockReset();
     asignacionesService.alarmas.mockResolvedValue([]);
   });
@@ -83,6 +80,7 @@ describe('AlarmaSinIniciar', () => {
     expect(container).toBeEmptyDOMElement();
     unmount();
 
+    // Sin `manage_trabajos` (un técnico) no hay alarma.
     useAuth.mockReturnValue({ isAuthenticated: true, hasPermission: () => false });
     const otro = montar();
     await flush();
@@ -110,9 +108,9 @@ describe('AlarmaSinIniciar', () => {
     expect(screen.getByRole('link', { name: 'Ver' })).toHaveAttribute('href', '/trabajos/3?asignacion=7');
   });
 
-  it('con el flag de trabajos apagado el enlace va al listado de asignaciones', async () => {
-    isFeatureEnabled.mockReturnValue(false);
-    asignacionesService.alarmas.mockResolvedValue([alarma({ trabajo_id: 3 })]);
+  // El flag `menu_trabajos` ya no existe (v10.1.3): solo va al listado la asignación suelta.
+  it('una asignación sin trabajo enlaza al listado de asignaciones', async () => {
+    asignacionesService.alarmas.mockResolvedValue([alarma({ trabajo_id: null })]);
     montar();
     await flush();
     expect(screen.getByRole('link', { name: 'Ver' })).toHaveAttribute('href', '/asignaciones?id=7');
