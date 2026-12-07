@@ -3919,18 +3919,6 @@ en ese `.htaccess`, que cubre también manifest, iconos y assets, y
 `mod_headers`. **Trampa: no bloquear `/app/` en el robots.txt del
 WordPress** (lo edita Yoast): si Google no puede rastrearla, no ve el
 `noindex` y puede seguir listando la URL sin contenido.
-**Acciones de terceros fijadas por SHA y huella del servidor (2026-12-07, hardening T7).**
-Todo `uses:` de `.github/workflows/` va por SHA completo con la etiqueta en
-comentario: una etiqueta se puede mover y la acción `appleboy/*` recibe la
-clave root del Hetzner. Para subir de versión: resolver el SHA de la etiqueta
-(`gh api repos/<dueño>/<acción>/git/ref/tags/<tag>`, y si es tag anotado su
-`object.sha`). Las `appleboy/*` llevan `fingerprint: secrets.HETZNER_HOST_FINGERPRINT`
-(formato `SHA256:…`); **con el secreto vacío la acción no comprueba nada**, así
-que hasta crearlo sigue como antes. Trampa: la huella es de la clave que
-negocia el cliente Go de la acción, no necesariamente la ed25519; si el deploy
-falla con «fingerprint mismatch», probar con la ECDSA (`ssh-keyscan -t ecdsa`).
-El plan entero (no en git, el repo es público): `docs/planes/hardening-iso-soc2.md`.
-
 **El despliegue a PRE está detrás de la variable de repositorio `PRE_ACTIVO`**:
 si no vale `true`, el job `destino` marca `activo=false` y los jobs de deploy se
 saltan con un aviso en el resumen del run, en vez de morir en rojo por el
