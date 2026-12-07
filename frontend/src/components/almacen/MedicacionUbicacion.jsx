@@ -3,6 +3,9 @@
  * El stock de medicación de UNA ubicación (una ambulancia o Enfermería):
  * MAPA_CODIGO.md §2.13. Cada medicamento se despliega en sus lotes, y cada
  * lote tiene sus acciones: Usar, Descartar, Poner fecha, Trasladar, Recuento.
+ * Si un medicamento tiene más de un lote con existencias (p. ej. comprimidos
+ * con dos caducidades), sus lotes salen siempre debajo, sin desplegar, con su
+ * cantidad y su fecha: el total arriba y cada fecha visible.
  *
  * La API devuelve «hoy» (España) y el umbral de «por caducar» en cada
  * respuesta: aquí no hay constantes de días.
@@ -156,6 +159,7 @@ export default function MedicacionUbicacion({
                   const proxima = proximaCaducidad(m);
                   const bajo = ubicacion.usa_minimo && bajoMinimoMed(m);
                   const lotes = m.lotes.filter(l => l.stock !== 0);
+                  const variasFechas = lotes.length > 1;
                   return (
                     <React.Fragment key={m.medicamento_id}>
                       <tr>
@@ -169,7 +173,9 @@ export default function MedicacionUbicacion({
                         <td className={`px-3 py-2.5 text-right font-mono ${bajo ? 'text-bad-600 font-semibold' : ''}`}>{m.stock}</td>
                         {ubicacion.usa_minimo && <td className="px-3 py-2.5 text-right font-mono text-neutral-500">{m.minimo || '—'}</td>}
                         <td className="px-3 py-2.5 whitespace-nowrap">
-                          {proxima ? (
+                          {variasFechas ? (
+                            <span className="text-xs text-neutral-500">{lotes.length} fechas</span>
+                          ) : proxima ? (
                             <>
                               <span className={`font-mono ${claseEstadoLote(estadoLote(proxima, hoy, dias))}`}>{formatFechaSola(proxima)}</span>
                               {estadoLote(proxima, hoy, dias) !== 'ok' && (
@@ -179,6 +185,22 @@ export default function MedicacionUbicacion({
                           ) : <span className="text-neutral-400">{m.lotes.some(l => l.stock > 0) ? 'Sin fecha' : '—'}</span>}
                         </td>
                       </tr>
+                      {!abierto && variasFechas && lotes.map((l) => {
+                        const est = estadoLote(l.caducidad, hoy, dias);
+                        return (
+                          <tr key={`lote-${l.id}`} className="border-t-0" data-testid="lote-agrupado">
+                            <td className="pl-8 pr-3 py-1 text-xs text-neutral-500">{TIPO_DOSIS_LABELS[m.tipo_dosis] || m.tipo_dosis}</td>
+                            <td className={`px-3 py-1 text-right font-mono text-neutral-700 ${l.stock < 0 ? 'text-bad-600 font-semibold' : ''}`}>{l.stock}</td>
+                            {ubicacion.usa_minimo && <td />}
+                            <td className="px-3 py-1 whitespace-nowrap">
+                              <span className={`font-mono ${claseEstadoLote(est)}`}>{l.caducidad ? formatFechaSola(l.caducidad) : 'Sin fecha'}</span>
+                              {est !== 'ok' && est !== 'sin_fecha' && (
+                                <span className={`ml-2 text-xs ${claseEstadoLote(est)}`}>{textoEstadoLote(l.caducidad, hoy)}</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                       {abierto && (
                         <tr className="bg-neutral-50">
                           <td colSpan={ubicacion.usa_minimo ? 4 : 3} className="px-3 py-2">

@@ -81,6 +81,22 @@ describe('MedicacionUbicacion', () => {
     expect(almacenService.medicacionUbicacion).toHaveBeenCalledWith(1);
   });
 
+  it('con varias fechas, cada lote sale debajo sin desplegar, con su cantidad y su fecha', async () => {
+    montar();
+    expect(await screen.findByText('2 fechas')).toBeInTheDocument();
+    const filas = screen.getAllByTestId('lote-agrupado');
+    expect(filas).toHaveLength(2);
+    expect(within(filas[0]).getByText('5')).toBeInTheDocument();
+    expect(within(filas[0]).getByText('01/12/2026')).toBeInTheDocument();
+    expect(within(filas[1]).getByText('3')).toBeInTheDocument();
+    expect(within(filas[1]).getByText('01/03/2027')).toBeInTheDocument();
+    // con un solo lote no se repite debajo
+    expect(filas.every(f => !within(f).queryByText('Pastillas'))).toBe(true);
+    // al desplegar, las filas agrupadas dejan paso a los lotes con acciones
+    fireEvent.click(screen.getByRole('button', { name: 'ADRENALINA' }));
+    expect(screen.queryAllByTestId('lote-agrupado')).toHaveLength(0);
+  });
+
   it('desplegar un medicamento enseña sus lotes con existencias y sus acciones', async () => {
     montar();
     fireEvent.click(await screen.findByRole('button', { name: 'ADRENALINA' }));
