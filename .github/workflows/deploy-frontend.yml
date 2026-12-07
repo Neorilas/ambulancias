@@ -76,10 +76,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
@@ -171,7 +171,7 @@ jobs:
           echo "$(wc -l < caddy.txt) cabeceras iguales"
 
       - name: Guardar el build
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@v4
         with:
           name: dist-${{ needs.destino.outputs.entorno }}
           path: frontend/dist/
@@ -184,7 +184,7 @@ jobs:
 
       - name: Guardar el build de app.vapss.net
         if: needs.destino.outputs.entorno == 'produccion'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@v4
         with:
           name: dist-app
           path: frontend/dist-app/
@@ -229,7 +229,7 @@ jobs:
 
     steps:
       - name: Recuperar el build
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@v4
         with:
           name: dist-${{ needs.destino.outputs.entorno }}
           path: dist
@@ -275,7 +275,7 @@ jobs:
       # completo, y qué hacer si Hostalia cambia de certificado, en la cabecera
       # de frontend/scripts/publicador/publicar-ftp.mjs.
       - name: Traer el script de publicación
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@v4
         with:
           # deploy/app-web: el Caddyfile y el compose de app.vapss.net.
           sparse-checkout: |
@@ -285,7 +285,7 @@ jobs:
           path: repo
 
       - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@v4
         with:
           node-version: '22'
 
@@ -321,7 +321,7 @@ jobs:
       # docs/MAPA_CODIGO.md → «Dos direcciones de la app».
       - name: Recuperar el build de app.vapss.net
         if: needs.destino.outputs.entorno == 'produccion'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@v4
         with:
           name: dist-app
           path: dist-app
@@ -339,25 +339,23 @@ jobs:
 
       - name: Subir app.vapss.net al Hetzner
         if: needs.destino.outputs.entorno == 'produccion'
-        uses: appleboy/scp-action@917f8b81dfc1ccd331fef9e2d61bdc6c8be94634 # v0.1.7
+        uses: appleboy/scp-action@v0.1.7
         with:
           host:     ${{ secrets.HETZNER_HOST }}
           username: root
           key:      ${{ secrets.HETZNER_SSH_KEY }}
-          fingerprint: ${{ secrets.HETZNER_HOST_FINGERPRINT }}
           source:   web.tar.gz
           target:   /root/ambulancia-web
 
       - name: Publicar app.vapss.net
         if: needs.destino.outputs.entorno == 'produccion'
-        uses: appleboy/ssh-action@029f5b4aeeeb58fdfe1410a5d17f967dacf36262 # v1.0.3
+        uses: appleboy/ssh-action@v1.0.3
         env:
           SHA: ${{ github.sha }}
         with:
           host:     ${{ secrets.HETZNER_HOST }}
           username: root
           key:      ${{ secrets.HETZNER_SSH_KEY }}
-          fingerprint: ${{ secrets.HETZNER_HOST_FINGERPRINT }}
           envs: SHA
           # Nada de `script_stop: true` (rompe los bloques multilínea; ver
           # deploy-backend.yml). El `set -e` da el corte al primer fallo.
