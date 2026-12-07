@@ -118,18 +118,47 @@ export function padreSinEvento(trabajo) {
   return !trabajo?.evento_inicio || !trabajo?.evento_fin;
 }
 
+/** Las ambulancias del padre desde las que se puede encadenar (con `puedeEncadenar`). */
+export function ambulanciasEncadenables(trabajo) {
+  return (trabajo?.asignaciones || []).filter(puedeEncadenar);
+}
+
+/**
+ * El equipo del trabajo que se precarga en un encadenado: el del padre MENOS
+ * cualquiera que vaya en una ambulancia del padre (conductores y personal de
+ * TODAS las vivas): esa gente se elige en la fila de su ambulancia. Así, al
+ * quitar una ambulancia, su tripulación no aparece en el hijo.
+ */
+export function equipoPrecargado(trabajo) {
+  const enAmbulancias = new Set();
+  for (const a of trabajo?.asignaciones || []) {
+    if (a.estado === 'cancelada') continue;
+    for (const m of [...(a.responsables || []), ...(a.personal || [])]) enAmbulancias.add(m.id);
+  }
+  return (trabajo?.usuarios || []).map(u => u.user_id).filter(id => !enAmbulancias.has(id));
+}
+
 /**
  * El cuerpo del `POST /trabajos` de un trabajo encadenado: el payload normal
- * del alta más de qué trabajo viene (`trabajo_padre_id`), desde qué asignación
- * (`encadenar_a`) y, si la ambulancia es la misma, la vuelta a base prevista.
- * `form` es el formulario del alta (ya convertido a payload por `payloadTrabajo`).
+ * del alta más de qué trabajo viene (`trabajo_padre_id`) y, por ambulancia que
+ * sigue en la misma salida (mismo vehículo que una del padre), desde qué
+ * asignación (`encadenar_a`). Con al menos una así, la vuelta a base prevista
+ * (una sola, vale para todas). `ambulancias`: las encadenables del padre.
  */
-export function payloadEncadenado(payloadBase, { padreId, asignacionId, vehiculoPadre, vuelta }) {
-  const misma = String(payloadBase.asignaciones?.[0]?.vehicle_id) === String(vehiculoPadre);
+export function payloadEncadenado(payloadBase, { padreId, ambulancias, vuelta }) {
+  const libres = [...(ambulancias || [])];
+  let hay = false;
+  const asignaciones = (payloadBase.asignaciones || []).map(a => {
+    const i = libres.findIndex(p => String(p.vehicle_id) === String(a.vehicle_id));
+    if (i < 0) return a;
+    const [origen] = libres.splice(i, 1);
+    hay = true;
+    return { ...a, encadenar_a: origen.id };
+  });
   return {
     ...payloadBase,
+    asignaciones,
     trabajo_padre_id: padreId,
-    encadenar_a: asignacionId,
-    ...(misma && vuelta ? { vuelta_base: toUtcIso(vuelta) } : {}),
+    ...(hay && vuelta ? { vuelta_base: toUtcIso(vuelta) } : {}),
   };
 }

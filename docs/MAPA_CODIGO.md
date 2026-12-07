@@ -2004,6 +2004,19 @@ determinista es esperar a la promesa del servicio mockeado dentro de `act`
 aplicado toda la cadena de estados y efectos, y se afirma con `getBy*`
 síncrono. Es el helper `montar` de ese test.
 
+Gotcha de tests con **`lazy()`** (2026-12-07): un componente cargado con
+`React.lazy` suspende la primera vez que se pinta en cada fichero de test,
+hasta que vitest resuelve el `import()` dinámico, y eso pasa por RPC al
+proceso principal: aislado es inmediato, con la suite entera puede pasar del
+segundo. `VehicleHistory.revisiones.test.jsx` («subir factura… popup») hacía
+`getByText` del popup `SubirFactura` justo tras el clic y fallaba a veces solo
+en la suite completa. Receta: **precargar el módulo en un `beforeAll`**
+(`beforeAll(() => import('…/SubirFactura.jsx'))`, vale también si está
+simulado con `vi.mock`) y esperar con `findBy*`. Comprobado metiendo 3 s de
+retraso en la fábrica del `vi.mock`: con la precarga pasa incluso con
+`getByText` síncrono. Aplica a lo que se pinte bajo los `lazy()` de
+`App.jsx` (Facturas, Almacén, Reposición) si un test lo afirma en síncrono.
+
 ### 3.5 Revisión de las fotos de evidencia (calidad y encuadre)
 
 Al hacer cada foto, `CameraCapture` la revisa en el propio móvil y, si algo no
@@ -3367,6 +3380,23 @@ salida, fotos, km, revisión y cierre; cada trabajo encadenado es una fila de
   por id, luego trabajos. (4) `leerRaiz` usa `require` perezoso (dependencia circular con
   `asignaciones.service`). (5) Front: barra de pasos con hasta 3 eventos «Evento n»; con
   más, «Eventos n de m».
+- **Varias ambulancias en un encadenado (v12.1.0, sin migración).** El alta
+  (`POST /trabajos`) admite `encadenar_a` POR ASIGNACIÓN dentro de `asignaciones[]`: cada
+  ambulancia es un tramo de SU raíz (la suya en el padre). `leerEncadenado` devuelve
+  `tramos: Map(indice -> { raiz, nuevaVueltaBase, avisos })` y `raices` ordenadas por id.
+  Reglas: mismo `vehicle_id` que la raíz (si no, 400; para otra ambulancia no se manda
+  `encadenar_a`), dos ambulancias a la misma raíz → 400, validaciones POR RAÍZ, una sola
+  `vuelta_base` para todas. **Compatibilidad:** el `encadenar_a` suelto en el cuerpo (v12.0.0,
+  PWA vieja) se aplica a la ambulancia con el mismo vehículo, como antes. **Bloqueo:** todas
+  las raíces `FOR UPDATE` en orden de id antes de insertar nada (409 si alguna dejó de estar
+  abierta); cada vuelta se mueve con `GREATEST` y su auditoría. `avisos_alta[i]` lleva
+  `tramo_de` y `avisos_encadenado` de SU raíz. Front: un solo «+ Trabajo encadenado» en la
+  cabecera de «Ambulancias y personal»; `TrabajoEncadenadoForm` recibe el trabajo y precarga una
+  fila por ambulancia encadenable (con «Quitar», no la última); `payloadEncadenado` empareja por
+  vehículo. **Equipo precargado** (`equipoPrecargado`): el del padre MENOS conductores y personal
+  de TODAS sus ambulancias vivas; el conductor de cada fila entra solo al equipo del hijo (el
+  personal no: va solo en su ambulancia). Trampa de tests: la vuelta por defecto se calcula en
+  hora española con `toUtcIso`, nunca con `new Date('…T…')` local (la CI va en UTC).
 - **Descartado:** cerrar el padre en «Fin evento» (partía las horas de asignación) y una
   tabla de tramos sin asignación (el hijo se quedaba sin estado, visibilidad, cierre ni chat).
   → [Bitácora](BITACORA.md#trabajos-encadenados)
