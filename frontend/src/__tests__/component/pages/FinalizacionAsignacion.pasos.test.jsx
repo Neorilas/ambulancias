@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 vi.mock('../../../services/asignaciones.service.js', () => ({
   asignacionesService: {
-    uploadEvidencia: vi.fn(), finalizar: vi.fn(), catalogoMaterial: vi.fn(() => Promise.resolve([])),
+    uploadEvidencia: vi.fn(), finalizar: vi.fn(), crearIncidencia: vi.fn(), catalogoMaterial: vi.fn(() => Promise.resolve([])),
     productosRevision: vi.fn(() => Promise.resolve([{ id: 1, nombre: 'Pulsi' }])),
   },
 }));
@@ -48,6 +48,8 @@ const km = (valor = '1200') => {
   fireEvent.change(screen.getByPlaceholderText('Mín. 1000'), { target: { value: valor } });
   pulsar(/Siguiente/);
 };
+// Paso de incidencias nuevas: sin nada que reportar
+const sinIncidencias = () => pulsar(/Siguiente/);
 
 describe('FinalizacionAsignacion — pasos y bloqueos', () => {
   beforeEach(() => {
@@ -55,6 +57,7 @@ describe('FinalizacionAsignacion — pasos y bloqueos', () => {
     URL.revokeObjectURL = vi.fn();
     asignacionesService.uploadEvidencia.mockReset().mockResolvedValue({});
     asignacionesService.finalizar.mockReset().mockResolvedValue({});
+    asignacionesService.crearIncidencia.mockReset().mockResolvedValue({});
   });
 
   it('con las fotos de inicio incompletas no deja finalizar y «Volver» sale', () => {
@@ -97,20 +100,22 @@ describe('FinalizacionAsignacion — pasos y bloqueos', () => {
     expect(screen.getByText(/No puede ser menor/)).toBeInTheDocument();
   });
 
-  it('resumen: vehículo, km, fotos y material; «← Atrás» vuelve al kilometraje', () => {
+  it('resumen: vehículo, km, fotos y material; «← Atrás» vuelve a incidencias', () => {
     montar();
     sinMaterial();
     fotosExterior();
     km('1200');
+    sinIncidencias();
     expect(screen.getByText(/^1[.,]?200 km$/)).toBeInTheDocument();
     expect(screen.getByText('5 / 5')).toBeInTheDocument();
     expect(screen.getByTestId('resumen-material')).toBeInTheDocument();
+    expect(screen.getByTestId('resumen-incidencia')).toHaveTextContent('no');
     pulsar(/Atrás/);
-    expect(screen.getByRole('heading', { name: 'Kilometraje' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Incidencias' })).toBeInTheDocument();
   });
 
   describe('motivo de fin anticipado', () => {
-    const hastaMotivo = () => { sinMaterial(); fotosExterior(); km(); };
+    const hastaMotivo = () => { sinMaterial(); fotosExterior(); km(); sinIncidencias(); };
 
     it('pide el motivo: corto o repetido da su aviso, el aviso se borra al teclear y «Atrás» vuelve', () => {
       montar(FUTURA);
@@ -126,7 +131,7 @@ describe('FinalizacionAsignacion — pasos y bloqueos', () => {
       pulsar(/Siguiente/);
       expect(screen.getByText('Escribe un motivo válido')).toBeInTheDocument();
       pulsar(/Atrás/);
-      expect(screen.getByRole('heading', { name: 'Kilometraje' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Incidencias' })).toBeInTheDocument();
     });
 
     it('con motivo válido llega al resumen, que lo enseña, y lo manda al finalizar', async () => {
@@ -142,15 +147,63 @@ describe('FinalizacionAsignacion — pasos y bloqueos', () => {
 
     it('si el reloj del servidor dice que aún es pronto, se añade el paso del motivo sin repetir fotos', async () => {
       montar(PASADA);
-      sinMaterial(); fotosExterior(); km();
+      sinMaterial(); fotosExterior(); km(); sinIncidencias();
       asignacionesService.finalizar.mockRejectedValueOnce(
         { response: { status: 400, data: { message: 'Indica el motivo', errors: [{ field: 'motivo_fin' }] } } });
       pulsar('Finalizar asignación');
       expect(await screen.findByText('Indica el motivo')).toBeInTheDocument();
       // Se añadió el paso y el asistente se queda justo en él (antes del resumen)
-      expect(screen.getByText(/Paso 4 de 5/)).toBeInTheDocument();
+      expect(screen.getByText(/Paso 5 de 6/)).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Motivo de finalización anticipada' })).toBeInTheDocument();
       expect(asignacionesService.uploadEvidencia).toHaveBeenCalledTimes(5);
+    });
+  });
+
+  describe('incidencias nuevas al cierre', () => {
+    const hastaIncidencias = () => { montar(); sinMaterial(); fotosExterior(); km(); };
+
+    it('avisa de que solo son las nuevas; sin reportar no registra nada', async () => {
+      hastaIncidencias();
+      expect(screen.getByRole('heading', { name: 'Incidencias' })).toBeInTheDocument();
+      expect(screen.getByTestId('aviso-incidencias-nuevas')).toHaveTextContent(/ya lo reseñaste al inicio/);
+      sinIncidencias();
+      pulsar('Finalizar asignación');
+      await waitFor(() => expect(asignacionesService.finalizar).toHaveBeenCalled());
+      expect(asignacionesService.crearIncidencia).not.toHaveBeenCalled();
+    });
+
+    it('con incidencia sube sus fotos (general) y la registra ANTES del cierre', async () => {
+      hastaIncidencias();
+      pulsar('Reportar incidencia');
+      pulsar('Añadir foto');
+      pulsar('completar cámara');
+      fireEvent.change(screen.getByPlaceholderText(/Describe el golpe/), { target: { value: 'Golpe en la puerta trasera' } });
+      pulsar(/Siguiente/);
+      expect(screen.getByTestId('resumen-incidencia')).toHaveTextContent('sí (1 foto)');
+      pulsar('Finalizar asignación');
+      await waitFor(() => expect(asignacionesService.finalizar).toHaveBeenCalled());
+      const generales = asignacionesService.uploadEvidencia.mock.calls.filter(([, fd]) => fd.get('momento') === 'general');
+      expect(generales).toHaveLength(1);
+      expect(generales[0][1].get('tipo_imagen')).toBe('danos');
+      expect(asignacionesService.crearIncidencia).toHaveBeenCalledWith(5, { descripcion: 'Golpe en la puerta trasera' });
+      expect(asignacionesService.crearIncidencia.mock.invocationCallOrder[0])
+        .toBeLessThan(asignacionesService.finalizar.mock.invocationCallOrder[0]);
+    });
+
+    it('si falla el cierre, el reintento no duplica la incidencia ni sus fotos', async () => {
+      hastaIncidencias();
+      pulsar('Reportar incidencia');
+      pulsar('Añadir foto');
+      pulsar('completar cámara');
+      pulsar(/Siguiente/);
+      asignacionesService.finalizar.mockRejectedValueOnce({ response: { status: 500, data: { message: 'Fallo' } } });
+      pulsar('Finalizar asignación');
+      expect(await screen.findByText('Fallo')).toBeInTheDocument();
+      pulsar('Finalizar asignación');
+      await waitFor(() => expect(asignacionesService.finalizar).toHaveBeenCalledTimes(2));
+      expect(asignacionesService.crearIncidencia).toHaveBeenCalledTimes(1);
+      expect(asignacionesService.crearIncidencia.mock.calls[0][1].descripcion).toMatch(/al finalizar/);
+      expect(asignacionesService.uploadEvidencia.mock.calls.filter(([, fd]) => fd.get('momento') === 'general')).toHaveLength(1);
     });
   });
 
@@ -175,7 +228,7 @@ describe('FinalizacionAsignacion — pasos y bloqueos', () => {
       sinMaterial();
       fireEvent.click(await screen.findByRole('checkbox', { name: 'Pulsi' }));
       pulsar(/Siguiente/);
-      fotosExterior(); km();
+      fotosExterior(); km(); sinIncidencias();
       expect(screen.getByTestId('resumen-revision-material')).toHaveTextContent('todo presente');
     });
   });

@@ -1555,7 +1555,7 @@ añada su fila a la tabla «menú por rol» de
 | `InicioAsignacion`, `FinalizacionAsignacion` (fotos con `CameraCapture`; material con `MaterialGastado`; revisión de material con `RevisionMaterial`, v50) | `asignaciones.service` → `activar`, `finalizar`, `uploadEvidencia`, `catalogoMaterial`, `productosRevision`, `registrarRevisionInicio`; tras finalizar, `trabajos.service` → `get`, `cerrar` (la última ambulancia ofrece «Cerrar trabajo», §6.2) | `/asignaciones/:id/{activar,finalizar,evidencias,revision-material}`, `/asignaciones/catalogo-material`, `/asignaciones/revision-material/productos`, `GET /trabajos/:id`, `POST /trabajos/:id/cerrar` |
 | `AsignacionDetalle` → «Inicio evento/servicio» | `asignaciones.service.registrarLlegada` | `POST /asignaciones/:id/llegada` |
 | `AsignacionDetalle` → «Fin evento/servicio» | `asignaciones.service.registrarFinServicio` | `POST /asignaciones/:id/fin-servicio` |
-| `AsignacionDetalle` → registrar incidencia | `asignaciones.service.crearIncidencia` | `POST /asignaciones/:id/incidencias` |
+| `AsignacionDetalle` → registrar incidencia; último paso de `InicioAsignacion` y paso «Incidencias» de `FinalizacionAsignacion` | `asignaciones.service.crearIncidencia` (+ fotos `uploadEvidencia` con `momento: 'general'`) | `POST /asignaciones/:id/incidencias` |
 | `VehicleList`, `VehicleForm` | `vehicles.service` | `/vehicles` |
 | `VehicleHistory` (+ `ComentariosIncidencia`) | `vehicles.service` → `get`, `getHistory`, `update` (edición en línea del Resumen), incidencias, revisiones, imágenes; `facturas.service` → `list(vehicleId)`, `descargar` y, por `SubirFactura` (lazy), `leer`/`subir` — solo administración (§2.8) | `/vehicles/:id/*`, `/facturas?vehicle_id=` |
 | `AlertsPage`, `VehicleExpirationAlerts` | `vehicles.service.listAlertas / listTarjetaTransporteProximas` + `utils/vehicleAlerts.js` | `/vehicles/alertas`, `/vehicles/tarjeta-transporte/proximas` |
@@ -1655,6 +1655,16 @@ Las fotos suben de una en una antes del cierre; el «5 / 5» del resumen cuenta 
   el mensaje lo dice. El cierre (`finalizar`) **no** se
   reintenta solo: no es idempotente, y un segundo intento daría «ya está
   finalizada».
+- **Incidencias nuevas al cierre (2026-12-07, v10.10.0).** Pedido del usuario:
+  `FinalizacionAsignacion` tiene un paso «Incidencias» tras el kilometraje,
+  igual que el último del inicio («No hay incidencias nuevas» / «Reportar
+  incidencia», fotos opcionales y descripción), para golpes o siniestros
+  **durante** el trabajo; la pantalla avisa de que lo reseñado al inicio no
+  se repite. Solo con ambulancia (sin ella `crearIncidencia` da 400). Va
+  **antes** de `finalizar`, porque `uploadEvidencia` corta en `finalizada`;
+  por eso, si el cierre falla después, el reintento no la duplica
+  (`incidenciaHecha`) ni resube sus fotos (`subidasInc`). Sin backend nuevo:
+  queda en `vehicle_incidencias` con su `asignacion_id`, como la del inicio.
 
 **Trampa: una foto con el token caducado se cuelga hasta el timeout**
 (2026-10-03, asignaciones 81 y 83; era el «error de tiempo» de los técnicos
