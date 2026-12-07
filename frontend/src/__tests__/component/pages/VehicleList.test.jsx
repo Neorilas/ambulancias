@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 
@@ -16,6 +16,9 @@ import { AuthProvider }         from '../../../context/AuthContext.jsx';
 import { PREFIJO }              from '../../../utils/sessionStorage.js';
 import VehicleList              from '../../../pages/vehicles/VehicleList.jsx';
 import { tabInicial }           from '../../../pages/vehicles/VehicleHistory.jsx';
+
+// Esperar a la promesa del servicio dentro de act, no a un findBy* (reloj de 1 s, frágil con la suite entera)
+const cargada = () => act(() => vehiclesService.list.mock.results.at(-1).value);
 
 function sesion(roles) {
   localStorage.setItem(PREFIJO + 'accessToken', 'tok');
@@ -62,7 +65,8 @@ describe('VehicleList · lo que se estaba mirando sobrevive a ir a una ficha', (
 
   it('la página, la búsqueda y el filtro de la URL se aplican al volver', async () => {
     montar('/vehiculos?page=2&q=uvi&incidencias=abiertas');
-    await screen.findByRole('table');
+    await cargada();
+    screen.getByRole('table');
     await waitFor(() => expect(vehiclesService.list).toHaveBeenLastCalledWith(
       expect.objectContaining({ page: 2, search: 'uvi', incidencias: 'abiertas' })));
     expect(screen.getByRole('searchbox')).toHaveValue('uvi');
@@ -72,7 +76,8 @@ describe('VehicleList · lo que se estaba mirando sobrevive a ir a una ficha', (
   it('pasar de página la apunta; buscar vuelve a la 1', async () => {
     const user = userEvent.setup();
     montar('/vehiculos?page=2');
-    await screen.findByRole('table');
+    await cargada();
+    screen.getByRole('table');
     await user.click(screen.getByRole('button', { name: /Siguiente/ }));
     expect(screen.getByTestId('donde')).toHaveTextContent('/vehiculos?page=3');
     await user.type(screen.getByRole('searchbox'), 'ab');
@@ -101,7 +106,8 @@ describe('VehicleList · incidencias abiertas', () => {
     sesion(['administrador']);
     montar();
 
-    const tabla = await screen.findByRole('table');
+    await cargada();
+    const tabla = screen.getByRole('table');
     expect(within(tabla).getByRole('columnheader', { name: 'Incidencias' })).toBeInTheDocument();
 
     const grave = within(tabla).getByRole('link', { name: '2 abiertas · grave' });
@@ -117,7 +123,8 @@ describe('VehicleList · incidencias abiertas', () => {
   it('el filtro pide solo los vehículos con incidencias abiertas', async () => {
     sesion(['gestor']);
     montar();
-    await screen.findByRole('table');
+    await cargada();
+    screen.getByRole('table');
 
     await userEvent.click(screen.getByRole('button', { name: 'Solo con incidencias' }));
 
@@ -134,7 +141,8 @@ describe('VehicleList · incidencias abiertas', () => {
     });
     montar();
 
-    const tabla = await screen.findByRole('table');
+    await cargada();
+    const tabla = screen.getByRole('table');
     expect(within(tabla).queryByRole('columnheader', { name: 'Incidencias' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Solo con incidencias' })).toBeNull();
   });
@@ -160,7 +168,8 @@ describe('VehicleList · asignación en curso o programada', () => {
     sesion(['administrador']);
     montar();
 
-    const tabla = await screen.findByRole('table');
+    await cargada();
+    const tabla = screen.getByRole('table');
     const enServicio = within(tabla).getByText('En servicio');
     expect(enServicio.className).toContain('badge-green');
     const programada = within(tabla).getByText(/^Programada · 28\/09 08:30$/);
@@ -195,7 +204,8 @@ describe('VehicleList · la carga falla', () => {
     ]);
 
     await user.click(screen.getByRole('button', { name: 'Reintentar' }));
-    await screen.findByRole('table');
+    await cargada();
+    screen.getByRole('table');
     expect(screen.getByText(/3 en flota/)).toBeInTheDocument();
   });
 });
@@ -228,7 +238,8 @@ describe('VehicleList · falta material', () => {
   it('marca solo la que tiene faltas en su última revisión', async () => {
     sesion(['administrador']);
     montar();
-    const tabla = await screen.findByRole('table');
+    await cargada();
+    const tabla = screen.getByRole('table');
     expect(within(tabla).getAllByText('Falta material')).toHaveLength(1);
   });
 });

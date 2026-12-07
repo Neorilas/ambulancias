@@ -28,13 +28,15 @@ export default defineConfig({
         'src/sw.js',
         'src/index.css',
       ],
-      // Trinquete: sube con cada tanda del plan docs/planes/cobertura-frontend-90.md
-      // hasta 90/90/90/80. Todo el frontend cuenta, también pantallas y componentes.
+      // Suelo acordado (plan docs/planes/cobertura-frontend-90.md), no lo medido.
+      // Todo el frontend cuenta, también pantallas y componentes. La CI mide
+      // cobertura (`npm run test:coverage`) y para el deploy si baja. Bajarlo
+      // para que pase un cambio no vale: el que añade una pantalla añade su test.
       thresholds: {
-        statements: 77,
-        branches: 71,
-        functions: 73,
-        lines: 78,
+        statements: 90,
+        branches: 80,
+        functions: 90,
+        lines: 90,
       },
     },
   },
