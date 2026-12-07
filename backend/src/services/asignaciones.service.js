@@ -15,6 +15,7 @@ const { ahora, diaYHoraEnEspana, instanteUtc } = require('../utils/fecha.utils')
 const coordinadores   = require('./coordinadores.service');
 const jornadasSrv     = require('./jornadas.service');
 const revisionMaterial = require('./revisionMaterial.service');
+const { firmarImagenes } = require('../utils/firmaUploads.utils');
 
 // ============================================================
 // Helper: progreso de evidencias (inicio y fin) de una asignación
@@ -241,7 +242,8 @@ async function getAsignacionCompleta(id) {
     }
   }
 
-  asig.evidencias  = evidencias;
+  // URL firmada (firmaUploads.utils): /uploads no sirve nada sin firma.
+  asig.evidencias  = firmarImagenes(evidencias);
   asig.fotos_inicio_tarde = marcarFotosInicioTarde(asig, evidencias);
   asig.incidencias = incidencias.map(r => ({
     id:          r.id,
