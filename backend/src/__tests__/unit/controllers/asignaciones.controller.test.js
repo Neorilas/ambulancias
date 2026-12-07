@@ -1529,6 +1529,7 @@ describe('asignaciones.controller', () => {
       // getProgreso (called inside finalizarAsignacion) — evidencias completas
       query.mockResolvedValueOnce([progresoCompletoRows()]);
       mockProductosRevision();
+      query.mockResolvedValueOnce([[]]); // bloqueo de la cadena de encadenados (v61)
       query.mockResolvedValueOnce([]); // UPDATE asignación
       query.mockResolvedValueOnce([]); // UPDATE km del vehículo
       mockGuardarRevision();
@@ -1556,6 +1557,7 @@ describe('asignaciones.controller', () => {
       ]]);                                               // cargarProductos
       query.mockResolvedValueOnce([progresoCompletoRows()]);
       mockProductosRevision();
+      query.mockResolvedValueOnce([[]]); // bloqueo de la cadena de encadenados (v61)
       query.mockResolvedValueOnce([{ affectedRows: 1 }]); // UPDATE asignación
       query.mockResolvedValueOnce([]);                    // INSERT producto 3
       query.mockResolvedValueOnce([]);                    // INSERT producto 8
@@ -1588,6 +1590,7 @@ describe('asignaciones.controller', () => {
       query.mockResolvedValueOnce([[{ id: 3, nombre: 'Suero 500 ml', presentacion: '' }]]);
       query.mockResolvedValueOnce([progresoCompletoRows()]);
       mockProductosRevision();
+      query.mockResolvedValueOnce([[]]); // bloqueo de la cadena de encadenados (v61)
       query.mockResolvedValueOnce([{ affectedRows: 1 }]);
       query.mockResolvedValueOnce([]);
       mockGuardarRevision();
@@ -1641,6 +1644,7 @@ describe('asignaciones.controller', () => {
       });
       query.mockResolvedValueOnce([progresoCompletoRows()]);
       mockProductosRevision();
+      query.mockResolvedValueOnce([[]]); // bloqueo de la cadena de encadenados (v61)
       query.mockResolvedValueOnce([]); // UPDATE asignaciones_libres
       query.mockResolvedValueOnce([]); // UPDATE vehicles
       mockGuardarRevision();
@@ -1669,6 +1673,7 @@ describe('asignaciones.controller', () => {
       });
       query.mockResolvedValueOnce([progresoCompletoRows()]);
       mockProductosRevision();
+      query.mockResolvedValueOnce([[]]); // bloqueo de la cadena de encadenados (v61)
       query.mockResolvedValueOnce([]); // UPDATE asignaciones_libres
       mockGuardarRevision();
       mockAsignacionCompleta({ estado: 'finalizada' });
@@ -1727,6 +1732,7 @@ describe('asignaciones.controller', () => {
       mockAsignacionCompleta({ estado: 'activa', user_id: 2, fecha_fin: new Date(Date.now() + 86400000), ...overrides });
       query.mockResolvedValueOnce([progresoCompletoRows()]);
       mockProductosRevision();
+      query.mockResolvedValueOnce([[]]); // bloqueo de la cadena de encadenados (v61)
       query.mockResolvedValueOnce([]); // UPDATE asignaciones_libres
       query.mockResolvedValueOnce([]); // UPDATE vehicles
       mockGuardarRevision();
@@ -1843,6 +1849,7 @@ describe('asignaciones.controller', () => {
       });
       query.mockResolvedValueOnce([progresoCompletoRows()]);
       mockProductosRevision();
+      query.mockResolvedValueOnce([[]]); // bloqueo de la cadena de encadenados (v61)
       query.mockResolvedValueOnce([]); // UPDATE asignaciones_libres
       query.mockResolvedValueOnce([]); // UPDATE vehicles
       mockGuardarRevision();
@@ -1884,6 +1891,7 @@ describe('asignaciones.controller', () => {
       mockAsignacionCompleta({ estado: 'activa', user_id: 2, fecha_fin: new Date(Date.now() - 3600000) });
       query.mockResolvedValueOnce([progresoCompletoRows()]);
       mockProductosRevision();
+      query.mockResolvedValueOnce([[]]); // bloqueo de la cadena de encadenados (v61)
       query.mockResolvedValueOnce([]); // UPDATE asignaciones_libres
       mockGuardarRevision();
       mockAsignacionCompleta({ estado: 'finalizada' });

@@ -250,6 +250,13 @@ export default function TrabajoList() {
                             <span className="font-semibold text-neutral-900">{t.nombre}</span>
                             <EstadoBadge estado={t.estado} />
                             <TipoBadge tipo={t.tipo} />
+                            {/* Trabajo encadenado (v61): va tras otro */}
+                            {t.trabajo_padre_identificador && (
+                              <span className="badge-gray whitespace-nowrap" data-testid="trabajo-encadenado"
+                                    title="Encadenado: se hace tras otro trabajo">
+                                Tras {t.trabajo_padre_identificador}
+                              </span>
+                            )}
                             {vencido && (
                               <span className="badge-red whitespace-nowrap" data-testid="trabajo-sin-cerrar"
                                     title="Sigue abierto y ya debería haber terminado. Entra para finalizar sus ambulancias y cerrarlo, o para alargarlo si el servicio sigue">

@@ -31,6 +31,8 @@ const revisionMaterial                 = require('../services/revisionMaterial.s
 const jornadas                        = require('../services/jornadas.service');
 const asignaciones                    = require('../services/asignaciones.service');
 const revisionFinEvento               = require('../services/revisionFinEvento.service');
+const encadenados                     = require('../services/encadenados.service');
+const { FichajeRechazado }            = require('../utils/fichajeRechazado');
 const logger                          = require('../utils/logger.utils');
 
 const { CERRADOS } = estadoTrabajo;
@@ -156,7 +158,13 @@ async function leerAsignacionesDelTrabajo(id) {
   const [asigs] = await query(
     `SELECT al.id, al.vehicle_id, al.solo_personal, al.user_id, al.estado, al.fecha_inicio, al.fecha_fin,
             al.inicio_real_at, al.llegada_servicio_at, al.fin_servicio_at, al.finalizado_at,
-            al.km_inicio, al.km_fin, al.notas, al.horario_propio,
+            al.km_inicio, al.km_fin, al.notas, al.horario_propio, al.tramo_de,
+            -- Trabajos encadenados (v61): cuántos tramos lleva esta raíz
+            (SELECT COUNT(*) FROM asignaciones_libres tr
+              WHERE tr.tramo_de = al.id AND tr.deleted_at IS NULL AND tr.estado <> 'cancelada') AS num_tramos,
+            -- Y, si es un tramo, el trabajo de su raíz («Va dentro de la salida de TRB-…»)
+            (SELECT rt.identificador FROM asignaciones_libres rz
+               JOIN trabajos rt ON rt.id = rz.trabajo_id WHERE rz.id = al.tramo_de) AS raiz_identificador,
             v.matricula, v.alias AS vehiculo_alias,
             -- Para «Volver a programado» (haEmpezado): ¿hay alguna prueba del servicio?
             (SELECT COUNT(*) FROM vehicle_images vi WHERE vi.asignacion_id = al.id) AS num_evidencias,
@@ -207,7 +215,7 @@ async function leerAsignacionesDelTrabajo(id) {
     // Solo la ve quien ya ve la ambulancia entera: NO está en `ambulanciaAjena`
     revision_material: (() => {
       const exigida = revisionMaterial.exigeRevision({
-        solo_personal: !!Number(a.solo_personal), trabajo: { tipo: trabajo_tipo },
+        solo_personal: !!Number(a.solo_personal), tramo_de: a.tramo_de, trabajo: { tipo: trabajo_tipo },
       });
       return {
         exigida,
@@ -232,16 +240,40 @@ async function leerAsignacionesDelTrabajo(id) {
 async function getTrabajoCompleto(id) {
   const [trows] = await query(
     `SELECT t.*, u.nombre AS creado_por_nombre, u.apellidos AS creado_por_apellidos,
-            co.nombre AS coordinador_nombre, co.apellidos AS coordinador_apellidos
+            co.nombre AS coordinador_nombre, co.apellidos AS coordinador_apellidos,
+            tp.identificador AS padre_identificador, tp.nombre AS padre_nombre,
+            (SELECT COUNT(*) FROM trabajos h
+              WHERE h.trabajo_padre_id = t.id AND h.deleted_at IS NULL) AS num_encadenados
      FROM trabajos t
      JOIN users u ON t.created_by = u.id
      LEFT JOIN users co ON co.id = t.coordinador_user_id
+     LEFT JOIN trabajos tp ON tp.id = t.trabajo_padre_id AND tp.deleted_at IS NULL
      WHERE t.id = ? AND t.deleted_at IS NULL`,
     [id]
   );
   if (!trows.length) return null;
 
-  const { coordinador_nombre, coordinador_apellidos, ...t } = trows[0];
+  const { coordinador_nombre, coordinador_apellidos, padre_identificador, padre_nombre,
+          num_encadenados, ...t } = trows[0];
+  // Trabajos encadenados (v61): de cuál viene y cuáles cuelgan de este. Los
+  // hijos solo se consultan si hay (los tests antiguos encolan las respuestas)
+  t.trabajo_padre = padre_identificador
+    ? { id: t.trabajo_padre_id, identificador: padre_identificador, nombre: padre_nombre } : null;
+  t.encadenados = [];
+  if (Number(num_encadenados) > 0) {
+    const [hijos] = await query(
+      `SELECT h.id, h.identificador, h.nombre, h.tipo, h.estado, h.fecha_inicio, h.evento_inicio,
+              al.tramo_de, v.alias AS vehiculo_alias, v.matricula
+       FROM trabajos h
+       LEFT JOIN asignaciones_libres al ON al.trabajo_id = h.id AND al.tramo_de IS NOT NULL
+                                       AND al.deleted_at IS NULL AND al.estado <> 'cancelada'
+       LEFT JOIN vehicles v ON v.id = al.vehicle_id
+       WHERE h.trabajo_padre_id = ? AND h.deleted_at IS NULL
+       ORDER BY h.fecha_inicio, h.id`,
+      [id]
+    );
+    t.encadenados = (hijos || []).map(({ tramo_de, ...h }) => ({ ...h, es_tramo: !!tramo_de }));
+  }
   // Todos los coordinadores (v35), con las mismas funciones; `coordinador` es
   // solo el principal, para la PWA sin actualizar que aún lo lee
   t.coordinadores = await coordinadores.coordinadoresDe(id);
@@ -422,8 +454,11 @@ function vistaParaUsuario(t, user) {
  * El `?` es el instante límite (ahora menos el margen), calculado en Node:
  * nunca NOW() en SQL (contrato de fechas, §8 del mapa).
  */
+// Un tramo encadenado (v61) cuenta con el fin de su raíz: la ambulancia vuelve
+// a base con ella, y su tramo sigue `activa` hasta el cierre de la raíz.
 const SQL_FIN_PREVISTO_TRABAJO = `GREATEST(t.fecha_fin, COALESCE(
-  (SELECT MAX(af.fecha_fin) FROM asignaciones_libres af
+  (SELECT MAX(COALESCE(raiz.fecha_fin, af.fecha_fin)) FROM asignaciones_libres af
+    LEFT JOIN asignaciones_libres raiz ON raiz.id = af.tramo_de
     WHERE af.trabajo_id = t.id AND af.deleted_at IS NULL AND af.estado <> 'cancelada'),
   t.fecha_fin))`;
 const SQL_SIN_CERRAR = `(t.estado IN ('programado','activo','pendiente_cierre')
@@ -521,6 +556,7 @@ async function listTrabajos(req, res, next) {
     const [rows] = await query(
       `SELECT t.id, t.identificador, t.nombre, t.tipo, t.estado, t.ubicacion,
               t.fecha_inicio, t.fecha_fin, t.evento_inicio, t.evento_fin, t.created_at, t.coordinador_user_id,
+              t.trabajo_padre_id, tp.identificador AS trabajo_padre_identificador,
               u.nombre AS creado_por_nombre, u.apellidos AS creado_por_apellidos,
               ${NOMBRES_COORDINADORES} AS coordinadores_nombres,
               (SELECT COUNT(*) FROM trabajo_coordinadores cc WHERE cc.trabajo_id = t.id) AS num_coordinadores,
@@ -559,6 +595,7 @@ async function listTrabajos(req, res, next) {
        FROM trabajos t
        JOIN users u ON t.created_by = u.id
        LEFT JOIN users co ON co.id = t.coordinador_user_id
+       LEFT JOIN trabajos tp ON tp.id = t.trabajo_padre_id AND tp.deleted_at IS NULL
        ${where}
        ORDER BY ${ORDEN_LISTADO_TRABAJOS}
        LIMIT ? OFFSET ?`,
@@ -768,6 +805,64 @@ function leerAmbulancias(lista, trabajo) {
 // se añaden después desde su ficha con POST /asignaciones y trabajo_id, y su
 // responsable puede ser del equipo del trabajo o no.
 // ============================================================
+/**
+ * Trabajos encadenados (v61) en el alta: lee `trabajo_padre_id`,
+ * `encadenar_a` (asignación de la ambulancia desde la que se encadena) y
+ * `vuelta_base`. Devuelve `{ padreId, raiz, tramo, nuevaVueltaBase, avisos }`
+ * o `{ error, status, notFound }`. Con otra ambulancia (o sin `encadenar_a`)
+ * no hay tramo: es un trabajo enlazado normal con su propia salida.
+ */
+async function leerEncadenado(body, { ambulancias, horario, fecha_inicio, fecha_fin }) {
+  const padreId = body.trabajo_padre_id != null ? Number(body.trabajo_padre_id) : null;
+  const encadenarA = body.encadenar_a != null ? Number(body.encadenar_a) : null;
+  if (!padreId) {
+    return encadenarA ? { error: 'encadenar_a necesita trabajo_padre_id' } : {};
+  }
+  const [padre] = await query('SELECT id FROM trabajos WHERE id = ? AND deleted_at IS NULL', [padreId]);
+  if (!padre.length) return { error: 'Trabajo', notFound: true };
+  if (!encadenarA) return { padreId };
+
+  const desde = await asignaciones.getAsignacionCompleta(encadenarA);
+  if (!desde) return { error: 'Asignación', notFound: true };
+  if (desde.trabajo_id !== padreId) {
+    return { error: 'La asignación desde la que se encadena no es del trabajo padre' };
+  }
+  const raiz = desde.tramo_de ? await asignaciones.getAsignacionCompleta(desde.tramo_de, { sinTramos: true }) : desde;
+  if (!raiz) return { error: 'Asignación', notFound: true };
+  const amb = ambulancias[0];
+  if (!amb || ambulancias.length !== 1 || amb.solo_personal || amb.vehicle_id !== raiz.vehicle_id) {
+    // Otra ambulancia: trabajo enlazado normal, con su propia salida y vuelta
+    return { padreId };
+  }
+
+  const motivo = encadenados.motivoNoEncadena(raiz);
+  if (motivo) return { error: motivo };
+  if (amb.horario_propio || horario?.length) {
+    return { error: 'Un trabajo encadenado no admite horario por días' };
+  }
+  const ini = instanteUtc(amb.fecha_inicio), fin = instanteUtc(amb.fecha_fin);
+  if (fin - ini >= 24 * 3600 * 1000) return { error: 'Un trabajo encadenado es de un día: de menos de 24 horas' };
+  if (ini < instanteUtc(raiz.fecha_inicio)) {
+    return { error: 'El trabajo encadenado no puede empezar antes que la salida de la ambulancia' };
+  }
+  const avisosEnc = [];
+  const finEventoRaiz = raiz.trabajo?.evento_fin;
+  if (finEventoRaiz && ini < instanteUtc(finEventoRaiz)) {
+    avisosEnc.push('Empieza antes de que acabe el evento del trabajo anterior: solo puede haber un evento abierto a la vez');
+  }
+  let nuevaVueltaBase = null;
+  const vuelta = body.vuelta_base ? instanteUtc(body.vuelta_base) : null;
+  if (vuelta && vuelta < fin) {
+    return { error: 'La vuelta a base no puede ser anterior al fin del trabajo encadenado' };
+  }
+  const finRaiz = instanteUtc(raiz.fecha_fin);
+  if (vuelta && vuelta > finRaiz) nuevaVueltaBase = body.vuelta_base;
+  else if (!vuelta && fin > finRaiz) {
+    return { error: 'Indica la vuelta a base prevista: el trabajo encadenado acaba después de la vuelta actual' };
+  }
+  return { padreId, raiz, tramo: true, nuevaVueltaBase, avisos: avisosEnc };
+}
+
 async function createTrabajo(req, res, next) {
   try {
     const { nombre, tipo, fecha_inicio, fecha_fin } = req.body;
@@ -805,6 +900,13 @@ async function createTrabajo(req, res, next) {
       return error(res, 'El equipo debe ser una lista de ids de usuario válidos', 400);
     }
 
+    // Trabajo encadenado (v61): `trabajo_padre_id` lo enlaza; con `encadenar_a`
+    // y la MISMA ambulancia, además va dentro de su salida como un tramo.
+    const enc = await leerEncadenado(req.body, { ambulancias, horario, fecha_inicio, fecha_fin });
+    if (enc.error) return enc.notFound ? notFound(res, enc.error) : error(res, enc.error, enc.status || 400);
+    const raiz = enc.raiz;
+    const eventoFinal = raiz ? (evento?.inicio ? evento : { inicio: fecha_inicio, fin: fecha_fin }) : evento;
+
     const vehiculoIds = ambulancias.filter(a => !a.solo_personal).map(a => a.vehicle_id);
     if (vehiculoIds.length) {
       const [vehs] = await query(
@@ -822,17 +924,30 @@ async function createTrabajo(req, res, next) {
 
     const identificador = await generateIdentificador();
 
-    const { trabajoId, asignacionIds } = await transaction(async (conn) => {
+    let trabajoId, asignacionIds;
+    try {
+    ({ trabajoId, asignacionIds } = await transaction(async (conn) => {
+      // Alta de un tramo: lo PRIMERO es bloquear la raíz y volver a mirar que
+      // sigue abierta (si se cierra en el hueco, 409). Asignaciones antes que
+      // trabajos (orden de bloqueo, §6.1).
+      if (enc.tramo) {
+        const [filaRaiz] = await conn.execute(
+          'SELECT id, estado FROM asignaciones_libres WHERE id = ? AND deleted_at IS NULL FOR UPDATE', [raiz.id]);
+        if (!filaRaiz?.length || !['programada', 'activa'].includes(filaRaiz[0].estado)) {
+          throw new FichajeRechazado(409, 'La ambulancia ya ha vuelto o la asignación se ha cancelado: crea un trabajo normal');
+        }
+      }
       const [result] = await conn.execute(
         `INSERT INTO trabajos (identificador, nombre, descripcion, ubicacion, ubicacion_url, tipo,
                                fecha_inicio, fecha_fin, evento_inicio, evento_fin,
-                               coordinador_user_id, created_by, estado)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                               coordinador_user_id, created_by, estado, trabajo_padre_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [identificador, nombre, textoOpcional(req.body.descripcion) ?? null,
          textoOpcional(req.body.ubicacion) ?? null, textoOpcional(req.body.ubicacion_url) ?? null,
-         tipo, fecha_inicio, fecha_fin, evento?.inicio ?? null, evento?.fin ?? null,
+         tipo, fecha_inicio, fecha_fin, eventoFinal?.inicio ?? null, eventoFinal?.fin ?? null,
          coordIds[0] ?? null, req.user.id,
-         previsto ? TRABAJO_ESTADOS.PREVISTO : TRABAJO_ESTADOS.PROGRAMADO]
+         previsto ? TRABAJO_ESTADOS.PREVISTO : TRABAJO_ESTADOS.PROGRAMADO,
+         enc.padreId ?? null]
       );
       const nuevoId = result.insertId;
       if (coordIds.length) await coordinadores.guardarCoordinadores(conn, nuevoId, coordIds);
@@ -843,15 +958,34 @@ async function createTrabajo(req, res, next) {
       if (horario?.length) await jornadas.guardarHorarioTrabajo(conn, nuevoId, horario);
       const ids = [];
       for (const amb of ambulancias) {
-        const asigId = await asignaciones.insertarAsignacion(conn, { ...amb, trabajo_id: nuevoId }, req.user.id);
+        const asigId = await asignaciones.insertarAsignacion(conn,
+          { ...amb, trabajo_id: nuevoId, ...(enc.tramo && { tramo_de: raiz.id }) }, req.user.id);
         const suyas = amb.horario_propio ? amb.horario
           : jornadas.tramosDentro(horario, amb.fecha_inicio, amb.fecha_fin);
         if (suyas?.length) await jornadas.aplicarJornadas(conn, asigId, suyas);
         ids.push(asigId);
       }
+      // La vuelta a base de la ambulancia se retrasa si el tramo acaba después
+      if (enc.tramo && enc.nuevaVueltaBase) {
+        // GREATEST: dos altas a la vez no se pisan la vuelta a base hacia atrás
+        await conn.execute('UPDATE asignaciones_libres SET fecha_fin = GREATEST(fecha_fin, ?) WHERE id = ?',
+          [enc.nuevaVueltaBase, raiz.id]);
+      }
       await sincronizarEstadoTrabajo(conn, nuevoId);
       return { trabajoId: nuevoId, asignacionIds: ids };
-    });
+    }));
+    } catch (err) {
+      if (err instanceof FichajeRechazado) return error(res, err.message, err.status);
+      throw err;
+    }
+    if (enc.tramo && enc.nuevaVueltaBase) {
+      logAudit({
+        userId: req.user.id, userInfo: req.user.username, action: 'update_asignacion',
+        entityType: 'asignacion', entityId: raiz.id,
+        details: { cambios: { fecha_fin: enc.nuevaVueltaBase }, por_encadenado: trabajoId },
+        ip: req.ip,
+      });
+    }
 
     // A partir de aquí el trabajo YA está creado: un fallo no puede convertirse
     // en un 500, o quien da de alta lo reintentaría y lo duplicaría.
@@ -870,10 +1004,12 @@ async function createTrabajo(req, res, next) {
         asignacion_id: asignacionId,
         vehicle_id: amb.vehicle_id,
         solo_personal: amb.solo_personal,
-        solapes: await asignaciones.buscarSolapes(gente, amb.fecha_inicio, amb.fecha_fin, asignacionId),
+        solapes: await asignaciones.buscarSolapes(gente, amb.fecha_inicio, amb.fecha_fin, asignacionId,
+          enc.tramo ? raiz.id : 0),
         // buscarVehiculoOcupado con vehicle_id null devuelve [] sin consultar
         vehiculo_ocupado: await asignaciones.buscarVehiculoOcupado(
-          amb.vehicle_id, amb.fecha_inicio, amb.fecha_fin, asignacionId),
+          amb.vehicle_id, amb.fecha_inicio, amb.fecha_fin, asignacionId, enc.tramo ? raiz.id : 0),
+        ...(enc.tramo && { tramo_de: raiz.id, avisos_encadenado: enc.avisos }),
         fuera_del_trabajo: asignaciones.fueraDelTrabajo({ fecha_inicio, fecha_fin }, amb.fecha_inicio, amb.fecha_fin),
       });
     }
@@ -898,6 +1034,7 @@ async function createTrabajo(req, res, next) {
       details:  { identificador: t?.identificador, nombre, tipo,
                   coordinadores: coordIds, ambulancias: ambulancias.length,
                   ...(previsto && { previsto: true }),
+                  ...(enc.padreId && { trabajo_padre: enc.padreId, ...(enc.tramo && { tramo_de: raiz.id }) }),
                   ...(evento?.inicio && { evento: { inicio: evento.inicio, fin: evento.fin } }),
                   equipo: equipo.length,
                   ...(horario?.length && { horario: jornadas.resumenHorario(horario) }) },
@@ -1147,9 +1284,10 @@ async function updateTrabajo(req, res, next) {
         avisosAlta.push({
           asignacion_id: m.id,
           vehicle_id: m.vehicle_id,
-          solapes: await asignaciones.buscarSolapes(gente, asig.fecha_inicio, asig.fecha_fin, m.id),
+          solapes: await asignaciones.buscarSolapes(gente, asig.fecha_inicio, asig.fecha_fin, m.id,
+            encadenados.raizDe(asig)),
           vehiculo_ocupado: await asignaciones.buscarVehiculoOcupado(
-            m.vehicle_id, asig.fecha_inicio, asig.fecha_fin, m.id),
+            m.vehicle_id, asig.fecha_inicio, asig.fecha_fin, m.id, encadenados.raizDe(asig)),
           fuera_del_trabajo: false,
         });
       } catch (err) {
@@ -1212,11 +1350,19 @@ async function deleteTrabajo(req, res, next) {
     // Con asignaciones: solo si ninguna ha empezado. Las fotos y la hora real
     // de una ambulancia que ya salió son la evidencia del servicio.
     const MSG_EMPEZADA = 'No se puede eliminar: alguna de sus ambulancias ya ha empezado o ha terminado';
+    const MSG_CON_TRAMOS = 'No se puede eliminar: lleva trabajos encadenados en su salida. Elimina o cancela antes esos trabajos';
     const empezada = (lista) => lista.some(a => a.estado === 'activa' || a.estado === 'finalizada');
     const [asigs] = await query(
       'SELECT estado FROM asignaciones_libres WHERE trabajo_id = ? AND deleted_at IS NULL', [id]
     );
     if (empezada(asigs)) return error(res, MSG_EMPEZADA, 400);
+    // Trabajos encadenados (v61): con tramos colgando de su salida no se borra
+    const [conTramos] = await query(
+      `SELECT tr.id FROM asignaciones_libres r
+       JOIN asignaciones_libres tr ON tr.tramo_de = r.id AND tr.deleted_at IS NULL AND tr.estado <> 'cancelada'
+       WHERE r.trabajo_id = ? AND r.deleted_at IS NULL LIMIT 1`, [id]
+    );
+    if (conTramos?.length) return error(res, MSG_CON_TRAMOS, 400);
 
     // Sus ambulancias se van con él: un trabajo borrado no deja asignaciones
     // programadas colgando en «Mis trabajos» ni en el listado. Las ambulancias

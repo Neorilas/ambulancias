@@ -149,3 +149,54 @@ describe('utils/pasosAsignacion', () => {
     });
   });
 });
+
+describe('pasosAsignacion — trabajos encadenados (v61)', () => {
+  const RAIZ = {
+    id: 1, estado: 'activa', inicio_real_at: '2026-10-15T06:00:00Z', fecha_inicio: '2026-10-15T06:00:00Z',
+    trabajo_identificador: 'TRB-0001', evento_inicio: '2026-10-15T07:00:00Z', evento_fin: '2026-10-15T09:00:00Z',
+    progreso: { inicio: { completo: true } }, jornadas: [],
+  };
+  const tramo = (id, over = {}) => ({ id, estado: 'activa', identificador: `TRB-000${id}`, fecha_inicio: `2026-10-15T1${id}:00:00Z`, ...over });
+
+  it('un tramo: inicio, fin del evento y cierre con la salida', () => {
+    const asig = { id: 2, tramo_de: 1, estado: 'activa', raiz_identificador: 'TRB-0001', llegada_servicio_at: '2026-10-15T10:00:00Z' };
+    const p = pasosAsignacion(asig);
+    expect(p.map(x => x.situacion)).toEqual(['hecho', 'actual', 'pendiente']);
+    expect(p[2].titulo).toBe('Cierre en TRB-0001');
+  });
+
+  it('un tramo cerrado marca como no consta lo que no se marcó', () => {
+    const p = pasosAsignacion({ id: 2, tramo_de: 1, estado: 'finalizada', raiz: { trabajo_identificador: 'TRB-0009' }, finalizado_at: '2026-10-15T12:00:00Z' });
+    expect(p.map(x => x.situacion)).toEqual(['no_consta', 'no_consta', 'hecho']);
+    expect(p[2].titulo).toBe('Cierre en TRB-0009');
+  });
+
+  it('un tramo sin identificador de raíz usa su id', () => {
+    expect(pasosAsignacion({ id: 2, tramo_de: 5, estado: 'activa' })[2].titulo).toBe('Cierre en #5');
+  });
+
+  it('una raíz con tramos: un paso por evento hasta tres', () => {
+    const p = pasosAsignacion({ ...RAIZ, tramos: [tramo(1), tramo(2)] });
+    expect(p.map(x => x.titulo)).toEqual(['Inicio de la asignación', 'Evento 1', 'Evento 2', 'Evento 3', 'Finalizar asignación']);
+  });
+
+  it('con más de tres, un solo paso «Eventos n de m»', () => {
+    const tramos = [1, 2, 3].map(i => tramo(i, i === 1 ? { llegada_servicio_at: '2026-10-15T10:00:00Z', fin_servicio_at: '2026-10-15T11:00:00Z' } : {}));
+    const p = pasosAsignacion({ ...RAIZ, tramos });
+    expect(p.map(x => x.titulo)).toEqual(['Inicio de la asignación', 'Eventos', 'Finalizar asignación']);
+    expect(p[1].donde).toBe('1 de 4');
+    expect(p[1].situacion).toBe('actual');
+  });
+
+  it('cerrada: todos los eventos sin marcar quedan como no consta; el cierre, hecho', () => {
+    const p = pasosAsignacion({ ...RAIZ, estado: 'finalizada', finalizado_at: '2026-10-15T13:00:00Z', tramos: [tramo(1)] });
+    expect(p[p.length - 1].situacion).toBe('hecho');
+    expect(p[2].situacion).toBe('no_consta');
+  });
+
+  it('al iniciar con tramos avisa de lo que falta', () => {
+    const p = pasosAsignacion({ ...RAIZ, progreso: { inicio: { completo: false, faltantes: ['frontal'] } }, tramos: [tramo(1)] });
+    expect(p[0].situacion).toBe('actual');
+    expect(p[0].aviso).toBeTruthy();
+  });
+});

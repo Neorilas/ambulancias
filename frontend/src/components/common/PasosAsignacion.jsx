@@ -14,13 +14,13 @@ const CIRCULO = {
   no_consta: 'bg-neutral-100 text-neutral-400',
 };
 
-// Con jornadas por día (v39) son tres pasos. Clases enteras, no armadas con
+// Con jornadas por día (v39) son tres pasos; con trabajos encadenados (v61), hasta cinco. Clases enteras, no armadas con
 // el número: Tailwind solo emite las que encuentra escritas en el código.
-const COLUMNAS = { 3: 'grid-cols-3', 4: 'grid-cols-4' };
+const COLUMNAS = { 3: 'grid-cols-3', 4: 'grid-cols-4', 5: 'grid-cols-5' };
 
 function Detalle({ p }) {
   if (p.situacion === 'hecho') {
-    if (p.clave === 'jornadas') return <span>{p.donde}</span>;
+    if (p.clave === 'jornadas' || p.clave === 'eventos') return <span>{p.donde}</span>;
     return p.hora ? <span className="data">{formatHora(p.hora)}</span> : null;
   }
   if (p.situacion === 'no_consta') return <span>No consta</span>;

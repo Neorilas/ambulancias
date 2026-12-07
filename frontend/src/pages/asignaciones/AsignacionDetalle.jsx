@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import Modal from '../../components/common/Modal.jsx';
 import { asignacionesService } from '../../services/asignaciones.service.js';
 import { vehiclesService } from '../../services/vehicles.service.js';
 import { usersService } from '../../services/users.service.js';
@@ -29,6 +30,10 @@ import useAhora from '../../hooks/useAhora.js';
 import {
   accionJornada, finJornadaAnticipado, inicioJornadaDesde, textoJornada, situacionJornada,
 } from '../../utils/jornadas.js';
+import {
+  eventosDeLaCadena, eventoActual, eventoAbierto, eventosSinTerminar, textoFalta, textoTramo,
+} from '../../utils/encadenados.js';
+import { rutaAsignacion } from '../../utils/enlaceAsignacion.js';
 
 const TIPO_INC_OPTS = [
   ['dano_exterior', 'Daño exterior'],
@@ -78,6 +83,34 @@ function ListaJornadas({ jornadas, ahora }) {
             </li>
           );
         })}
+      </ul>
+    </div>
+  );
+}
+
+// Trabajos encadenados (v61): los eventos de la salida, cada uno con su
+// trabajo, lo previsto y lo real. «Pendiente» es el que aún no se ha marcado.
+function ListaEventos({ eventos, actualId }) {
+  return (
+    <div className="col-span-2" data-testid="lista-eventos">
+      <p className="text-neutral-400 text-xs mb-1">Eventos de esta salida</p>
+      <ul className="space-y-1.5">
+        {eventos.map(e => (
+          <li key={e.id} className="text-sm">
+            <span className="text-neutral-900">{[e.identificador, e.nombre && `«${e.nombre}»`].filter(Boolean).join(' ')}</span>
+            <span className="data text-neutral-500 ml-2">
+              prev. {formatHora(e.previsto_inicio)}–{formatHora(e.previsto_fin)}
+            </span>
+            {e.llegada ? (
+              <span className="data text-neutral-600 ml-2">
+                real {formatHora(e.llegada)}–{e.fin ? formatHora(e.fin) : '…'}
+              </span>
+            ) : (
+              <span className={`text-xs ml-2 ${e.id === actualId ? 'text-primary-700' : 'text-neutral-500'}`}>Pendiente</span>
+            )}
+            {e.llegada && !e.fin && <span className="text-xs ml-2 text-primary-700">En curso</span>}
+          </li>
+        ))}
       </ul>
     </div>
   );
@@ -285,6 +318,8 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
   const [forzarMotivoJornada, setForzarMotivoJornada] = useState(false);
   // «Finalizar asignación» con jornadas aún por fichar: se confirma antes
   const [confirmarFinConJornadas, setConfirmarFinConJornadas] = useState(false);
+  // Y con eventos de la cadena (v61) sin marcar: se avisa antes de cerrar
+  const [confirmarFinSinEventos, setConfirmarFinSinEventos] = useState(false);
   const ahora = useAhora();
   const [showIncForm, setShowIncForm] = useState(false);
   const emptyIncForm = { tipo: 'dano_exterior', gravedad: 'leve', descripcion: '', responsable_user_id: '' };
@@ -356,10 +391,18 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
     }
   };
 
+  // En una cadena de trabajos encadenados (v61) el botón actúa sobre el evento
+  // que toca (`objetivo`: la raíz o un tramo) y se recarga la ficha de ésta
+  const llamarEvento = async (llamada) => {
+    const idEvento = objetivo?.id ?? id;
+    const actualizada = await llamada(idEvento);
+    setAsig(idEvento === id ? actualizada : await asignacionesService.get(id));
+  };
+
   const handleLlegada = async () => {
     setRegistrandoLlegada(true);
     try {
-      setAsig(await asignacionesService.registrarLlegada(id));
+      await llamarEvento(idEvento => asignacionesService.registrarLlegada(idEvento));
       notify.success('Inicio evento/servicio registrado');
     } catch (err) {
       notify.error(err.response?.data?.message || 'No se pudo registrar la llegada');
@@ -378,7 +421,7 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
     if (fallo) { setAvisoMotivoFin(fallo); return; }
     setRegistrandoFinServicio(true);
     try {
-      setAsig(await asignacionesService.registrarFinServicio(id, finAnticipado ? motivoFin.trim() : null));
+      await llamarEvento(idEvento => asignacionesService.registrarFinServicio(idEvento, finAnticipado ? motivoFin.trim() : null));
       setMotivoFin('');
       setForzarMotivo(false);
       notify.success('Fin del evento/servicio registrado');
@@ -483,7 +526,18 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
   // Falta la revisión de material de inicio (v50): cuenta como inicio incompleto
   const faltaRevisionMaterial = revisionInicioPendiente(asig);
   const inicioIncompleto = (asig?.progreso?.inicio && !asig.progreso.inicio.completo) || faltaRevisionMaterial;
-  const puedeInicio      = soyResponsable && !finalizada && inicioIncompleto && !sinAmbulancia;
+  // Trabajos encadenados (v61): una raíz lleva eventos de otros trabajos y un
+  // tramo es solo un evento dentro de la salida de la raíz (sin fotos ni cierre propios)
+  const esTramo     = !!asig?.tramo_de;
+  const eventos     = eventosDeLaCadena(asig);
+  const conTramos   = !esTramo && (asig?.tramos || []).length > 0;
+  const objetivo    = esTramo ? eventos.find(e => e.id === asig.id) : conTramos ? eventoActual(eventos) : null;
+  const identRaiz   = asig?.raiz?.trabajo_identificador || `#${asig?.tramo_de}`;
+  const raizEmpezada = esTramo && asig.raiz?.estado === 'activa' && !!asig.raiz.inicio_real_at
+    && asig.raiz.progreso?.inicio?.completo !== false && !asig.raiz.revision_material?.inicio_pendiente;
+  const otroAbierto = esTramo ? eventoAbierto(eventos, asig.id) : null;
+  const sinTerminar = eventosSinTerminar(asig);
+  const puedeInicio      = soyResponsable && !finalizada && inicioIncompleto && !sinAmbulancia && !esTramo;
   // Mecánica guardada y carrocería pendiente: las fotos de inicio van en dos tandas
   const soloFaltaCarroceria = faltaSoloCarroceria(asig?.progreso?.inicio);
   // Sin ambulancia no hay fotos: «Inicio» es solo el botón, con la misma
@@ -495,14 +549,25 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
   // poder cerrar igual, así que «Finalizar» no espera por ella (§6.1 del mapa).
   // Con horario por días (v39), la jornada sustituye a la pareja del evento
   const conJornadas      = (asig?.jornadas || []).length > 0;
-  const faltaLlegada     = soyResponsable && asig?.estado === 'activa' && !inicioIncompleto && !conJornadas
-                           && !!asig?.inicio_real_at && !asig?.llegada_servicio_at;
+  const faltaLlegada     = esTramo
+    ? soyResponsable && !finalizada && !asig.llegada_servicio_at
+    : conTramos
+      ? soyResponsable && asig?.estado === 'activa' && !inicioIncompleto && !!asig?.inicio_real_at
+        && !!objetivo && !objetivo.llegada
+      : soyResponsable && asig?.estado === 'activa' && !inicioIncompleto && !conJornadas
+        && !!asig?.inicio_real_at && !asig?.llegada_servicio_at;
   // Y al terminar en el sitio, «Fin evento/servicio». Solo tras la llegada (sin
   // ella no hay tiempo en el sitio que medir) e igual de opcional.
-  const faltaFinServicio = soyResponsable && asig?.estado === 'activa' && !conJornadas
-                           && !!asig?.llegada_servicio_at && !asig?.fin_servicio_at;
+  const faltaFinServicio = conTramos
+    ? soyResponsable && asig?.estado === 'activa' && !!objetivo?.llegada && !objetivo.fin
+    : soyResponsable && asig?.estado === 'activa' && !conJornadas
+      && !!asig?.llegada_servicio_at && !asig?.fin_servicio_at;
   // Con evento en el trabajo (v42), su fin; si no, el de la ambulancia
-  const finAnticipado    = faltaFinServicio && (forzarMotivo || new Date() < new Date(finEventoPrevisto(asig)));
+  const finPrevistoEvento = conTramos && objetivo ? objetivo.previsto_fin : finEventoPrevisto(asig);
+  const finAnticipado    = faltaFinServicio && (forzarMotivo || new Date() < new Date(finPrevistoEvento));
+  // En una cadena, de qué trabajo es el evento que se marca
+  const tituloEvento     = conTramos && objetivo
+    ? ` · ${[objetivo.identificador, objetivo.nombre && `«${objetivo.nombre}»`].filter(Boolean).join(' ')}` : '';
   // Qué jornada toca: solo con la asignación iniciada y sus fotos de inicio
   const jornadaAhora     = conJornadas && soyResponsable && asig?.estado === 'activa'
                            && !!asig?.inicio_real_at && !inicioIncompleto
@@ -513,7 +578,7 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
   // Sin ambulancia, como con ella: hasta el inicio no se ofrece (allí lo
   // impiden las fotos de inicio; aquí, el propio botón)
   const puedeFin         = soyResponsable && !finalizada && !inicioIncompleto && !jornadaAhora.abierta
-                           && !faltaInicioSinAmbulancia;
+                           && !faltaInicioSinAmbulancia && !esTramo;
   // Las que aún no han terminado y nadie ha fichado: finalizar ahora las deja
   // sin hacer. Es fácil pulsarlo el primer día por error (lo vio la prueba
   // local del 2026-10-18), así que se pide confirmación.
@@ -633,11 +698,27 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
               </div>
             )}
 
+            {/* Un trabajo encadenado (v61): la salida, las fotos y el cierre van en la raíz */}
+            {esTramo && !finalizada && (
+              <div className="card bg-neutral-50 border-neutral-200 text-sm text-neutral-700 space-y-1"
+                data-testid="aviso-tramo">
+                <p>
+                  La salida, las fotos y el cierre van en la asignación de la ambulancia ({identRaiz}).
+                </p>
+                {asig.raiz && (
+                  <Link to={rutaAsignacion({ id: asig.raiz.id, trabajo_id: asig.raiz.trabajo_id }, true)}
+                    className="text-xs font-medium text-primary-600 hover:underline">
+                    Ir a la salida →
+                  </Link>
+                )}
+              </div>
+            )}
+
             {/* Fotos de inicio hechas: al llegar al punto del servicio */}
             {faltaLlegada && (
               <div className="card bg-primary-50 border-primary-200 border-2 space-y-3">
                 <div>
-                  <p className="font-semibold text-primary-800 text-sm">¿Has llegado al evento/servicio?</p>
+                  <p className="font-semibold text-primary-800 text-sm">¿Has llegado al evento/servicio?{tituloEvento}</p>
                   <p className="text-xs text-primary-800 mt-0.5">
                     Púlsalo al llegar al lugar donde se interviene: se guarda la hora real a la
                     que empieza el servicio en el sitio.
@@ -646,9 +727,21 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
                       : ' No es el inicio de la asignación, que ya se marcó en base con las fotos.'}
                   </p>
                 </div>
+                {conTramos && objetivo && (
+                  <p className="text-xs text-primary-800" data-testid="siguiente-evento">
+                    Siguiente: {textoTramo(objetivo)}
+                  </p>
+                )}
+                {esTramo && (!raizEmpezada || otroAbierto) && (
+                  <p className="text-xs text-warn-700" data-testid="tramo-bloqueado">
+                    {otroAbierto
+                      ? `Primero finaliza el evento anterior (${otroAbierto.identificador})`
+                      : `Primero hay que iniciar la asignación de la ambulancia en ${identRaiz}`}
+                  </p>
+                )}
                 <button
                   onClick={handleLlegada}
-                  disabled={registrandoLlegada}
+                  disabled={registrandoLlegada || (esTramo && (!raizEmpezada || !!otroAbierto))}
                   className="btn-primary w-full"
                 >
                   {registrandoLlegada ? 'Registrando…' : 'Inicio evento/servicio'}
@@ -660,7 +753,7 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
             {faltaFinServicio && (
               <div className="card bg-primary-50 border-primary-200 border-2 space-y-3">
                 <div>
-                  <p className="font-semibold text-primary-800 text-sm">¿Has terminado en el evento/servicio?</p>
+                  <p className="font-semibold text-primary-800 text-sm">¿Has terminado en el evento/servicio?{tituloEvento}</p>
                   <p className="text-xs text-primary-800 mt-0.5">
                     {sinAmbulancia ? (
                       <>Púlsalo al terminar en el lugar donde se interviene. Después, «Finalizar
@@ -675,7 +768,7 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
                 {finAnticipado && (
                   <div>
                     <p className="text-xs text-warn-600 mb-1">
-                      Estaba previsto hasta el {formatDateTime(finEventoPrevisto(asig))}. Terminas antes de esa hora.
+                      Estaba previsto hasta el {formatDateTime(finPrevistoEvento)}. Terminas antes de esa hora.
                     </p>
                     <label className="label">Motivo <span className="text-bad-500">*</span></label>
                     <textarea
@@ -771,7 +864,8 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
                 tiene que poder cerrar igual. */}
             {puedeFin && (
               <div className="flex gap-2">
-                <button onClick={() => (jornadasPendientes.length ? setConfirmarFinConJornadas(true) : abrirPaso('fin'))}
+                <button onClick={() => (jornadasPendientes.length ? setConfirmarFinConJornadas(true)
+                    : sinTerminar.length ? setConfirmarFinSinEventos(true) : abrirPaso('fin'))}
                   className={`${faltaLlegada || faltaFinServicio || jornadaAhora.principal || faltaInicioSinAmbulancia ? 'btn-secondary' : 'btn-primary'} flex-1`}>
                   Finalizar asignación
                 </button>
@@ -859,6 +953,8 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
                   técnico; sin él había que deducir la hora de las fotos de fin. */}
               {(asig.inicio_real_at || asig.finalizado_at) && (
                 <>
+                  {/* En un tramo (v61) el inicio ES la llegada y el cierre es el de la raíz */}
+                  {!esTramo && <>
                   <div>
                     <p className="text-neutral-400 text-xs mb-0.5">{sinAmbulancia ? 'Inicio de la asignación' : 'Inicio en base'}</p>
                     <p className="text-neutral-900">{asig.inicio_real_at ? formatDateTime(asig.inicio_real_at) : '—'}</p>
@@ -867,6 +963,7 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
                     <p className="text-neutral-400 text-xs mb-0.5">{sinAmbulancia ? 'Fin de la asignación' : 'Fin en base'}</p>
                     <p className="text-neutral-900">{asig.finalizado_at ? formatDateTime(asig.finalizado_at) : '—'}</p>
                   </div>
+                  </>}
                   {/* Hora a la que se llegó al punto del servicio: el trabajo
                       en el sitio empieza aquí, no en el «Inicio de la asignación».
                       Con jornadas por día (v39) no se usa: van en su lista, abajo. */}
@@ -875,7 +972,7 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
                     <p className="text-neutral-400 text-xs mb-0.5">Inicio evento/servicio</p>
                     <p className="text-neutral-900">
                       {asig.llegada_servicio_at ? formatDateTime(asig.llegada_servicio_at) : '—'}
-                      {asig.llegada_servicio_at && asig.inicio_real_at && (
+                      {asig.llegada_servicio_at && asig.inicio_real_at && !esTramo && (
                         <span className="text-neutral-500 text-xs ml-2">
                           ({duration(asig.inicio_real_at, asig.llegada_servicio_at)} desde el inicio)
                         </span>
@@ -923,6 +1020,7 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
                 </>
               )}
               {conJornadas && <ListaJornadas jornadas={asig.jornadas} ahora={ahora} />}
+              {eventos.length > 0 && <ListaEventos eventos={eventos} actualId={objetivo?.id} />}
               {/* «A revisar» con jornadas (v39): solo llega a la oficina, como el del evento */}
               {conJornadas && asig.revisar_fin_evento && (
                 <div className="col-span-2 rounded-lg border border-bad-200 bg-bad-50 px-3 py-2 text-xs text-bad-600"
@@ -1278,6 +1376,29 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
           </div>
         </div>
       )}
+      {/* Trabajos encadenados (v61): eventos de la salida sin marcar. No bloquea:
+          se avisa, se puede volver a marcarlos y, si se confirma, se cierra igual
+          (la oficina recibe el aviso) */}
+      <Modal isOpen={confirmarFinSinEventos} onClose={() => setConfirmarFinSinEventos(false)}
+        title="Quedan eventos por marcar" size="sm"
+        footer={
+          <>
+            <button className="btn-primary w-full sm:w-auto" data-testid="volver-y-marcarlo"
+              onClick={() => setConfirmarFinSinEventos(false)}>
+              Volver y marcarlo
+            </button>
+            <button className="btn-secondary w-full sm:w-auto" data-testid="cerrar-igual"
+              onClick={() => { setConfirmarFinSinEventos(false); abrirPaso('fin'); }}>
+              Cerrar igual
+            </button>
+          </>
+        }>
+        <ul className="text-sm text-neutral-700 space-y-1 mb-3" data-testid="eventos-sin-marcar">
+          {sinTerminar.map(f => <li key={`${f.id}-${f.falta}`}>{textoFalta(f)}</li>)}
+        </ul>
+        <p className="text-sm text-neutral-600">Si cierras así, se avisará a la oficina.</p>
+      </Modal>
+
       <ConfirmDialog
         isOpen={confirmarFinConJornadas}
         onClose={() => setConfirmarFinConJornadas(false)}

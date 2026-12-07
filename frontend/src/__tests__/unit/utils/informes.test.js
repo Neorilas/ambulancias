@@ -70,3 +70,25 @@ describe('informes con jornadas por día', () => {
       new Date('2026-10-22T09:00:00Z'))).toEqual(['22/10 10:00–20:00 no consta']);
   });
 });
+
+import { textoAsignacion, ordenarServicios, tramosEvento } from '../../../utils/informes.js';
+
+describe('informes — trabajos encadenados (v61)', () => {
+  it('textoAsignacion de un tramo dice dentro de qué trabajo va', () => {
+    expect(textoAsignacion({ tramo_de: 3, tramo_de_identificador: 'TRB-0003' })).toBe('dentro de TRB-0003');
+    expect(textoAsignacion({ tramo_de: 3 })).toBe('dentro de #3');
+  });
+  it('textoAsignacion de una asignación normal es su tramo de horas', () => {
+    expect(textoAsignacion({ inicio_real_at: '2026-10-15T08:00:00Z', finalizado_at: null })).toMatch(/sin finalizar/);
+  });
+  it('ordenarServicios pone cada tramo bajo su raíz; sin raíz en la lista, donde le toca', () => {
+    const l = [
+      { asignacion_id: 1 }, { asignacion_id: 5, tramo_de: 9 }, { asignacion_id: 2 }, { asignacion_id: 3, tramo_de: 1 },
+    ];
+    expect(ordenarServicios(l).map(s => s.asignacion_id)).toEqual([1, 3, 5, 2]);
+    expect(ordenarServicios()).toEqual([]);
+  });
+  it('tramosEvento de un tramo sin marcar es «no consta»', () => {
+    expect(tramosEvento({ tramo_de: 1 })).toEqual(['no consta']);
+  });
+});

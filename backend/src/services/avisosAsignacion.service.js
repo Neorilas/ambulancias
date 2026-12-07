@@ -259,16 +259,22 @@ function avisarJornadaSinIniciar(asig, jornada, { minutos } = {}) {
  * finalizar sin tenerlas todas, así que mandar los dos sería hacer sonar el
  * teléfono dos veces por lo mismo.
  */
-function avisarAsignacionFinalizada(asig, { km_fin } = {}) {
+function avisarAsignacionFinalizada(asig, { km_fin, eventosIncompletos = [] } = {}) {
   // Los km son opcionales al cerrar una asignación. Ojo con el atajo
   // `Number.isFinite(Number(km_fin))` a secas: `Number(null)` y `Number('')`
   // valen 0, y el aviso habría anunciado «0 km» cada vez que no se anotaron.
   const hayKm = km_fin !== null && km_fin !== undefined && km_fin !== ''
                 && Number.isFinite(Number(km_fin));
   const km = hayKm ? ` · ${Number(km_fin).toLocaleString('es-ES')} km` : '';
+  // Trabajos encadenados (v61): si se cierra con algún evento sin marcar, el
+  // MISMO aviso lo dice (mismo tag: no suena un push más). Lo calcula el
+  // backend, así que también avisa si la app sin actualizar no lo advirtió.
+  const incompletos = (eventosIncompletos || []).map(e =>
+    `${e.trabajo || e.nombre} (falta «${e.falta === 'inicio' ? 'Inicio' : 'Fin'} evento/servicio»)`);
+  const extra = incompletos.length ? ` Sin evento completo en ${incompletos.join(', ')}.` : '';
   return disparar(push.notificarAdmins({
-    titulo:        `${etiquetaVehiculo(asig)} · asignación finalizada`,
-    cuerpo:        `${etiquetaResponsable(asig)} ha finalizado la asignación${enTrabajo(asig)} con fotos${km}.`,
+    titulo:        `${etiquetaVehiculo(asig)} · ${incompletos.length ? 'asignación finalizada con eventos sin marcar' : 'asignación finalizada'}`,
+    cuerpo:        `${etiquetaResponsable(asig)} ha finalizado la asignación${enTrabajo(asig)} con fotos${km}.${extra}`,
     url:           urlAsignacion(asig),
     tag:           `asig-${asig.id}-finalizada`,
     excluirUserId: asig.user_id,

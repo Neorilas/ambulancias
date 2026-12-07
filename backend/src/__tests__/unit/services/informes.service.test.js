@@ -422,7 +422,7 @@ describe('informes.service · jornadas por día (v39)', () => {
     expect(r.por_tecnico[0]).toMatchObject({
       minutos_asignacion: 1800, asignaciones_medidas: 1, minutos_en_evento: 1800, eventos_medidos: 1,
     });
-    expect(r.version).toBe(4);
+    expect(r.version).toBe(5);
   });
 
   it('la jornada que se cerró sola no suma; la que nadie inició, tampoco', async () => {
@@ -590,5 +590,74 @@ describe('informes.service · horas previstas del evento', () => {
     });
     const r = await inf.detalleTecnico('2026-09', 7, 1, AHORA);
     expect(r.servicios[0]).toMatchObject({ minutos_previstos: 150, previsto_sin_evento: false });
+  });
+});
+
+describe('informes.service · trabajos encadenados (v61)', () => {
+  // Raíz 06:00-14:00 (evento 3 h: 07:00-10:00), asignación 06:05→14:00 = 7h55.
+  // Tramo (traslado) 11:00-12:00 previsto, evento 1 h real, finalizado con la raíz.
+  const raiz = (extra = {}) => asig({ id: 1, llegada_servicio_at: d('2026-09-10T07:00:00Z'),
+    fin_servicio_at: d('2026-09-10T10:00:00Z'), ...extra });
+  const tramo = (extra = {}) => asig({ id: 2, tramo_de: 1, tramo_de_identificador: 'TRB-0001',
+    fecha_inicio: d('2026-09-10T11:00:00Z'), fecha_fin: d('2026-09-10T12:00:00Z'),
+    inicio_real_at: d('2026-09-10T11:00:00Z'), llegada_servicio_at: d('2026-09-10T11:00:00Z'),
+    fin_servicio_at: d('2026-09-10T12:00:00Z'), finalizado_at: d('2026-09-10T14:00:00Z'), ...extra });
+  const miembros = [
+    { asignacion_id: 1, user_id: 7, rol: 'responsable', nombre: 'Ana', apellidos: 'Ruiz' },
+    { asignacion_id: 2, user_id: 7, rol: 'responsable', nombre: 'Ana', apellidos: 'Ruiz' },
+  ];
+
+  it('la asignación es la de la raíz y el evento suma el de cada trabajo, sin cierres ni sin_finalizar del tramo', async () => {
+    bd({ asignaciones: [raiz(), tramo()], miembros });
+    const r = await inf.calcularInforme('2026-09', AHORA);
+    const t = r.por_tecnico.find(x => x.user_id === 7);
+    expect(t).toMatchObject({
+      minutos_asignacion: 475, asignaciones_medidas: 1,         // solo la raíz: 7h55
+      minutos_en_evento: 240, eventos_medidos: 2,               // 3 h + 1 h
+      asignaciones_sin_finalizar: 0,
+    });
+    expect(r.resumen).toMatchObject({ servicios: 2, finalizados: 1, cierres_tardios: 0, cierres_anticipados: 0 });
+    expect(r.version).toBe(5);
+  });
+
+  it('el tramo sin «Inicio evento» y con la raíz ya cerrada sale sin_iniciar y sin horas de evento', async () => {
+    bd({ asignaciones: [raiz(), tramo({ inicio_real_at: null, llegada_servicio_at: null, fin_servicio_at: null })], miembros });
+    const r = await inf.calcularInforme('2026-09', AHORA);
+    expect(r.resumen.sin_iniciar).toBe(1);
+    const t = r.por_tecnico.find(x => x.user_id === 7);
+    expect(t.minutos_en_evento).toBe(180);
+    expect(t.eventos_medidos).toBe(1);
+  });
+
+  it('inicio tardío del tramo: su llegada contra la hora prevista de su evento (al responsable)', async () => {
+    bd({ asignaciones: [raiz(), tramo({ inicio_real_at: d('2026-09-10T11:40:00Z'),
+      llegada_servicio_at: d('2026-09-10T11:40:00Z') })], miembros });
+    const r = await inf.calcularInforme('2026-09', AHORA);
+    expect(r.resumen.inicios_tardios).toBe(1);
+  });
+
+  it('el detalle trae tramo_de y sus avisos no incluyen sin_inicio_evento ni cierres', async () => {
+    query.mockReset();
+    query.mockImplementation(async (sql) => {
+      if (sql.includes('FROM users')) return [[{ id: 7, nombre: 'Ana', apellidos: 'Ruiz' }]];
+      if (sql.includes('FROM asignacion_usuarios au')) {
+        return [[
+          { ...raiz({ fecha_inicio: d('2026-10-05T06:00:00Z'), fecha_fin: d('2026-10-05T14:00:00Z'),
+              inicio_real_at: d('2026-10-05T06:05:00Z'), llegada_servicio_at: d('2026-10-05T07:00:00Z'),
+              fin_servicio_at: d('2026-10-05T10:00:00Z'), finalizado_at: d('2026-10-05T14:00:00Z') }),
+            rol: 'responsable', revisar_fin_evento: null, trabajo_id: null },
+          { ...tramo({ fecha_inicio: d('2026-10-05T11:00:00Z'), fecha_fin: d('2026-10-05T12:00:00Z'),
+              inicio_real_at: d('2026-10-05T11:00:00Z'), llegada_servicio_at: d('2026-10-05T11:00:00Z'),
+              fin_servicio_at: d('2026-10-05T12:00:00Z'), finalizado_at: d('2026-10-05T14:00:00Z') }),
+            rol: 'responsable', revisar_fin_evento: null, trabajo_id: null },
+        ]];
+      }
+      return [[]];
+    });
+    const r = await inf.detalleTecnico('2026-10', 7, 1, new Date('2026-10-11T10:00:00Z'));
+    const [a, b] = r.servicios;
+    expect(a).toMatchObject({ tramo_de: null, minutos_asignacion: 475, minutos_en_evento: 180 });
+    expect(b).toMatchObject({ tramo_de: 1, tramo_de_identificador: 'TRB-0001', minutos_asignacion: null, minutos_en_evento: 60 });
+    expect(b.avisos).toEqual([]);
   });
 });

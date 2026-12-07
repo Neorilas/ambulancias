@@ -115,7 +115,7 @@ function trabajoConAsignaciones({ trabajo = {}, asignaciones, miembros, fotosAsi
 
 /** Conexión de transacción que registra lo que ejecuta. */
 function conexion({ estados = [], asignaciones = [], insertId = 500,
-                    estadoTrabajo = 'programado', numCoordinadores = 0 } = {}) {
+                    estadoTrabajo = 'programado', numCoordinadores = 0, raizEstado = 'activa' } = {}) {
   const ejecutadas = [];
   const conn = {
     execute: jest.fn(async (sql, params) => {
@@ -126,6 +126,10 @@ function conexion({ estados = [], asignaciones = [], insertId = 500,
         return [[{ id: params[0], estado: estadoTrabajo }]];
       }
       if (sql.includes('COUNT(*) AS n FROM trabajo_coordinadores')) return [[{ n: numCoordinadores }]];
+      // Alta de un tramo (v61): la raíz bloqueada
+      if (sql.startsWith('SELECT id, estado FROM asignaciones_libres WHERE id = ?')) {
+        return [raizEstado ? [{ id: params[0], estado: raizEstado }] : []];
+      }
       if (sql.includes('FROM asignaciones_libres WHERE trabajo_id')) {
         return [asignaciones.map(e => ({ estado: e, borrada: 0 }))];
       }
@@ -442,7 +446,10 @@ describe('trabajos.controller', () => {
         const [sql, params] = query.mock.calls[1];
         const plano = sql.replace(/\s+/g, ' ');
         expect(plano).toContain("t.estado IN ('programado','activo','pendiente_cierre')");
-        expect(plano).toContain('GREATEST(t.fecha_fin, COALESCE( (SELECT MAX(af.fecha_fin) FROM asignaciones_libres af');
+        // Un tramo encadenado (v61) cuenta con el fin de su raíz
+        expect(plano).toContain('GREATEST(t.fecha_fin, COALESCE( (SELECT MAX(COALESCE(raiz.fecha_fin, af.fecha_fin)) FROM asignaciones_libres af LEFT JOIN asignaciones_libres raiz ON raiz.id = af.tramo_de');
+        expect(plano).toContain('t.trabajo_padre_id, tp.identificador AS trabajo_padre_identificador');
+        expect(plano).toContain('LEFT JOIN trabajos tp ON tp.id = t.trabajo_padre_id');
         expect(plano).toContain("af.estado <> 'cancelada'");
         expect(plano).toMatch(/END AS sin_cerrar_desde/);
         expect(plano).toMatch(/AS ambulancias_abiertas/);
@@ -1376,7 +1383,142 @@ describe('trabajos.controller', () => {
   });
 
   // ── DELETE /trabajos/:id ───────────────────────────────────
+  // ── Trabajos encadenados (v61): el alta de un trabajo desde otro ──
+  describe('createTrabajo encadenado', () => {
+    const RAIZ_ID = 11;
+    const raizFila = (extra = {}) => ({
+      id: RAIZ_ID, trabajo_id: 10, user_id: 20, vehicle_id: 7, estado: 'activa', tramo_de: null,
+      fecha_inicio: new Date('2026-10-15T08:00:00Z'), fecha_fin: new Date('2026-10-15T20:00:00Z'),
+      trabajo_evento_inicio: new Date('2026-10-15T09:00:00Z'), trabajo_evento_fin: new Date('2026-10-15T12:00:00Z'),
+      trabajo_identificador: 'TRB-0001', trabajo_id_x: 10, num_tramos: 0, ...extra,
+    });
+    const hijo = (extra = {}) => ({
+      nombre: 'Traslado', tipo: 'cobertura_evento',
+      fecha_inicio: '2026-10-15 12:30:00', fecha_fin: '2026-10-15 13:30:00',
+      coordinador_user_id: 50, trabajo_padre_id: 10, encadenar_a: RAIZ_ID, vuelta_base: '2026-10-15 21:00:00',
+      asignaciones: [{ vehicle_id: 7, responsables: [20], personal: [30] }],
+      ...extra,
+    });
+    const reglas = ({ raiz = raizFila(), padre = [{ id: 10 }] } = {}) => [
+      ['SELECT id FROM trabajos WHERE id = ? AND deleted_at IS NULL', [padre]],
+      ['SELECT id FROM vehicles WHERE id IN', (params) => [params.map(id => ({ id }))]],
+      ['FROM users', (params) => [params.map(id => ({ id }))]],
+      ['trabajo_coordinador_apellidos', [[raiz]]],
+      ...trabajoBase(),
+    ];
+    const crear = async (cuerpo, { raizEstado, ...r } = {}) => {
+      bd(reglas(r));
+      const c = conexion({ insertId: 20, asignaciones: ['programada'], raizEstado });
+      const res = mockRes();
+      await createTrabajo(mockReq({ body: cuerpo, user: admin }), res, mockNext());
+      return { res, ...c };
+    };
+
+    it('con la misma ambulancia crea un tramo de la raíz, guarda el padre y el evento, y mueve la vuelta a base', async () => {
+      const { res, ejecutadas } = await crear(hijo());
+      expect(res.status).toHaveBeenCalledWith(201);
+      const insTrab = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
+      expect(insTrab.params.slice(8, 10)).toEqual(['2026-10-15 12:30:00', '2026-10-15 13:30:00']);
+      expect(insTrab.params[insTrab.params.length - 1]).toBe(10);
+      const insAsig = ejecutadas.find(e => e.sql.includes('INSERT INTO asignaciones_libres'));
+      expect(insAsig.sql).toContain('tramo_de');
+      expect(insAsig.params[7]).toBe(RAIZ_ID);
+      const mueve = ejecutadas.find(e => e.sql.startsWith('UPDATE asignaciones_libres SET fecha_fin = GREATEST(fecha_fin, ?)'));
+      expect(mueve.params).toEqual(['2026-10-15 21:00:00', RAIZ_ID]);
+      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'update_asignacion', entityId: RAIZ_ID,
+        details: expect.objectContaining({ cambios: { fecha_fin: '2026-10-15 21:00:00' } }) }));
+      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'create_trabajo', details: expect.objectContaining({ trabajo_padre: 10, tramo_de: RAIZ_ID }) }));
+      // la raíz se bloquea ANTES de insertar nada
+      const orden = ejecutadas.map(e => e.sql);
+      expect(orden.findIndex(q => q.startsWith('SELECT id, estado FROM asignaciones_libres WHERE id = ?')))
+        .toBeLessThan(orden.findIndex(q => q.includes('INSERT INTO trabajos')));
+    });
+
+    it('sin mover la vuelta si la que se manda no pasa de la actual', async () => {
+      const { ejecutadas } = await crear(hijo({ vuelta_base: '2026-10-15 19:00:00' }));
+      expect(ejecutadas.some(e => e.sql.startsWith('UPDATE asignaciones_libres SET fecha_fin = ?'))).toBe(false);
+    });
+
+    it('avisa (sin bloquear) si empieza antes de que acabe el evento anterior', async () => {
+      const { res } = await crear(hijo({ fecha_inicio: '2026-10-15 11:00:00', fecha_fin: '2026-10-15 13:30:00' }));
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(res._json.data.avisos_alta[0].avisos_encadenado[0]).toMatch(/solo puede haber un evento abierto/);
+    });
+
+    it('con otra ambulancia es un trabajo enlazado normal: sin tramo y con el padre guardado', async () => {
+      const { res, ejecutadas } = await crear(hijo({ asignaciones: [{ vehicle_id: 8, responsables: [20] }] }));
+      expect(res.status).toHaveBeenCalledWith(201);
+      const insAsig = ejecutadas.find(e => e.sql.includes('INSERT INTO asignaciones_libres'));
+      expect(insAsig.params[7]).toBeNull();
+      expect(ejecutadas.some(e => e.sql.includes('SELECT id, estado FROM asignaciones_libres WHERE id = ?'))).toBe(false);
+      expect(ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos')).params.slice(-1)).toEqual([10]);
+    });
+
+    it.each([
+      ['encadenar_a sin trabajo_padre_id', { trabajo_padre_id: undefined }, {}, 400, /necesita trabajo_padre_id/],
+      ['el padre no existe', {}, { padre: [] }, 404, /Trabajo/],
+      ['la raíz ya finalizada', {}, { raiz: raizFila({ estado: 'finalizada' }) }, 400, /ya ha vuelto/],
+      ['la raíz cancelada', {}, { raiz: raizFila({ estado: 'cancelada' }) }, 400, /cancelada/],
+      ['la raíz de solo personal', {}, { raiz: raizFila({ solo_personal: 1 }) }, 400, /solo personal/],
+      ['un trabajo de 24 h o más', { fecha_fin: '2026-10-16 12:30:00', vuelta_base: '2026-10-16 15:00:00' }, {}, 400, /de un día/],
+      ['empieza antes que la salida', { fecha_inicio: '2026-10-15 07:00:00', fecha_fin: '2026-10-15 07:30:00' }, {}, 400, /antes que la salida/],
+      ['la vuelta a base antes de su fin', { vuelta_base: '2026-10-15 13:00:00' }, {}, 400, /vuelta a base no puede ser anterior/],
+      ['con horario por días', { asignaciones: [{ vehicle_id: 7, responsables: [20], horario: [] }] }, {}, 400, /horario por días/],
+      ['acaba después de la vuelta y no se indica', { fecha_fin: '2026-10-15 22:00:00', vuelta_base: undefined }, {}, 400, /Indica la vuelta a base/],
+      ['otro trabajo como origen', { trabajo_padre_id: 77 }, { padre: [{ id: 77 }] }, 400, /no es del trabajo padre/],
+    ])('400/404: %s', async (_n, extra, opciones, status, mensaje) => {
+      const { res, ejecutadas } = await crear(hijo(extra), opciones);
+      expect(res.status).toHaveBeenCalledWith(status);
+      expect(res.json.mock.calls[0][0].message).toMatch(mensaje);
+      expect(ejecutadas.some(e => e.sql.includes('INSERT INTO trabajos'))).toBe(false);
+    });
+
+    it('409 si la raíz se cerró en el hueco, y no deja nada creado', async () => {
+      const { res } = await crear(hijo(), { raizEstado: 'finalizada' });
+      expect(res.status).toHaveBeenCalledWith(409);
+      expect(res._json.message).toMatch(/ya ha vuelto/);
+      expect(logAudit).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'create_trabajo' }));
+    });
+  });
+
+  describe('getTrabajo encadenado', () => {
+    it('trae el padre y los encadenados, y solo consulta hijos si los hay', async () => {
+      bd([
+        ...trabajoBase({ trabajo: { trabajo_padre_id: 9, padre_identificador: 'TRB-0009', padre_nombre: 'Cobertura', num_encadenados: 1 } }),
+        ['ORDER BY h.fecha_inicio, h.id', [[{ id: 12, identificador: 'TRB-0012', nombre: 'Traslado', tramo_de: 5, vehiculo_alias: 'UVI-1' }]]],
+      ]);
+      const res = mockRes();
+      await getTrabajo(mockReq({ params: { id: '1' }, user: admin }), res, mockNext());
+      const t = res._json.data;
+      expect(t.trabajo_padre).toEqual({ id: 9, identificador: 'TRB-0009', nombre: 'Cobertura' });
+      expect(t.encadenados).toEqual([expect.objectContaining({ id: 12, es_tramo: true })]);
+    });
+
+    it('sin hijos ni padre: no hace la consulta de hijos', async () => {
+      bd(trabajoBase());
+      const res = mockRes();
+      await getTrabajo(mockReq({ params: { id: '1' }, user: admin }), res, mockNext());
+      expect(res._json.data.trabajo_padre).toBeNull();
+      expect(res._json.data.encadenados).toEqual([]);
+      expect(query.mock.calls.some(([sql]) => sql.includes('ORDER BY h.fecha_inicio, h.id'))).toBe(false);
+    });
+  });
+
   describe('deleteTrabajo', () => {
+    it('400 si alguna de sus ambulancias lleva trabajos encadenados (v61)', async () => {
+      bd([['SELECT id, estado FROM trabajos', [[{ id: 1, estado: 'programado' }]]],
+          ['SELECT estado FROM asignaciones_libres', [[{ estado: 'programada' }]]],
+          ['JOIN asignaciones_libres tr ON tr.tramo_de = r.id', [[{ id: 5 }]]]]);
+      const { ejecutadas } = conexion({ asignaciones: ['programada'] });
+      const res = mockRes();
+      await deleteTrabajo(mockReq({ params: { id: '1' }, user: admin }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res._json.message).toMatch(/trabajos encadenados/);
+      expect(ejecutadas).toHaveLength(0);
+    });
+
     it('borrado lógico', async () => {
       bd([['SELECT id, estado FROM trabajos', [[{ id: 1, estado: 'programado' }]]]]);
       const { ejecutadas } = conexion();

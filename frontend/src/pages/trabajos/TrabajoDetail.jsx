@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, useLocation, Link } from 'react-router-dom';
 import { trabajosService } from '../../services/trabajos.service.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useFeatures } from '../../context/FeaturesContext.jsx';
@@ -22,6 +22,8 @@ import {
 import { etiquetaQuienLleva } from '../../utils/miembrosAsignacion.js';
 import TrabajoForm from './TrabajoForm.jsx';
 import AsignacionForm from '../asignaciones/AsignacionForm.jsx';
+import TrabajoEncadenadoForm from '../../components/trabajos/TrabajoEncadenadoForm.jsx';
+import { puedeEncadenar } from '../../utils/encadenados.js';
 import AsignacionDetalle from '../asignaciones/AsignacionDetalle.jsx';
 import { useVolver, usePanelEnUrl } from '../../hooks/useNavegacion.js';
 
@@ -98,6 +100,12 @@ function Ambulancia({ a, resaltada, onAbrir, refResaltada }) {
           {a.detalle && a.horario_propio && (
             <p className="text-xs text-neutral-500" data-testid="horario-propio">Con horario por días propio</p>
           )}
+          {/* Trabajo encadenado (v61): su ambulancia va dentro de otra salida */}
+          {a.detalle && a.tramo_de && (
+            <p className="text-xs text-primary-700" data-testid="va-dentro-de-la-salida">
+              Va dentro de la salida de {a.raiz_identificador || 'otro trabajo'}
+            </p>
+          )}
         </div>
         {a.detalle && (
           <span className={estadoVisible(a).clase}>{estadoVisible(a).texto}</span>
@@ -157,6 +165,8 @@ export default function TrabajoDetail() {
   const [confirmVolver,  setConfirmVolver]  = useState(false);
   const [volviendo,      setVolviendo]      = useState(false);
   const [otroTrabajo,    setOtroTrabajo]    = useState(false);
+  // Trabajo encadenado (v61): la ambulancia desde la que se encadena
+  const [encadenarDesde, setEncadenarDesde] = useState(null);
 
   // Se llega aquí recién creado desde el alta (`TrabajoList` o el «Añadir
   // otro trabajo» de esta misma ficha): el aviso deja encadenar otra alta sin
@@ -274,6 +284,14 @@ export default function TrabajoDetail() {
             <TipoBadge tipo={trabajo.tipo} />
           </div>
           <p className="text-neutral-500 text-sm mt-0.5 data">{trabajo.identificador}</p>
+          {trabajo.trabajo_padre && (
+            <p className="text-xs text-primary-700 mt-0.5" data-testid="encadenado-tras">
+              Encadenado tras{' '}
+              <Link to={`/trabajos/${trabajo.trabajo_padre.id}`} className="font-medium underline">
+                {trabajo.trabajo_padre.identificador}
+              </Link>
+            </p>
+          )}
         </div>
         <div className="flex flex-col sm:flex-row gap-2 shrink-0">
           {volverOfrecido && (
@@ -449,10 +467,39 @@ export default function TrabajoDetail() {
           </p>
         )}
         {ambulancias.map(a => (
-          <Ambulancia key={a.id} a={a} resaltada={a.id === resaltada} refResaltada={refResaltada}
-            onAbrir={() => abrirDetalle(a.id)} />
+          <div key={a.id} className="space-y-1">
+            <Ambulancia a={a} resaltada={a.id === resaltada} refResaltada={refResaltada}
+              onAbrir={() => abrirDetalle(a.id)} />
+            {gestion && !cerrado && puedeEncadenar(a) && (
+              <button type="button" onClick={() => setEncadenarDesde(a)} className="btn-ghost text-xs px-2 py-1"
+                data-testid={`encadenar-${a.id}`}>
+                + Trabajo encadenado
+              </button>
+            )}
+          </div>
         ))}
       </div>
+
+      {/* Trabajos encadenados (v61): los que cuelgan de este */}
+      {(trabajo.encadenados || []).length > 0 && (
+        <div className="card space-y-2" data-testid="trabajos-encadenados">
+          <h2 className="font-semibold text-neutral-900">Trabajos encadenados</h2>
+          <ul className="space-y-1">
+            {trabajo.encadenados.map(h => (
+              <li key={h.id} className="flex flex-wrap items-center gap-x-3 text-sm">
+                <Link to={`/trabajos/${h.id}`} className="font-medium text-primary-600 hover:underline">
+                  <span className="data">{h.identificador}</span> {h.nombre}
+                </Link>
+                <span className="text-xs text-neutral-500">
+                  {h.es_tramo ? `Misma salida (${h.vehiculo_alias || h.matricula})` : 'Otra salida'}
+                  {' · '}{formatDateTimeShort(h.evento_inicio || h.fecha_inicio)}
+                </span>
+                <EstadoBadge estado={h.estado} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {showEdit && (
         <TrabajoForm
@@ -464,6 +511,15 @@ export default function TrabajoDetail() {
 
       {otroTrabajo && (
         <TrabajoForm onSaved={irANuevo} onClose={() => setOtroTrabajo(false)} />
+      )}
+
+      {encadenarDesde && (
+        <TrabajoEncadenadoForm
+          trabajo={trabajo}
+          ambulancia={encadenarDesde}
+          onSaved={() => { setEncadenarDesde(null); load(); }}
+          onClose={() => setEncadenarDesde(null)}
+        />
       )}
 
       {nuevaAmbulancia && (

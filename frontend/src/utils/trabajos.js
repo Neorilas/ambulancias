@@ -292,6 +292,11 @@ export function misAmbulancias(trabajo) {
  */
 export function siguientePaso(a) {
   if (!a || a.estado === 'finalizada' || a.estado === 'cancelada') return null;
+  // Un trabajo encadenado (v61) solo marca su evento: nunca «Inicio de la asignación»
+  if (a.tramo_de) {
+    if (!a.llegada_servicio_at) return 'Inicio evento/servicio';
+    return a.fin_servicio_at ? 'Cierre con la salida' : 'Fin evento/servicio';
+  }
   if (!a.inicio_real_at) return 'Inicio de la asignación';
   if (a.revision_material?.inicio_pendiente) return 'Revisión de material';
   if (a.progreso_fotos && !a.progreso_fotos.inicio?.completo) return 'Fotos de inicio';
@@ -314,6 +319,11 @@ export function textoEstadoAmbulancia(a) {
     case 'finalizada': return 'Finalizada';
     case 'programada': return `Programada · empieza ${formatDateTimeShort(a.fecha_inicio)}`;
     default:
+      // Un trabajo encadenado (v61): va dentro de la salida de otra asignación
+      if (a.tramo_de) {
+        if (a.fin_servicio_at) return 'Evento terminado · cierra con la salida';
+        return a.llegada_servicio_at ? 'En el evento/servicio' : 'Sin iniciar';
+      }
       if (!a.inicio_real_at) return 'Sin iniciar';
       if (a.revision_material?.inicio_pendiente) return 'Iniciada · falta la revisión de material';
       if (a.progreso_fotos && !a.progreso_fotos.inicio?.completo) {
