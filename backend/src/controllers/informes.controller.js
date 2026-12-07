@@ -10,6 +10,7 @@ const informes = require('../services/informes.service');
 const { ahora } = require('../utils/fecha.utils');
 const logger = require('../utils/logger.utils');
 const { registrarErrorServidor } = require('../middleware/error.middleware');
+const { logAccesoSensible } = require('../services/auditoria.service');
 
 /**
  * GET /informes/mensual?mes=YYYY-MM
@@ -61,6 +62,8 @@ async function getDetalleTecnico(req, res) {
   try {
     const detalle = await informes.detalleTecnico(mes, userId, req.user.id, instante);
     if (!detalle) return error(res, 'Usuario no encontrado', 404);
+    // Horas y servicios de una persona: se apunta quién los mira (mapa §6.5)
+    logAccesoSensible(req, { action: 'ver_informe_tecnico', entityType: 'user', entityId: userId, details: { mes } });
     return success(res, detalle);
   } catch (err) {
     logger.error(`Informes: error en el detalle del usuario ${userId} de ${mes}: ${err.message}`);

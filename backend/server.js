@@ -325,6 +325,13 @@ async function startServer() {
   pasadaAnonimizacion();
   setInterval(pasadaAnonimizacion, 6 * 60 * 60 * 1000);
 
+  // Retención de registros: audit_logs a 24 meses (salvo las pruebas de
+  // borrado) e impersonaciones a 12 (mapa §6.5). Siempre encendida, cada 6 h.
+  const limpiezaRegistros = require('./src/services/limpiezaRegistros.service');
+  const pasadaRegistros = programable('limpieza_registros', () => limpiezaRegistros.purgarRegistros(ahora()));
+  pasadaRegistros();
+  setInterval(pasadaRegistros, 6 * 60 * 60 * 1000);
+
   // Chat: sella los chats de trabajos cerrados y borra los archivados hace
   // más de 7 días. Al arrancar y cada 15 min; con candado (programable).
   const chatService = require('./src/services/chat.service');

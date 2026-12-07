@@ -18,7 +18,10 @@ jest.mock('../../../services/cartrack.service', () => ({
   obtenerRecorrido: jest.fn(),
 }));
 
+jest.mock('../../../services/auditoria.service', () => ({ logAccesoSensible: jest.fn() }));
+
 const cartrack = require('../../../services/cartrack.service');
+const { logAccesoSensible } = require('../../../services/auditoria.service');
 const { getUbicaciones, getRecorrido, ventanaDelServicio } = require('../../../controllers/flota.controller');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 
@@ -255,6 +258,17 @@ describe('flota.controller · getRecorrido', () => {
     expect(res._json.data.estado).toBe('ok');
     expect(res._json.data.recorrido.tramos).toHaveLength(1);
     expect(res._json.data.recorrido.km).toBeGreaterThan(1);
+    // Ver el recorrido queda en la auditoría (deduplicado dentro del servicio)
+    expect(logAccesoSensible).toHaveBeenCalledWith(expect.anything(),
+      { action: 'ver_recorrido', entityType: 'asignacion', entityId: 7 });
+  });
+
+  it('una asignación que no existe no deja rastro', async () => {
+    logAccesoSensible.mockClear();
+    query.mockResolvedValueOnce([[]]);
+    const { res } = await pedir('99');
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(logAccesoSensible).not.toHaveBeenCalled();
   });
 
   it('una programada no llama a Cartrack', async () => {
