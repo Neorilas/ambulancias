@@ -1159,8 +1159,8 @@ salga un solo aviso.
   mira «pendiente» (contador, `listVehicles`, ficha de la asignación) sigue
   leyendo solo `repuesto_at IS NULL` y no hubo que tocarlo. En «Repuestos»
   sale «Descartado por X»; «Deshacer» (el mismo DELETE) pone la marca a 0.
-  **Trampa:** la ficha de la asignación sigue diciendo «Repuesto por X» en una
-  falta descartada (lee solo `repuesto_at`). Auditoría: `material_descartado`,
+  La ficha de la asignación (`ResumenRevisionMaterial`, con `descartado` de
+  `revisionesDe`) dice «Descartado por X el …» en gris (v10.10.2). Auditoría: `material_descartado`,
   `falta_material_descartada`.
 - **Faltas repetidas: se agrupan en el front** (`agruparFaltas` en
   `utils/reposicion.js`), no en el backend: la revisión de inicio y la de fin

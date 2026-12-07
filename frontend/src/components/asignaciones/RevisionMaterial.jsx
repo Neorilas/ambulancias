@@ -104,8 +104,8 @@ export default function RevisionMaterial({ valor, onChange, onProductos, mostrar
 /**
  * Lo ya guardado (solo lectura), para la ficha de la asignación y para el
  * asistente cuando la revisión ya está en el servidor.
- * `revision`: `{ faltan, nota, created_at, user, repuesto_at, repuesto_por, items: [{ nombre, presente }] }` o null.
- * Con faltas dice si ya se repuso (v51) o sigue pendiente; la revisión en sí no cambia.
+ * `revision`: `{ faltan, nota, created_at, user, repuesto_at, repuesto_por, descartado, items: [{ nombre, presente }] }` o null.
+ * Con faltas dice si ya se repuso (v51), se descartó (v59) o sigue pendiente; la revisión en sí no cambia.
  */
 export function ResumenRevisionMaterial({ revision, titulo }) {
   if (!revision) return null;
@@ -124,8 +124,8 @@ export function ResumenRevisionMaterial({ revision, titulo }) {
         </div>
       )}
       {faltan.length > 0 && (revision.repuesto_at ? (
-        <p className="text-sm text-ok-700 font-medium">
-          Repuesto{repuestoPor ? ` por ${repuestoPor}` : ''} el {formatDateTime(revision.repuesto_at)}
+        <p className={`text-sm font-medium ${revision.descartado ? 'text-neutral-600' : 'text-ok-700'}`}>
+          {revision.descartado ? 'Descartado' : 'Repuesto'}{repuestoPor ? ` por ${repuestoPor}` : ''} el {formatDateTime(revision.repuesto_at)}
         </p>
       ) : (
         <p className="text-sm text-warn-700 font-medium">Pendiente de reponer</p>

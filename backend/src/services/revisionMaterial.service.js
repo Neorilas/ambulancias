@@ -99,7 +99,7 @@ async function guardarRevision(conn, { asignacionId, momento, items, faltan, not
 async function revisionesDe(asignacionId) {
   const [cabeceras] = await query(
     `SELECT rm.id, rm.momento, rm.faltan, rm.nota, rm.created_at,
-            rm.repuesto_at,
+            rm.repuesto_at, rm.descartado,
             u.id AS user_id, u.nombre AS user_nombre, u.apellidos AS user_apellidos,
             rp.id AS rep_id, rp.nombre AS rep_nombre, rp.apellidos AS rep_apellidos
        FROM asignacion_revisiones_material rm
@@ -128,6 +128,8 @@ async function revisionesDe(asignacionId) {
       // v51: solo tiene sentido con faltas; NULL = pendiente de reponer
       repuesto_at: c.repuesto_at || null,
       repuesto_por: c.rep_id ? { id: c.rep_id, nombre: c.rep_nombre, apellidos: c.rep_apellidos } : null,
+      // v59: la alerta se quitó con «Descartar» (repuesto_at/_por dicen quién y cuándo)
+      descartado: !!c.descartado,
       items: (items || [])
         .filter(i => i.revision_id === c.id)
         .map(i => ({ producto_id: i.producto_id, nombre: i.nombre, presente: !!i.presente })),
