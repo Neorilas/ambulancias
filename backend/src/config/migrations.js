@@ -2064,15 +2064,17 @@ const TODAS_LAS_MIGRACIONES = [
     },
   },
 
-  // v57: anonimización de empleados dados de baja (hardening T1, §6.5 del
-  // mapa). `ultimo_acceso_at` lo escriben login y refresh (también lo usa T4);
+  // v58: anonimización de empleados dados de baja (hardening T1, §6.5 del
+  // mapa). `ultimo_acceso_at` es de la v57_sesiones_accesos (T4, la escriben
+  // login y refresh); se asegura aquí también por si esta rama se integra
+  // antes, porque la anonimización la lee (ensureColumn: no se repite);
   // `baja_at` lo escriben la baja y la desactivación (deleteUser/updateUser).
   // Las bajas que ya existían toman como fecha de baja `deleted_at` o, si solo
   // están desactivadas, `updated_at` (la última vez que se tocó la ficha: igual
   // o posterior a la desactivación, así que solo puede retrasar la
   // anonimización, nunca adelantarla). Idempotente.
   {
-    name: 'v57_anonimizacion',
+    name: 'v58_anonimizacion',
     description: 'users: ultimo_acceso_at, baja_at, aviso_anonimizar_at, conservar_hasta, anonimizado_at',
     async run() {
       for (const col of ['ultimo_acceso_at', 'baja_at', 'aviso_anonimizar_at', 'conservar_hasta', 'anonimizado_at']) {

@@ -2115,7 +2115,7 @@ La v40 borró las vistas, `access_admin` y `test_rol_api`, y pasó `app_features
 
 **Migraciones escritas pero sin aplicar (`PENDIENTES_DE_TANDA` en `migrations.js`).** Desde 2026-12-06 hay **dos**: `v56_retirar_flags_decididos` (borra de `app_features` los 13 flags retirados, §7; tanda 2 cuando no queden PWA anteriores a 10.1.3; el número 55 lo cogió otra sesión, `v55_permisos_bd`) y, la primera, **`v54_retirar_v25`, que está en el fichero pero fuera de `MIGRATIONS`**: la retirada del v25 va en dos tandas. Tanda 1, el código que ya no usa v25 (las tablas siguen en la BD, vacías y sin uso, y volver al commit anterior es un redeploy normal). Tanda 2, días después: quitarla de `PENDIENTES_DE_TANDA`, repetir antes en PRO el `COUNT` de lo que borra y desplegar. Motivo: con la v54 aplicada, el backend anterior da 500 en todo lo que aún leía esas tablas (y durante el deploy convive unos segundos con ella), y no hay vuelta atrás sin recrearlas a mano. Mientras tanto: ninguna migración nueva depende de la v54 (puede llevar un número mayor: el runner mira el nombre en `schema_migrations`, no el orden), y nada de código nuevo usa lo v25. `runMigrations(lista)` acepta otra lista solo para los tests (`TODAS_LAS_MIGRACIONES`).
 
-Última migración: **v57_anonimizacion** (`users`: `ultimo_acceso_at`, `baja_at`, `aviso_anonimizar_at`, `conservar_hasta`, `anonimizado_at`; §6.5; la v56 sigue escrita sin aplicar). Antes **v55_permisos_bd** (permisos en BD, §6.4; la v54 sigue escrita pero sin aplicar hasta la tanda 2; antes v53_chat, tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
+Última migración: **v58_anonimizacion** (`users`: `baja_at`, `aviso_anonimizar_at`, `conservar_hasta`, `anonimizado_at`, y asegura `ultimo_acceso_at` por si llega antes que la v57_sesiones_accesos de T4; §6.5; la v56 sigue escrita sin aplicar). Antes **v55_permisos_bd** (permisos en BD, §6.4; la v54 sigue escrita pero sin aplicar hasta la tanda 2; antes v53_chat, tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
 y no existe en el código.)
 
@@ -3589,7 +3589,7 @@ y `Sidebar.test.jsx` (perfil × ruta/entrada) fijan el reparto.
 - **Impersonación:** los permisos son los del impersonado (`auth.middleware` los
   lee de BD con el `sub` del token); el superadmin impersonando no es superadmin.
 
-### 6.5 Anonimización de empleados de baja (v57, 2026-12-07)
+### 6.5 Anonimización de empleados de baja (v58, 2026-12-07)
 
 Hardening T1 (RGPD 5.1.e: los borrados conservaban DNI, dirección, teléfono y
 email para siempre). Decisiones del usuario, todas a propósito:
@@ -3616,11 +3616,14 @@ email para siempre). Decisiones del usuario, todas a propósito:
   primer despliegue solo avisa. «Conservar» pone `conservar_hasta = +90 días`
   y quita el aviso (audita `conservar_datos_usuario`).
 
-Quién escribe cada columna: `ultimo_acceso_at` → `login` y `refresh`
-(`auth.controller`; T4 usa la misma, no otra); `baja_at` → `deleteUser` y
+Quién escribe cada columna: `ultimo_acceso_at` → `login` y `refresh` vía
+`sesiones.marcarUltimoAcceso` (T4, v57_sesiones_accesos; la v58 solo la
+asegura). Sin fecha (nadie ha entrado desde la v57) **no** cuenta como
+«inactivo»: la referencia cae en `baja_at`, y una cuenta de baja no puede
+entrar, así que en la práctica manda la baja; `baja_at` → `deleteUser` y
 `updateUser` al desactivar (`COALESCE`: no pisa una baja anterior); al
 reactivar se ponen a `NULL` `baja_at` y el aviso. La v57 rellenó las bajas que
-ya había con `COALESCE(deleted_at, updated_at)`: `updated_at` es ≥ la
+ya había (lo hace la v58) con `COALESCE(deleted_at, updated_at)`: `updated_at` es ≥ la
 desactivación real, así que solo puede retrasar, nunca adelantar.
 
 Trampas:
