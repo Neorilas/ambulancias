@@ -1,6 +1,6 @@
 'use strict';
 const { query } = require('../../../config/database');
-const { logAudit, logError } = require('../../../services/auditoria.service');
+const { logAudit, logError, logAccesoSensible, _olvidarAccesos, VENTANA_ACCESO_MS } = require('../../../services/auditoria.service');
 const { conContexto } = require('../../../utils/contextoPeticion.utils');
 
 describe('auditoria.service', () => {
@@ -77,6 +77,56 @@ describe('auditoria.service', () => {
       const params = query.mock.calls[0][1];
       expect(params[4]).toHaveLength(16000);
       expect(params[5]).toHaveLength(16000);
+    });
+  });
+
+  // Accesos a datos sensibles (mapa §6.5)
+  describe('logAccesoSensible', () => {
+    const req = { user: { id: 3, username: 'ana' }, ip: '1.2.3.4', headers: { 'user-agent': 'UA' } };
+    const acc = { action: 'ver_recorrido', entityType: 'asignacion', entityId: 7 };
+    beforeEach(() => { _olvidarAccesos(); query.mockResolvedValue([{}]); });
+
+    it('apunta el primero con quién, qué, IP y navegador', async () => {
+      expect(await logAccesoSensible(req, acc, 1000)).toBe(true);
+      const p = query.mock.calls[0][1];
+      expect(p.slice(0, 5)).toEqual([3, 'ana', 'ver_recorrido', 'asignacion', 7]);
+      expect(p.slice(6)).toEqual(['1.2.3.4', 'UA']);
+    });
+
+    it('el mismo acceso dentro de la hora no se repite; pasada la hora, sí', async () => {
+      await logAccesoSensible(req, acc, 0);
+      expect(await logAccesoSensible(req, acc, VENTANA_ACCESO_MS - 1)).toBe(false);
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(await logAccesoSensible(req, acc, VENTANA_ACCESO_MS)).toBe(true);
+      expect(query).toHaveBeenCalledTimes(2);
+    });
+
+    it('otro objeto u otra persona cuentan aparte', async () => {
+      await logAccesoSensible(req, acc, 0);
+      expect(await logAccesoSensible(req, { ...acc, entityId: 8 }, 1)).toBe(true);
+      expect(await logAccesoSensible({ ...req, user: { id: 4 } }, acc, 2)).toBe(true);
+      expect(query).toHaveBeenCalledTimes(3);
+    });
+
+    it('con la memoria llena tira lo caducado y sigue apuntando', async () => {
+      for (let i = 0; i < 5000; i++) await logAccesoSensible(req, { ...acc, entityId: i }, 0);
+      query.mockClear();
+      expect(await logAccesoSensible(req, { ...acc, entityId: 'nuevo' }, VENTANA_ACCESO_MS)).toBe(true);
+      // tras la limpieza, uno reciente vuelve a contar como nuevo pasada la hora
+      expect(await logAccesoSensible(req, { ...acc, entityId: 1 }, VENTANA_ACCESO_MS + 1)).toBe(true);
+      expect(query).toHaveBeenCalledTimes(2);
+    });
+
+    it('con la memoria llena de accesos recientes la vacía y sigue', async () => {
+      for (let i = 0; i < 5000; i++) await logAccesoSensible(req, { ...acc, entityId: i }, 10);
+      query.mockClear();
+      expect(await logAccesoSensible(req, { ...acc, entityId: 'otro' }, 20)).toBe(true);
+      expect(await logAccesoSensible(req, { ...acc, entityId: 1 }, 30)).toBe(true);
+    });
+
+    it('no lanza aunque falte el usuario o falle la BD', async () => {
+      query.mockRejectedValueOnce(new Error('x'));
+      expect(await logAccesoSensible({}, acc, 0)).toBe(true);
     });
   });
 });

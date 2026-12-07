@@ -67,4 +67,38 @@ async function logError({ method, url, statusCode, errorMessage, stackTrace, use
   }
 }
 
-module.exports = { logAudit, logError };
+// ── Accesos a datos sensibles (hardening T1, mapa §6.5) ────────────────────────
+// Ver el recorrido GPS de un servicio o el informe de un técnico se apunta en
+// la auditoría, pero como mucho UNA vez por hora por persona y objeto: el
+// recorrido de un servicio en curso se refresca cada minuto y llenaría la
+// tabla. El mapa es del proceso (con dos contenedores puede salir doble: da
+// igual, es un rastro, no un contador). Nunca lanza.
+const VENTANA_ACCESO_MS = 60 * 60 * 1000;
+const MAX_ACCESOS_RECORDADOS = 5000;
+const ultimosAccesos = new Map();
+
+async function logAccesoSensible(req, { action, entityType, entityId, details = null }, ahoraMs = Date.now()) {
+  try {
+    const clave = `${req.user?.id}:${action}:${entityId}`;
+    const previo = ultimosAccesos.get(clave);
+    if (previo !== undefined && ahoraMs - previo < VENTANA_ACCESO_MS) return false;
+    if (ultimosAccesos.size >= MAX_ACCESOS_RECORDADOS) {
+      for (const [k, t] of ultimosAccesos) if (ahoraMs - t >= VENTANA_ACCESO_MS) ultimosAccesos.delete(k);
+      if (ultimosAccesos.size >= MAX_ACCESOS_RECORDADOS) ultimosAccesos.clear();
+    }
+    ultimosAccesos.set(clave, ahoraMs);
+    await logAudit({
+      userId: req.user?.id, userInfo: req.user?.username, action, entityType, entityId,
+      details, ip: req.ip, userAgent: req.headers?.['user-agent'],
+    });
+    return true;
+  } catch (err) {
+    console.error('[AUDIT] Error en acceso sensible:', err.message);
+    return false;
+  }
+}
+
+/** Solo tests: vacía la memoria de accesos. */
+function _olvidarAccesos() { ultimosAccesos.clear(); }
+
+module.exports = { logAudit, logError, logAccesoSensible, _olvidarAccesos, VENTANA_ACCESO_MS };

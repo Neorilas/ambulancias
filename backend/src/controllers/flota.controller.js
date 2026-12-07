@@ -21,6 +21,7 @@ const { cruzarFlota, construirRecorrido, MINUTOS_SIN_SENAL } = require('../utils
 const { ahora, instanteUtc } = require('../utils/fecha.utils');
 const { normalizarMatricula } = require('../utils/matricula.utils');
 const { ORDEN_POR_NOMBRE }  = require('../services/vehiculos.service');
+const { logAccesoSensible } = require('../services/auditoria.service');
 
 /**
  * Nuestros vehículos con su asignación activa, si la tienen.
@@ -189,6 +190,9 @@ async function getRecorrido(req, res, next) {
     );
     const asig = rows[0];
     if (!asig) return notFound(res, 'Asignación');
+    // El recorrido dice dónde estuvo quien conducía: se apunta quién lo mira
+    // (una vez por hora, que en curso se refresca cada minuto; mapa §6.5).
+    logAccesoSensible(req, { action: 'ver_recorrido', entityType: 'asignacion', entityId: asig.id });
 
     const ventana = ventanaDelServicio(asig, ahora());
     const base = {

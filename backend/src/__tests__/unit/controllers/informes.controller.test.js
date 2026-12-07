@@ -9,10 +9,10 @@ jest.mock('../../../utils/fecha.utils', () => ({
   ahora: () => new Date('2026-09-27T10:00:00.000Z'),
 }));
 
-jest.mock('../../../services/auditoria.service', () => ({ logError: jest.fn() }));
+jest.mock('../../../services/auditoria.service', () => ({ logError: jest.fn(), logAccesoSensible: jest.fn() }));
 
 const informes = require('../../../services/informes.service');
-const { logError } = require('../../../services/auditoria.service');
+const { logError, logAccesoSensible } = require('../../../services/auditoria.service');
 const { getInformeMensual, getDetalleTecnico } = require('../../../controllers/informes.controller');
 const { mockReq, mockRes } = require('../../helpers/mockReqRes');
 
@@ -85,6 +85,8 @@ describe('informes.controller · getDetalleTecnico', () => {
     await getDetalleTecnico(mockReq({ params: { userId: '7' }, query: { mes: '2026-08' }, user: { id: 1 } }), res);
     expect(informes.detalleTecnico).toHaveBeenCalledWith('2026-08', 7, 1, expect.any(Date));
     expect(res.json.mock.calls[0][0].data.user_id).toBe(7);
+    expect(logAccesoSensible).toHaveBeenCalledWith(expect.anything(),
+      { action: 'ver_informe_tecnico', entityType: 'user', entityId: 7, details: { mes: '2026-08' } });
   });
 
   it('sin mes, el en curso', async () => {
@@ -100,8 +102,10 @@ describe('informes.controller · getDetalleTecnico', () => {
     }
     informes.detalleTecnico.mockResolvedValue(null);
     const res = mockRes();
+    logAccesoSensible.mockClear();
     await getDetalleTecnico(mockReq({ params: { userId: '99' }, query: {}, user: { id: 1 } }), res);
     expect(res.status).toHaveBeenCalledWith(404);
+    expect(logAccesoSensible).not.toHaveBeenCalled();
   });
 
   it('un mes futuro devuelve el detalle', async () => {

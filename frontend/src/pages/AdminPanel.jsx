@@ -51,6 +51,9 @@ const ACTION_TONE = {
   logout:              'bg-idle-500',
   // Borrado, pero automático y esperado: gris de sistema, no rojo de alarma.
   purga_retencion:     'bg-idle-500',
+  purga_registros:     'bg-idle-500',
+  ver_recorrido:       'bg-idle-500',
+  ver_informe_tecnico: 'bg-idle-500',
 };
 
 // Texto legible en español para cada acción registrada
@@ -99,6 +102,11 @@ const ACTION_LABEL = {
   impersonate_end:     'Volvió a su sesión',
   // La hace el sistema (user_info «sistema (retención)»); details.ids dice cuáles.
   purga_retencion:     'Purgó asignaciones antiguas',
+  // Retención de registros (mapa §6.5): auditoría a 24 meses, impersonaciones a 12
+  purga_registros:     'Purgó registros antiguos',
+  // Accesos a datos sensibles, como mucho uno por hora y persona (mapa §6.5)
+  ver_recorrido:       'Vio el recorrido GPS de un servicio',
+  ver_informe_tecnico: 'Vio el informe de un técnico',
   download_backup:     'Descargó un backup de la BD',
   create_factura:      'Subió una factura',
   delete_factura:      'Eliminó una factura',

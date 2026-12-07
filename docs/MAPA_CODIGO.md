@@ -82,8 +82,8 @@ saber cuáles ha cambiado de verdad (§2.5).
 
 #### Tareas programadas: candado y registro (v52, 2026-12-06)
 
-Las seis tareas de `server.js` —`auto_activar` (60 s), `limpieza_errores`
-(6 h), `anonimizacion_empleados` (6 h, §6.5), `buzon_facturas` (apagada por env), `retencion_asignaciones` (6 h, si
+Las siete tareas de `server.js` —`auto_activar` (60 s), `limpieza_errores`
+(6 h), `anonimizacion_empleados` y `limpieza_registros` (6 h, §6.5), `buzon_facturas` (apagada por env), `retencion_asignaciones` (6 h, si
 está encendida) y `chat_archivo` (15 min, §2.12)— pasan por `programable(nombre, fn)` de
 `services/tareasProgramadas.service.js`. Siguen dentro del proceso HTTP con
 `setInterval`, con su lógica y sus intervalos de siempre; el envoltorio añade:
@@ -231,6 +231,7 @@ de los listados, tres parámetros). El estado derivado vive en
 | `services/chat.service.js` | Todo el chat (§2.12): `accesoConversacion` (la ÚNICA puerta por conversación), abrir (get-or-create), `listar`, `mensajes`, `participantes`, `enviar`, `marcarLeido`, `noLeidos`, `difundir`, `archivarYPurgar` |
 | `services/avisosChat.service.js` | Push de mensajes y difusiones con agrupación por usuario (`chat_lecturas.push_at`, 5 min). **Nunca lanza** |
 | `services/anonimizacion.service.js` | Anonimiza a los empleados de baja a los 90 días sin entrar, con aviso push al superadmin 7 días antes y «Conservar» en `/admin`. Tarea `anonimizacion_empleados` (al arrancar y cada 6 h). Nunca lanza. Todo en **§6.5** |
+| `services/limpiezaRegistros.service.js` | Retención: `audit_logs` a 24 meses (salvo `purga_retencion`, `purga_registros` y `anonimizar_usuario`, que son la prueba de un borrado) e `impersonaciones` a 12. Tarea `limpieza_registros`, al arrancar y cada 6 h, siempre encendida. Nunca lanza. §6.5 |
 | `services/limpiezaErrores.service.js` | Purga de `error_logs`: los de la app (`cliente`) a 30 días, los del servidor a 180, por tandas de 5000. **Siempre encendida** (son logs, no datos del servicio; no depende del backup como la retención). `server.js` la lanza al arrancar y cada 6 h. Nunca lanza |
 | `services/informes.service.js` | Informe mensual (§2.7): `calcularInforme` (en vivo), `obtenerInforme` (archivado si lo hay, si no en vivo), `archivarMeses` (lo llama la retención antes de purgar; **lanza** si no puede guardar) y `detalleTecnico` (siempre en vivo; requiere `SQL_REVISAR_FIN_EVENTO` de `revisionFinEvento.service`) |
 | `services/lectorFacturas.service.js` | Lee el texto de un PDF de factura (`unpdf`, pdf.js sin dependencias nativas) y saca proveedor, número, fecha e importe para el paso 1 de la subida (§2.8). Heurístico: lo dudoso, null. **Nunca lanza** |
@@ -3636,7 +3637,7 @@ y `Sidebar.test.jsx` (perfil × ruta/entrada) fijan el reparto.
 - **Impersonación:** los permisos son los del impersonado (`auth.middleware` los
   lee de BD con el `sub` del token); el superadmin impersonando no es superadmin.
 
-### 6.5 Anonimización de empleados de baja (v58, 2026-12-07)
+### 6.5 Datos personales: anonimización de bajas, retención y rastro de accesos (v58, 2026-12-07)
 
 Hardening T1 (RGPD 5.1.e: los borrados conservaban DNI, dirección, teléfono y
 email para siempre). Decisiones del usuario, todas a propósito:
@@ -3688,6 +3689,28 @@ Trampas:
   de prueba activo sin entrar, admin, gestor, conservado, desactivado con
   acceso reciente → no se tocan; técnico borrado y enfermero desactivado →
   aviso en la 1.ª pasada, nada en la 2.ª, anonimizados en la de +8 días.
+
+**Retención de registros** (`services/limpiezaRegistros.service.js`, tarea
+`limpieza_registros` cada 6 h, mismos plazos por defecto que aceptó el
+usuario): `audit_logs` a **24 meses** e `impersonaciones` a **12** (desde
+`inicio_at`), por tandas de 5000, con el corte calculado en Node
+(`haceMeses`: mismo día del mes; un 31 cae en el último del mes corto). Nunca
+se borran `purga_retencion`, `purga_registros` ni `anonimizar_usuario`: sin
+ellas no se puede demostrar qué borró la retención (docs/BACKUPS.md §8). Cada
+pasada que borra algo deja un `purga_registros` con los recuentos y los cortes.
+Lo borrado sigue en los dumps de Drive mientras vivan.
+
+**Quién mira datos sensibles** (`logAccesoSensible` de
+`services/auditoria.service.js`): `GET /flota/recorrido/:asignacionId`
+apunta `ver_recorrido` (entity `asignacion`) y `GET /informes/tecnico/:userId`
+apunta `ver_informe_tecnico` (entity `user`, `details.mes`). Solo si existe
+(un 404 no deja rastro). Como mucho **una fila por hora** por persona, acción y
+objeto: el recorrido de un servicio en curso se refresca cada minuto. La
+memoria es un `Map` del proceso con tope de 5000 claves (al llenarse tira lo
+caducado, y si no basta lo vacía): con dos contenedores o tras un reinicio
+puede salir alguna fila de más, que es aceptable para un rastro. Las etiquetas
+están en `ACTION_LABEL` de `AdminPanel`. Un endpoint nuevo que enseñe
+ubicación, horas o datos personales de alguien debería llamarlo igual.
 
 
 ## 7. Feature flags
