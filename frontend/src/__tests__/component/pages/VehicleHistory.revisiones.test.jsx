@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -70,6 +70,13 @@ async function abrir(revisiones, { facturas = [], ruta = '/vehiculos/7?tab=revis
 }
 
 describe('VehicleHistory · pestaña Revisiones', () => {
+  // La ficha carga el popup con `lazy()`: el primer clic en «Subir factura»
+  // suspende hasta que vitest resuelve el import() dinámico, y eso va por RPC
+  // al proceso principal. Aislado tarda un suspiro; con la suite entera puede
+  // pasar del segundo y el popup aún no está. Precargarlo aquí deja el módulo
+  // en la caché, y el import() de la ficha se resuelve en microtareas.
+  beforeAll(() => import('../../../components/facturas/SubirFactura.jsx'));
+
   beforeEach(() => {
     vi.resetAllMocks();
     iniciarSesion(ADMIN);
@@ -259,7 +266,7 @@ describe('VehicleHistory · pestaña Revisiones', () => {
     const user = userEvent.setup({ delay: null });
     await abrir([REV], { facturas: [FACTURA_SUELTA] });
     await user.click(await screen.findByRole('button', { name: 'Subir factura' }));
-    expect(screen.getByText('popup factura · suelta')).toBeInTheDocument();
+    expect(await screen.findByText('popup factura · suelta')).toBeInTheDocument();
     expect(screen.getByText('proveedores: Otro Taller|Taller Pepe')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'cerrar popup' }));
     expect(screen.queryByText(/popup factura/)).not.toBeInTheDocument();
