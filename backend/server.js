@@ -88,7 +88,15 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   const { firmaValida } = require('./src/utils/firmaUploads.utils');
   let ultimoAviso = 0;
   app.use('/uploads', (req, res, next) => {
-    if (firmaValida(req.baseUrl + req.path, req.query.e, req.query.s)) return next();
+    let valida = false;
+    try {
+      valida = firmaValida(req.baseUrl + req.path, req.query.e, req.query.s);
+    } catch (err) {
+      // Sin JWT_ACCESS_SECRET no hay firma posible: que la marcha atrás
+      // (modo aviso) siga sirviendo en vez de dar 500 a todas las fotos.
+      logger.error(`Firma de /uploads: ${err.message}`);
+    }
+    if (valida) return next();
     if (process.env.UPLOADS_FIRMA === 'aviso') {
       if (Date.now() - ultimoAviso > 60_000) {
         ultimoAviso = Date.now();
@@ -96,7 +104,8 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
       }
       return next();
     }
-    return res.status(404).json({ success: false, message: `Ruta no encontrada: ${req.method} ${req.originalUrl}` });
+    // Sin eco de la URL: la query lleva la firma y acabaría en logs.
+    return res.status(404).json({ success: false, message: 'Ruta no encontrada' });
   });
 }
 app.use('/uploads', express.static(
