@@ -42,6 +42,32 @@ const sqls = () => query.mock.calls.map(c => c[0]);
 describe('chat.service', () => {
   beforeEach(() => { jest.clearAllMocks(); transaction.mockReset(); });
 
+  describe('preferencias: avisos de todos los chats (v63)', () => {
+    it('a quien no es Administración no le existe', async () => {
+      bd();
+      expect(await chat.preferencias(TECNICO)).toEqual({ disponible: false, avisos_todos: false });
+      expect(query).not.toHaveBeenCalled();
+    });
+
+    it('Administración lee su valor de users.avisos_chat_todos', async () => {
+      bd({ extra: (sql) => (/SELECT avisos_chat_todos FROM users/.test(sql) ? [[{ avisos_chat_todos: 1 }]] : null) });
+      expect(await chat.preferencias(GESTOR)).toEqual({ disponible: true, avisos_todos: true });
+    });
+
+    it('guardar actualiza solo la fila del propio usuario', async () => {
+      bd();
+      expect(await chat.guardarPreferencias(ADMIN, false)).toEqual({ disponible: true, avisos_todos: false });
+      expect(query).toHaveBeenCalledWith('UPDATE users SET avisos_chat_todos = ? WHERE id = ?', [0, 1]);
+    });
+
+    it('guardar: 403 impersonando o sin ser Administración, sin tocar la BD', async () => {
+      bd();
+      await expect(chat.guardarPreferencias({ ...ADMIN, impersonadoPor: 99 }, true)).rejects.toMatchObject({ status: 403 });
+      await expect(chat.guardarPreferencias(TECNICO, true)).rejects.toMatchObject({ status: 403 });
+      expect(query).not.toHaveBeenCalled();
+    });
+  });
+
   describe('limpiarTexto', () => {
     it('recorta, quita control menos \\n y valida 1..2000', () => {
       expect(chat.limpiarTexto('  hola\u0007 \r\nmundo \u0000 ')).toBe('hola \nmundo');

@@ -192,6 +192,8 @@ const ACCESO = {
   'POST /chat/conversaciones/:id/leido': ['controlador', 'chat.service.accesoConversacion'],
   'POST /chat/administracion/:userId/conversacion': ['denegada'],
   'POST /chat/difusiones':             ['denegada'],
+  'GET /chat/preferencias':            ['controlador', 'chat.service.preferencias: solo lo propio; sin chat_administracion, disponible: false'],
+  'PUT /chat/preferencias':            ['denegada'],
 };
 
 // Rol mínimo de las rutas `denegada` que no son de gestión (gestor o más).

@@ -18,6 +18,8 @@
  * POST /chat/conversaciones/:id/mensajes      201 { mensaje }
  * POST /chat/conversaciones/:id/leido         204
  * POST /chat/difusiones                       { destinatarios }
+ * GET  /chat/preferencias                     { disponible, avisos_todos }
+ * PUT  /chat/preferencias  { avisos_todos }   { disponible, avisos_todos } (Administración)
  */
 
 'use strict';
@@ -105,7 +107,20 @@ async function difundir(req, res) {
   } catch (err) { return fallo(res, err, 'difundir'); }
 }
 
+async function verPreferencias(req, res) {
+  try {
+    return success(res, await chat.preferencias(req.user));
+  } catch (err) { return fallo(res, err, 'preferencias'); }
+}
+
+async function cambiarPreferencias(req, res) {
+  try {
+    return success(res, await chat.guardarPreferencias(req.user, req.body.avisos_todos));
+  } catch (err) { return fallo(res, err, 'preferencias'); }
+}
+
 module.exports = {
+  verPreferencias, cambiarPreferencias,
   listarConversaciones, noLeidos, abrirTrabajo, abrirAdministracion,
   mensajes, participantes, enviar, leido, difundir,
 };

@@ -35,6 +35,21 @@ async function idsAdministracion() {
 }
 
 /**
+ * Administradores que han pedido en su perfil los avisos de TODOS los chats
+ * (`users.avisos_chat_todos`, v63). Solo cuenta si siguen teniendo el permiso
+ * `chat_administracion`: a quien se lo quitan no le llega nada aunque la
+ * columna siga a 1.
+ */
+async function idsAvisosTodos() {
+  const [rows] = await query(
+    `SELECT id FROM users
+      WHERE avisos_chat_todos = 1 AND activo = 1 AND deleted_at IS NULL`);
+  if (!rows.length) return [];
+  const admins = new Set((await idsAdministracion()).map(Number));
+  return rows.map(r => Number(r.id)).filter(id => admins.has(id));
+}
+
+/**
  * De los `userIds`, devuelve a quiénes toca avisar ahora y lo deja anotado
  * (`push_at = t`). Crea la fila de lectura de quien no la tenga.
  */
@@ -78,28 +93,47 @@ async function reclamarAviso(conversacionId, userIds, t) {
 async function avisarMensaje({ conv, trabajo, mensaje, autorId, autorNombre, comoAdministracion }) {
   try {
     let titulo; let cuerpo; let destinatarios;
+    // Admins con «avisos de todos los chats»: los que no recibirían este push
+    // por la regla normal (chat de un trabajo del que no son miembros, o la
+    // respuesta de otro admin en un chat individual). Su aviso lleva el nombre
+    // de quien escribe: «Administración» a secas no les diría nada.
+    let extra = [];
+    let tituloExtra; let cuerpoExtra;
     if (conv.tipo === 'trabajo') {
       destinatarios = await idsMiembrosTrabajo(conv.trabajo_id);
       titulo = trabajo?.nombre || 'Chat del trabajo';
       cuerpo = recortar(`${autorNombre}: ${mensaje.texto}`);
+      extra = await idsAvisosTodos();
+      tituloExtra = titulo; cuerpoExtra = cuerpo;
     } else if (comoAdministracion) {
       destinatarios = [conv.empleado_id];
       titulo = 'Administración';
       cuerpo = recortar(mensaje.texto);
+      extra = await idsAvisosTodos();
+      tituloExtra = 'Chat con Administración';
+      cuerpoExtra = recortar(`${autorNombre}: ${mensaje.texto}`);
     } else {
       destinatarios = await idsAdministracion();
       titulo = autorNombre;
       cuerpo = recortar(mensaje.texto);
     }
-    destinatarios = [...new Set(destinatarios)].filter(id => id !== autorId);
+    destinatarios = [...new Set(destinatarios.map(Number))].filter(id => id !== autorId);
+    const yaAvisados = new Set(destinatarios);
+    extra = extra.filter(id => id !== autorId && !yaAvisados.has(id));
 
     const t = ahora();
-    const avisar = await reclamarAviso(conv.id, destinatarios, t);
+    const avisar = await reclamarAviso(conv.id, [...destinatarios, ...extra], t);
     if (!avisar.length) return { enviados: 0, omitido: 'agrupado' };
 
-    return await push.notificarUsuarios(avisar, {
-      titulo, cuerpo, url: `/chat?c=${conv.id}`, tag: `chat-${conv.id}`,
-    });
+    const url = `/chat?c=${conv.id}`; const tag = `chat-${conv.id}`;
+    const deExtra = new Set(extra);
+    const normales = avisar.filter(id => !deExtra.has(id));
+    const extras = avisar.filter(id => deExtra.has(id));
+    const r1 = normales.length ? await push.notificarUsuarios(normales, { titulo, cuerpo, url, tag }) : null;
+    if (!extras.length) return r1;
+    const r2 = await push.notificarUsuarios(extras, { titulo: tituloExtra, cuerpo: cuerpoExtra, url, tag });
+    if (!r1) return r2;
+    return { ...r2, enviados: (r1?.enviados || 0) + (r2?.enviados || 0) };
   } catch (err) {
     logger.error(`Aviso de chat no enviado: ${err?.message || err}`);
     return { enviados: 0, omitido: 'error' };
@@ -119,4 +153,4 @@ async function avisarDifusion({ difusionId, userIds, texto }) {
   }
 }
 
-module.exports = { avisarMensaje, avisarDifusion, idsAdministracion, reclamarAviso, recortar };
+module.exports = { avisarMensaje, avisarDifusion, idsAdministracion, idsAvisosTodos, reclamarAviso, recortar };
