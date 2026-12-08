@@ -49,4 +49,9 @@ router.post('/conversaciones/:id/leido',
 router.post('/difusiones', requirePermission(PERMISSIONS.CHAT_ADMINISTRACION), chatLimiter, [texto],
   handleValidation, ctrl.difundir);
 
+// Preferencia «avisos de todos los chats» (Administración, v63)
+router.get('/preferencias', ctrl.verPreferencias);
+router.put('/preferencias', requirePermission(PERMISSIONS.CHAT_ADMINISTRACION),
+  [body('avisos_todos').isBoolean().toBoolean()], handleValidation, ctrl.cambiarPreferencias);
+
 module.exports = router;

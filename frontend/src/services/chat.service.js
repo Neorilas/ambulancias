@@ -80,6 +80,15 @@ export const chatService = {
     refrescarMenu();
   },
 
+  /** Preferencia «avisos de todos los chats» (Administración): `{ disponible, avisos_todos }`. */
+  preferencias() {
+    return api.get('/chat/preferencias').then(r => r.data.data);
+  },
+
+  guardarPreferencias(avisosTodos) {
+    return api.put('/chat/preferencias', { avisos_todos: !!avisosTodos }).then(r => r.data.data);
+  },
+
   /** Mensaje a todos los empleados → número de destinatarios. */
   difundir(texto) {
     return api.post('/chat/difusiones', { texto }).then(r => r.data.data.destinatarios);

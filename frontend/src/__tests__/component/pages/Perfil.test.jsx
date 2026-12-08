@@ -3,9 +3,10 @@ import { screen } from '@testing-library/react';
 
 vi.mock('../../../components/common/AvisosPush.jsx', () => ({ default: () => <p>avisos-push</p> }));
 vi.mock('../../../components/common/PermisoCamara.jsx', () => ({ default: () => <p>permiso-camara</p> }));
+vi.mock('../../../components/chat/AvisosChatTodos.jsx', () => ({ default: () => <p>avisos-chat</p> }));
 
 import { PREFIJO } from '../../../utils/sessionStorage.js';
-import { iniciarSesion, TECNICO } from '../../helpers/sesion.js';
+import { iniciarSesion, TECNICO, ADMIN } from '../../helpers/sesion.js';
 import { montar } from '../../helpers/montar.jsx';
 import Perfil from '../../../pages/Perfil.jsx';
 
@@ -39,5 +40,23 @@ describe('Perfil', () => {
     expect(await screen.findByText(/no se gestionan mientras ves la app como otro usuario/)).toBeInTheDocument();
     expect(screen.queryByText('avisos-push')).not.toBeInTheDocument();
     expect(screen.getByText('permiso-camara')).toBeInTheDocument();
+  });
+
+  it('«Avisos del chat» solo para Administración y nunca impersonando', async () => {
+    iniciarSesion(TECNICO);
+    const { unmount } = montar(<Perfil />);
+    await screen.findByText('permiso-camara');
+    expect(screen.queryByText('avisos-chat')).not.toBeInTheDocument();
+    unmount();
+
+    iniciarSesion(ADMIN);
+    const m = montar(<Perfil />);
+    expect(await screen.findByText('avisos-chat')).toBeInTheDocument();
+    m.unmount();
+
+    localStorage.setItem(PREFIJO + 'impersonacion', JSON.stringify({ id: 4, expira: Date.now() + 60000 }));
+    montar(<Perfil />);
+    await screen.findByText('permiso-camara');
+    expect(screen.queryByText('avisos-chat')).not.toBeInTheDocument();
   });
 });

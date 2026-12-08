@@ -672,8 +672,29 @@ async function archivarYPurgar(t = ahora()) {
   return res;
 }
 
+/**
+ * Preferencia «avisos de todos los chats» del propio usuario (v63). Solo
+ * Administración la tiene: a los demás les llega el push de sus chats y nada
+ * más, así que para ellos no existe (`disponible: false`).
+ */
+async function preferencias(user) {
+  if (!esAdministracion(user)) return { disponible: false, avisos_todos: false };
+  const [rows] = await query('SELECT avisos_chat_todos FROM users WHERE id = ?', [user.id]);
+  return { disponible: true, avisos_todos: !!rows[0]?.avisos_chat_todos };
+}
+
+/** Cambia la preferencia. 403 impersonando (es del superadmin, no del otro). */
+async function guardarPreferencias(user, avisosTodos) {
+  if (user.impersonadoPor) {
+    throw new ChatError(403, 'No se cambian los avisos mientras ves la app como otro usuario');
+  }
+  if (!esAdministracion(user)) throw new ChatError(403, 'Solo para Administración');
+  await query('UPDATE users SET avisos_chat_todos = ? WHERE id = ?', [avisosTodos ? 1 : 0, user.id]);
+  return { disponible: true, avisos_todos: !!avisosTodos };
+}
+
 module.exports = {
-  ChatError,
+  ChatError, preferencias, guardarPreferencias,
   esAdministracion, limpiarTexto, autorVisible,
   accesoConversacion, abrirDeTrabajo, abrirAdministracion,
   listar, mensajes, participantes, enviar, marcarLeido, noLeidos, difundir, archivarYPurgar,

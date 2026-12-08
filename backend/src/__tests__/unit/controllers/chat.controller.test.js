@@ -6,6 +6,7 @@ jest.mock('../../../services/chat.service', () => {
     ChatError,
     listar: jest.fn(), noLeidos: jest.fn(), abrirDeTrabajo: jest.fn(), abrirAdministracion: jest.fn(),
     mensajes: jest.fn(), participantes: jest.fn(), enviar: jest.fn(), marcarLeido: jest.fn(), difundir: jest.fn(),
+    preferencias: jest.fn(), guardarPreferencias: jest.fn(),
   };
 });
 jest.mock('../../../utils/logger.utils', () => ({ info: jest.fn(), error: jest.fn(), warn: jest.fn() }));
@@ -154,6 +155,28 @@ describe('chat.controller', () => {
     r = res();
     await ctrl.difundir(req({ body: { texto: 'hola' } }), r);
     expect(r.status).toHaveBeenCalledWith(403);
+  });
+
+  it('preferencias: ver y cambiar devuelven lo del servicio; ChatError con su código', async () => {
+    chat.preferencias.mockResolvedValue({ disponible: true, avisos_todos: true });
+    let r = res();
+    await ctrl.verPreferencias(req(), r);
+    expect(r.json.mock.calls[0][0].data).toEqual({ disponible: true, avisos_todos: true });
+
+    chat.guardarPreferencias.mockResolvedValueOnce({ disponible: true, avisos_todos: false })
+      .mockRejectedValueOnce(new chat.ChatError(403, 'no'));
+    r = res();
+    await ctrl.cambiarPreferencias(req({ body: { avisos_todos: false } }), r);
+    expect(chat.guardarPreferencias).toHaveBeenCalledWith(USER, false);
+    expect(r.json.mock.calls[0][0].data).toEqual({ disponible: true, avisos_todos: false });
+    r = res();
+    await ctrl.cambiarPreferencias(req({ body: { avisos_todos: true } }), r);
+    expect(r.status).toHaveBeenCalledWith(403);
+
+    chat.preferencias.mockRejectedValue(new Error('boom'));
+    r = res();
+    await ctrl.verPreferencias(req(), r);
+    expect(r.status).toHaveBeenCalledWith(500);
   });
 
   it('fallos inesperados en cualquier handler → 500', async () => {

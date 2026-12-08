@@ -17,9 +17,11 @@ const CONV_ADM = { id: 6, tipo: 'administracion', trabajo_id: null, empleado_id:
  * BD de push_at por usuario: simula el UPDATE que reclama (push_at NULL o
  * anterior al límite), un UPDATE por usuario con su affectedRows.
  */
-function bdLecturas(estado = {}) {
+function bdLecturas(estado = {}, { todos = [] } = {}) {
   query.mockReset();
   query.mockImplementation(async (sql, params) => {
+    // Admins con «avisos de todos los chats» (v63)
+    if (/avisos_chat_todos = 1/.test(sql)) return [todos.map(id => ({ id }))];
     // idsConPermiso(chat_administracion): usuarios activos con el permiso (EXISTS sobre user_roles)
     if (/FROM users u\s+WHERE u\.activo = 1 AND u\.deleted_at IS NULL AND EXISTS/.test(sql)) return [[{ id: 1 }, { id: 2 }]];
     if (/^\s*INSERT IGNORE INTO chat_lecturas/.test(sql)) {
@@ -93,6 +95,56 @@ describe('avisosChat.service', () => {
     const permisoSql = query.mock.calls.find(c => /FROM users u\s+WHERE u\.activo = 1/.test(c[0]));
     expect(permisoSql[0]).toContain("p_p.nombre = 'chat_administracion'");
     expect(permisoSql[0]).toContain("r_p.nombre = 'superadmin'");
+  });
+
+  describe('avisos de todos los chats (v63)', () => {
+    it('trabajo: el admin con el flag que no es miembro recibe el mismo aviso', async () => {
+      idsMiembrosTrabajo.mockResolvedValue([3, 4]);
+      bdLecturas({}, { todos: [1] });
+      await enviar();
+      const ids = push.notificarUsuarios.mock.calls.flatMap(c => c[0]).sort();
+      expect(ids).toEqual([1, 4]);
+      const aviso = push.notificarUsuarios.mock.calls.find(c => c[0].includes(1))[1];
+      expect(aviso).toEqual({ titulo: 'Rock FM', cuerpo: 'Ana Ruiz: quedamos a las 7', url: '/chat?c=5', tag: 'chat-5' });
+    });
+
+    it('trabajo: sin el permiso chat_administracion el flag no cuenta', async () => {
+      idsMiembrosTrabajo.mockResolvedValue([4]);
+      bdLecturas({}, { todos: [99] });
+      await enviar();
+      expect(push.notificarUsuarios.mock.calls.flatMap(c => c[0])).toEqual([4]);
+    });
+
+    it('trabajo: un admin con el flag que además es miembro recibe un solo aviso', async () => {
+      idsMiembrosTrabajo.mockResolvedValue([1, 4]);
+      bdLecturas({}, { todos: [1] });
+      await enviar();
+      expect(push.notificarUsuarios).toHaveBeenCalledTimes(1);
+      expect(push.notificarUsuarios.mock.calls[0][0].sort()).toEqual([1, 4]);
+    });
+
+    it('el autor con el flag no se avisa a sí mismo', async () => {
+      idsMiembrosTrabajo.mockResolvedValue([4]);
+      bdLecturas({}, { todos: [1] });
+      await enviar({ autorId: 1 });
+      expect(push.notificarUsuarios.mock.calls.flatMap(c => c[0])).toEqual([4]);
+    });
+
+    it('respuesta de Administración: los otros admins con el flag reciben el aviso con el nombre de quien contesta', async () => {
+      bdLecturas({}, { todos: [1, 2] });
+      const r = await avisos.avisarMensaje({ conv: CONV_ADM, mensaje: { texto: 'ok' }, autorId: 1, autorNombre: 'Marta Sanz', comoAdministracion: true });
+      expect(push.notificarUsuarios).toHaveBeenCalledTimes(2);
+      expect(push.notificarUsuarios.mock.calls[0]).toEqual([[10], expect.objectContaining({ titulo: 'Administración', cuerpo: 'ok' })]);
+      expect(push.notificarUsuarios.mock.calls[1]).toEqual([[2], { titulo: 'Chat con Administración', cuerpo: 'Marta Sanz: ok', url: '/chat?c=6', tag: 'chat-6' }]);
+      expect(r.enviados).toBe(2);
+    });
+
+    it('sin nadie con el flag no se pregunta por los permisos', async () => {
+      idsMiembrosTrabajo.mockResolvedValue([4]);
+      bdLecturas();
+      await enviar();
+      expect(query.mock.calls.some(c => /EXISTS/.test(c[0]))).toBe(false);
+    });
   });
 
   it('agrupa: un segundo mensaje a los 2 min no suena, a los 6 sí, y leer reabre el aviso', async () => {

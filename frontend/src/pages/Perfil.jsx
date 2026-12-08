@@ -3,7 +3,8 @@
  * Ficha del usuario que ha iniciado sesión.
  *
  * Nació para alojar «Avisos en este dispositivo»; desde v9.2.0 también
- * «Cámara de este dispositivo». Es lo único que aquí se toca: los datos
+ * «Cámara de este dispositivo», y desde v12.5.0 «Avisos del chat» para
+ * Administración. Es lo único que aquí se toca: los datos
  * personales los gestiona administración desde
  * Usuarios. Por eso el resto de la página es de solo lectura.
  */
@@ -12,9 +13,11 @@ import React from 'react';
 import { useAuth }      from '../context/AuthContext.jsx';
 import AvisosPush       from '../components/common/AvisosPush.jsx';
 import PermisoCamara    from '../components/common/PermisoCamara.jsx';
+import AvisosChatTodos  from '../components/chat/AvisosChatTodos.jsx';
+import { PERMISSIONS }  from '../utils/constants.js';
 
 export default function Perfil() {
-  const { user, impersonando } = useAuth();
+  const { user, impersonando, hasPermission } = useAuth();
 
   return (
     <div className="space-y-5 animate-fade-in">
@@ -81,6 +84,10 @@ export default function Perfil() {
       ) : (
         <AvisosPush />
       )}
+
+      {/* «Avisos del chat» (v63): preferencia del usuario, solo Administración.
+          Impersonando no: el backend rechaza cambiarla. */}
+      {!impersonando && hasPermission(PERMISSIONS.CHAT_ADMINISTRACION) && <AvisosChatTodos />}
     </div>
   );
 }

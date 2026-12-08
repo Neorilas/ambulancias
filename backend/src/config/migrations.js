@@ -2279,6 +2279,25 @@ const TODAS_LAS_MIGRACIONES = [
              COMMENT 'Comprobaciones al dejar la ambulancia en el cierre (v62)'`);
     },
   },
+
+  // Avisos de todos los chats (MAPA_CODIGO.md §2.12): preferencia del perfil
+  // de un administrador. Encendida de serie solo para fjtamayo (decisión del
+  // usuario, 2026-12-08); en una BD sin ese usuario el UPDATE no toca nada.
+  // El UPDATE va solo cuando se crea la columna: si alguien la apaga, un
+  // nuevo arranque no se la vuelve a encender.
+  {
+    name: 'v63_avisos_chat_todos',
+    description: 'users.avisos_chat_todos (push de todos los chats para administradores)',
+    async run() {
+      const creada = await ensureColumn('users', 'avisos_chat_todos',
+        `ALTER TABLE users
+           ADD COLUMN avisos_chat_todos TINYINT(1) NOT NULL DEFAULT 0
+             COMMENT 'Administración: recibir el push de todos los chats (v63)'`);
+      if (creada) {
+        await query(`UPDATE users SET avisos_chat_todos = 1 WHERE username = 'fjtamayo'`);
+      }
+    },
+  },
 ];
 
 // Los 13 flags que borra la v56 (todos menos `menu_chat`).
