@@ -2,8 +2,6 @@
 
 const { query } = require('../config/database');
 const { success } = require('../utils/response.utils');
-const { PERMISSIONS } = require('../config/constants');
-const { hasPermission } = require('../middleware/roles.middleware');
 
 async function listFeatures(req, res, next) {
   try {
@@ -42,20 +40,12 @@ async function toggleFeature(req, res, next) {
   } catch (err) { next(err); }
 }
 
-// Flags de secciones que el resto de la plantilla no debe saber que existen:
-// solo se le dan a quien tiene el permiso de esa sección (ver routes/facturas.routes.js).
-const FLAG_PERMISO = {
-  menu_facturas: PERMISSIONS.VER_FACTURAS,
-  menu_almacen:  PERMISSIONS.GESTIONAR_ALMACEN,
-};
-
 async function getActiveFeatures(req, res, next) {
   try {
     const [rows] = await query(
       'SELECT feature_key FROM app_features WHERE enabled = 1'
     );
-    const visible = (k) => !FLAG_PERMISO[k] || hasPermission(req.user, FLAG_PERMISO[k]);
-    return success(res, rows.map(r => r.feature_key).filter(visible));
+    return success(res, rows.map(r => r.feature_key));
   } catch (err) { next(err); }
 }
 

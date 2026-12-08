@@ -1602,8 +1602,7 @@ const TODAS_LAS_MIGRACIONES = [
           REFERENCES users (id) ON DELETE SET NULL
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
 
-      // Solo administración, y oculto para el resto como Facturas
-      // (FLAGS_OCULTOS de features.controller).
+      // Solo administración. El flag lo borra la v56 (flags retirados).
       await query(`INSERT IGNORE INTO app_features
                      (feature_key, label, description, category, enabled, display_order)
                    VALUES
@@ -2298,22 +2297,17 @@ const REPOSICION_PENDIENTE_DESDE = '2026-11-19T00:00:00Z';
 // ============================================================
 
 /**
- * Migraciones escritas pero que AÚN NO se aplican en ningún entorno.
+ * Migraciones escritas pero que AÚN NO se aplican en ningún entorno: una
+ * migración destructiva que el backend anterior aún lee va en dos tandas
+ * (tanda 1, el código que deja de usarlo; tanda 2, días después, sacarla de
+ * esta lista y desplegar tras repetir en PRO el COUNT de lo que borra).
+ * Mientras esté aquí, ninguna migración nueva puede depender de ella.
  *
- * v54 (retirar el modelo v25) va en dos tandas (decisión del 2026-12-06): con
- * la v54 aplicada, el backend anterior da 500 en todo lo que aún leía las
- * tablas v25 y ya no se puede volver al commit previo sin recrearlas a mano.
- * Tanda 1: el código que ya no usa v25, sin la v54 (las tablas siguen ahí,
- * vacías y sin uso; volver atrás es un redeploy normal). Tanda 2, días
- * después: quitar 'v54_retirar_v25' de esta lista y desplegar, tras repetir
- * en PRO el COUNT de lo que borra. Mientras tanto, ninguna migración nueva
- * puede depender de la v54, y el código nuevo no debe usar nada de lo v25.
- *
- * v56 (retirar los flags decididos): no se borran las filas hasta que no quede
- * ninguna PWA anterior a 10.1.3 en uso; la vieja lee esos flags y, sin ellos,
- * el personal se queda sin menú.
+ * Vacía desde el 2026-12-08: la v54 (retirar el modelo v25) y la v56 (retirar
+ * los flags decididos) salieron de aquí en su tanda 2, con PRO a 0 filas v25
+ * y sin PWA anteriores a 10.1.3 en el log. MAPA_CODIGO.md §5.
  */
-const PENDIENTES_DE_TANDA = new Set(['v54_retirar_v25', 'v56_retirar_flags_decididos']);
+const PENDIENTES_DE_TANDA = new Set();
 const MIGRATIONS = TODAS_LAS_MIGRACIONES.filter(m => !PENDIENTES_DE_TANDA.has(m.name));
 
 /**

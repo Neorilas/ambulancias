@@ -714,8 +714,9 @@ que existe. Por eso, en tres sitios:
   (`Ruta no encontrada: GET /api/v1/facturas`), no un 403 con «Requiere rol».
   Se audita igual (`access_denied`, `entity_type: ruta_oculta`). Un token
   caducado sigue dando 401: es lo que hace refrescar la sesión del admin.
-- **Flags:** `GET /features/active` no le devuelve `menu_facturas` a quien no
-  es administración (`FLAGS_OCULTOS` en `features.controller.js`).
+- **Flags:** ya no hay `menu_facturas` (retirado en la v56, §7); hasta la
+  tanda 2 (2026-12-08) `FLAGS_OCULTOS` lo escondía a quien no era
+  administración. Hoy `GET /features/active` devuelve lo activo sin filtrar.
 - **Frontend:** la página se carga con `lazy()` en su propio fichero
   (`Facturas-*.js`) y está en `globIgnores` del precache de la PWA: la descarga
   solo quien la abre. A quien no es administración `ProtectedRoute` lo manda a
@@ -726,7 +727,7 @@ que existe. Por eso, en tres sitios:
 - Test: clase **`oculta`** en `autorizacion-rutas.test.js`, probada con sin
   rol, técnico **y gestor** (404 idéntico al de una ruta inventada) y con
   administrador y superadmin (entran). Una sección nueva que deba ocultarse se
-  clasifica ahí y su flag va en `FLAGS_OCULTOS`.
+  clasifica ahí (no lleva flag: §7, regla de flags nuevos).
 
 El buzón de facturas está apagado (FACTURAS_BUZON_ACTIVO=0 por defecto): Google no adjunta el PDF y su API no da facturas de pospago, así que se suben a mano. Lo preparado para un proveedor que sí adjunte: columna origen y UNIQUE (proveedor, numero). → [Bitácora](BITACORA.md#por-que-no-se-sacan-facturas-de-la-api-de-google-ads)
 
@@ -931,7 +932,7 @@ Movimientos) que usaba la empresa desde junio de 2026.
 **Quién: solo administración, y oculto para el resto** (decisión del usuario,
 2026-11-18: «solo ha de ser visible por los administradores»). Mismo patrón que
 Facturas (§2.8), en los tres sitios: `ocultarSinPermiso` en
-`almacen.routes.js`, `menu_almacen` en `FLAGS_OCULTOS`, y `lazy()` +
+`almacen.routes.js` (el flag `menu_almacen` se retiró en la v56, §7), y `lazy()` +
 `globIgnores` (`Almacen-*.js`). El gestor recibe 404 y no ve el flag
 (comprobado en local).
 
@@ -1082,7 +1083,7 @@ antiguo al más nuevo y el usuario pidió invertirlo (2026-12-03, v8.1.1).
 
 **Quién:** administradores y gestores (y superadmin). Oculta para el resto
 (404, como Facturas, pero con el gestor dentro). Flag `menu_reposicion`
-(v48, encendido de serie), no está en `FLAGS_OCULTOS`.
+(v48), retirado en la v56 (§7): hoy solo decide el rol.
 
 **Cómo se sabe si hubo gasto: `asignaciones_libres.gasto_material` (v48)**,
 1/0, NULL sin cerrar. Lo pone `finalizarAsignacion` con
@@ -2376,9 +2377,9 @@ La v40 borró las vistas, `access_admin` y `test_rol_api`, y pasó `app_features
    renombrar una columna/tabla que el código viejo lee: primero un deploy que
    deje de usarla, después otro que la quite. Detalle en §9.
 
-**Migraciones escritas pero sin aplicar (`PENDIENTES_DE_TANDA` en `migrations.js`).** Desde 2026-12-06 hay **dos**: `v56_retirar_flags_decididos` (borra de `app_features` los 13 flags retirados, §7; tanda 2 cuando no queden PWA anteriores a 10.1.3; el número 55 lo cogió otra sesión, `v55_permisos_bd`) y, la primera, **`v54_retirar_v25`, que está en el fichero pero fuera de `MIGRATIONS`**: la retirada del v25 va en dos tandas. Tanda 1, el código que ya no usa v25 (las tablas siguen en la BD, vacías y sin uso, y volver al commit anterior es un redeploy normal). Tanda 2, días después: quitarla de `PENDIENTES_DE_TANDA`, repetir antes en PRO el `COUNT` de lo que borra y desplegar. Motivo: con la v54 aplicada, el backend anterior da 500 en todo lo que aún leía esas tablas (y durante el deploy convive unos segundos con ella), y no hay vuelta atrás sin recrearlas a mano. Mientras tanto: ninguna migración nueva depende de la v54 (puede llevar un número mayor: el runner mira el nombre en `schema_migrations`, no el orden), y nada de código nuevo usa lo v25. `runMigrations(lista)` acepta otra lista solo para los tests (`TODAS_LAS_MIGRACIONES`).
+**Migraciones en dos tandas (`PENDIENTES_DE_TANDA` en `migrations.js`).** Una migración destructiva que el backend en PRO aún lee se escribe y se deja en `PENDIENTES_DE_TANDA` (fuera de `MIGRATIONS`): tanda 1, el código que deja de usarlo; tanda 2, días después, repetir en PRO el `COUNT` de lo que borra, sacarla de la lista y desplegar. Motivo: durante el deploy el backend viejo convive unos segundos con la migración y, si leía lo borrado, da 500 sin vuelta atrás (MySQL no revierte DDL). Mientras una esté en la lista, ninguna migración nueva puede depender de ella (puede llevar número mayor: el runner mira el nombre en `schema_migrations`, no el orden). `runMigrations(lista)` acepta otra lista solo para los tests (`TODAS_LAS_MIGRACIONES`). **Hoy la lista está vacía**: `v54_retirar_v25` (tablas `trabajo_vehiculos`/`trabajo_vehiculo_responsables` y columnas `trabajos.activado_por/motivo_finalizacion_anticipada`, `vehicle_images.trabajo_id`, `vehicle_incidencias.trabajo_id`; lanza si encuentra datos) y `v56_retirar_flags_decididos` (los 13 flags de §7) se aplican desde la tanda 2 del 2026-12-08, comprobado antes en PRO: 0 filas v25 y solo PWA 12.4.0 en el log.
 
-Última migración: **v62_comprobaciones_fin** (`asignaciones_libres.comprobaciones_fin` JSON NULL, §3.3: «Al dejar la ambulancia»). Antes **v61_trabajos_encadenados** (`asignaciones_libres.tramo_de` y `trabajos.trabajo_padre_id`, con índice y FK `ON DELETE SET NULL`, §6.1). Antes **v60_medicacion** (catálogo, ubicaciones, lotes y movimientos de medicación; solo crea tablas, catálogo y ubicaciones, §2.13). Antes **v59_reposicion_descartar** (marca «descartado» en el gasto y en las faltas, §2.11). Antes **v58_anonimizacion** (`users`: `baja_at`, `aviso_anonimizar_at`, `conservar_hasta`, `anonimizado_at`, y asegura `ultimo_acceso_at` por si llega antes que la v57; §6.5). Antes, **v57_sesiones_accesos** (`users.ultimo_acceso_at` y `refresh_tokens.rotado_a`, §2.4 «Sesiones robadas»; la v56 sigue escrita sin aplicar). Antes **v55_permisos_bd** (permisos en BD, §6.4; la v54 sigue escrita pero sin aplicar hasta la tanda 2; antes v53_chat, tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
+Última migración: **v62_comprobaciones_fin** (`asignaciones_libres.comprobaciones_fin` JSON NULL, §3.3: «Al dejar la ambulancia»). Antes **v61_trabajos_encadenados** (`asignaciones_libres.tramo_de` y `trabajos.trabajo_padre_id`, con índice y FK `ON DELETE SET NULL`, §6.1). Antes **v60_medicacion** (catálogo, ubicaciones, lotes y movimientos de medicación; solo crea tablas, catálogo y ubicaciones, §2.13). Antes **v59_reposicion_descartar** (marca «descartado» en el gasto y en las faltas, §2.11). Antes **v58_anonimizacion** (`users`: `baja_at`, `aviso_anonimizar_at`, `conservar_hasta`, `anonimizado_at`, y asegura `ultimo_acceso_at` por si llega antes que la v57; §6.5). Antes, **v57_sesiones_accesos** (`users.ultimo_acceso_at` y `refresh_tokens.rotado_a`, §2.4 «Sesiones robadas»). Antes **v55_permisos_bd** (permisos en BD, §6.4; la v54 y la v56 se aplican desde la tanda 2 del 2026-12-08, §5; antes v53_chat, tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
 y no existe en el código.)
 
@@ -4044,15 +4045,13 @@ Porqués y trampas:
   el resto → `/mis-trabajos`. Ya no hay `/perfil` de reserva.
 - Si falla `GET /features/active`, la portada sigue enseñando «No se pudo
   cargar la configuración»; solo `/chat` rebota (el resto ya no lleva flag).
-- **La v56 va en dos tandas**, como la v54 (`PENDIENTES_DE_TANDA`, §5): la PWA
-  vieja que siga abierta en un móvil lee `menu_mis_trabajos`…; si las filas
-  desaparecen con ella en uso, el personal se queda sin menú. Tanda 1 (hecha):
-  el código no lee los flags, la v56 está escrita y NO se aplica, y
-  `FLAGS_OCULTOS` (`features.controller.js`) se queda para que una PWA vieja de
-  un gestor no reciba `menu_facturas`. Tanda 2 (días después, tras comprobar en
-  el log de PRO que no quedan PWA anteriores a 10.1.3): activar la v56 y quitar
-  `FLAGS_OCULTOS`. Entre tandas los interruptores retirados siguen en `/admin`
-  y tocarlos solo afecta a las PWA viejas.
+- **La v56 fue en dos tandas**, como la v54 (§5): una PWA vieja abierta lee
+  `menu_mis_trabajos`…, y sin las filas el personal se queda sin menú. Tanda 1
+  (2026-12-06): el código dejó de leerlos y `FLAGS_OCULTOS` siguió escondiendo
+  `menu_facturas`/`menu_almacen` a quien no era administración. Tanda 2
+  (2026-12-08, tras ver en el log de PRO solo PWA 12.4.0): la v56 se aplica y
+  `FLAGS_OCULTOS` desapareció; `GET /features/active` devuelve lo activo sin
+  filtrar (hoy, solo `menu_chat`).
 - Una BD nueva no necesita nada: `menu_chat` nace encendido (v53) y la v56
   borra el resto de lo que crearon v9…v48.
 - Ya rotos antes y fuera de alcance: `Reposicion.jsx` enlaza a

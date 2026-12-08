@@ -76,25 +76,11 @@ describe('features.controller', () => {
       expect(res._json.data).toEqual(['menu_vehiculos', 'menu_mis_asignaciones']);
     });
 
-    it('menu_facturas y menu_almacen solo se le enseñan a quien tiene su permiso: para el resto no existen', async () => {
-      const filas = [[{ feature_key: 'menu_vehiculos' }, { feature_key: 'menu_facturas' }, { feature_key: 'menu_almacen' }]];
-      const pedir = async (roles) => {
-        query.mockResolvedValueOnce(filas);
-        const res = mockRes();
-        await getActiveFeatures(mockReq({ user: { id: 9, roles, permissions: permisosDe(roles) } }), res, mockNext());
-        return res._json.data;
-      };
-      const TODOS = ['menu_vehiculos', 'menu_facturas', 'menu_almacen'];
-      expect(await pedir(['administrador'])).toEqual(TODOS);
-      expect(await pedir(['superadmin'])).toEqual(TODOS);
-      expect(await pedir(['gestor'])).toEqual(['menu_vehiculos']);
-      expect(await pedir(['tecnico'])).toEqual(['menu_vehiculos']);
-      expect(await pedir([])).toEqual(['menu_vehiculos']);
-      // El permiso suelto basta, sin el nombre del rol
-      query.mockResolvedValueOnce(filas);
+    it('ya no filtra por permiso (tanda 2 de la v56): devuelve lo activo a cualquiera', async () => {
+      query.mockResolvedValueOnce([[{ feature_key: 'menu_chat' }]]);
       const res = mockRes();
-      await getActiveFeatures(mockReq({ user: { id: 9, roles: ['contable'], permissions: ['ver_facturas'] } }), res, mockNext());
-      expect(res._json.data).toEqual(['menu_vehiculos', 'menu_facturas']);
+      await getActiveFeatures(mockReq({ user: { id: 9, roles: ['tecnico'], permissions: permisosDe(['tecnico']) } }), res, mockNext());
+      expect(res._json.data).toEqual(['menu_chat']);
     });
 
     it('sin ninguna activa devuelve una lista vacía', async () => {
