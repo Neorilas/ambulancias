@@ -2,8 +2,11 @@
 
 > Estado a 2026-10-12: **instalado y en verde en PRO desde el 2026-10-01**
 > (cron a las 02:00 UTC; la primera pasada subió 639 fotos y el dump). **La
-> retención (§8) sigue apagada.** Falta: el aviso de healthchecks.io (§3),
-> encender la retención y la descarga semanal del dump al PC (§2.1). Lo que hay
+> retención (§8) está encendida en PRO a 9 meses desde el 2026-12-08** (copia
+> del `.env` previo en `.env.antes-retencion-2026-12-08`); la asignación más
+> antigua era de septiembre de 2026, así que no purga nada hasta junio de 2027.
+> Falta: el aviso de healthchecks.io (§3) y la descarga semanal del dump al PC
+> (§2.1). Lo que hay
 > en el cron del Hetzner con nombre `maraya-pg-backup` es de otro proyecto y no
 > toca ambulancia.
 >

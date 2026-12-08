@@ -671,10 +671,14 @@ completo de cada mes cerrado que no tenga fila. **Si falla, la pasada no purga
 nada** (`bloqueada: true` en el resultado y un error en el log). Una fila
 escrita no se recalcula nunca, y `obtenerInforme` la prefiere al cálculo en
 vivo. Trampas:
-- Se archiva un mes **solo cuando la retención va a tocarlo**, no cada mes. Con
-  la retención apagada (hoy) la tabla está vacía, y es lo correcto.
-- La retención está apagada en todos los entornos, así que ningún mes está a
-  medio purgar. Si alguna vez se purgara sin este código, el primer archivo de
+- Se archiva un mes **solo cuando la retención va a tocarlo**, no cada mes.
+  Hasta la primera purga la tabla está vacía, y es lo correcto.
+- La retención está **encendida en PRO a 9 meses desde el 2026-12-08** (en local
+  y PRE, apagada). La asignación más antigua de PRO era de 2026-09, así que la
+  primera purga llega hacia junio de 2027 y hasta entonces ningún mes está a
+  medio purgar. Antes de esa fecha, confirmar si el fichaje de la app es el
+  registro de jornada oficial (art. 34.9 ET: 4 años): la purga se lleva las
+  jornadas del servidor y solo quedan en los dumps de Drive. Si alguna vez se purgara sin este código, el primer archivo de
   ese mes ya saldría incompleto.
 - `datos` lleva `version` (`VERSION_INFORME`). Si cambia la forma del JSON,
   se sube la versión y el frontend tiene que tolerar la vieja: un campo que
@@ -4376,6 +4380,16 @@ Local: `docker-compose.local.yml` (MySQL en **3307**),
 `npm run local:db`, `seed:local`, y los comandos `/local`, `/verifica`,
 `/a-pro`. Detalle en `docs/ENTORNOS.md` y `docs/LOCAL.md`.
 
+**Dependencias y Dependabot** (`.github/dependabot.yml`, rutina en
+`docs/DEPENDENCIAS.md`). Las actualizaciones de versión llegan los lunes contra
+`develop`, agrupadas; las de seguridad, siempre contra `master`. **Trampa: sus
+PR no se mergean desde GitHub.** Las de seguridad desplegarían a producción sin
+`/verifica`. Además, Dependabot escribe el `package-lock.json` del frontend con
+otro npm, se come `lightningcss*` y el `npm ci` del deploy se cae. Se
+reproducen en develop con `npx -y npm@10 update …` y luego se cierran.
+Quedan abiertas a propósito las alertas de `glob`/`minimatch` (las traen
+`workbox-build` y `jest`, solo desarrollo; el porqué está en el doc).
+
 ## 10. Documentación existente
 
 | Doc | Para qué |
@@ -4387,6 +4401,7 @@ Local: `docker-compose.local.yml` (MySQL en **3307**),
 | `docs/guia-uso/` | Guías de uso en HTML/PNG para el personal. **Solo en local** (`.gitignore` desde 2026-10-12): no son código y pesan |
 | `docs/ENTORNOS.md`, `docs/LOCAL.md` | Despliegue y entorno local |
 | `docs/BACKUPS.md` | Backup de BD y fotos: instalación, vigilancia, prueba de restauración y restauración |
+| `docs/DEPENDENCIAS.md` | Dependabot y la rutina semanal para subir dependencias sin romper el deploy |
 | `docs/FLUJO_SERVICIO.md` | Rediseño inicio → jornada → cierre |
 | `docs/API.md`, `docs/README.md`, `docs/DEPLOY.md` | Legado; `DEPLOY.md` está obsoleto (nginx+PM2) |
 | `docs/AUDITORIA_SEGURIDAD.md` | Informe de seguridad (no se commitea, repo público) |

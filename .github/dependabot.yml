@@ -1,0 +1,61 @@
+# Dependabot — qué vigila y cómo abre las PR.
+# La rutina para atenderlas está en docs/DEPENDENCIAS.md. Resumen: las PR
+# NO se mergean desde GitHub; se reproducen en develop con npm 10.
+#
+# - Actualizaciones de versión: semanales, contra develop, agrupadas en una PR
+#   por carpeta y tipo (producción / desarrollo). Las mayores van sueltas.
+# - Actualizaciones de seguridad: GitHub las abre SIEMPRE contra master (la
+#   rama por defecto), una por paquete: con target-branch puesto, nada de
+#   esta configuración (grupos incluidos) se aplica a ellas.
+# - frontend/scripts/publicador/ no tiene actualizaciones de versión: se va a
+#   retirar. Sus alertas de seguridad siguen llegando.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /frontend
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Madrid
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      produccion:
+        dependency-type: production
+        update-types: [minor, patch]
+      desarrollo:
+        dependency-type: development
+        update-types: [minor, patch]
+
+  - package-ecosystem: npm
+    directory: /backend
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Madrid
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      produccion:
+        dependency-type: production
+        update-types: [minor, patch]
+      desarrollo:
+        dependency-type: development
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: chore(ci)
+    groups:
+      acciones:
+        patterns: ["*"]
