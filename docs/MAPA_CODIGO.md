@@ -4380,6 +4380,16 @@ Local: `docker-compose.local.yml` (MySQL en **3307**),
 `npm run local:db`, `seed:local`, y los comandos `/local`, `/verifica`,
 `/a-pro`. Detalle en `docs/ENTORNOS.md` y `docs/LOCAL.md`.
 
+**Dependencias y Dependabot** (`.github/dependabot.yml`, rutina en
+`docs/DEPENDENCIAS.md`). Las actualizaciones de versión llegan los lunes contra
+`develop`, agrupadas; las de seguridad, siempre contra `master`. **Trampa: sus
+PR no se mergean desde GitHub.** Las de seguridad desplegarían a producción sin
+`/verifica`. Además, Dependabot escribe el `package-lock.json` del frontend con
+otro npm, se come `lightningcss*` y el `npm ci` del deploy se cae. Se
+reproducen en develop con `npx -y npm@10 update …` y luego se cierran.
+Quedan abiertas a propósito las alertas de `glob`/`minimatch` (las traen
+`workbox-build` y `jest`, solo desarrollo; el porqué está en el doc).
+
 ## 10. Documentación existente
 
 | Doc | Para qué |
@@ -4391,6 +4401,7 @@ Local: `docker-compose.local.yml` (MySQL en **3307**),
 | `docs/guia-uso/` | Guías de uso en HTML/PNG para el personal. **Solo en local** (`.gitignore` desde 2026-10-12): no son código y pesan |
 | `docs/ENTORNOS.md`, `docs/LOCAL.md` | Despliegue y entorno local |
 | `docs/BACKUPS.md` | Backup de BD y fotos: instalación, vigilancia, prueba de restauración y restauración |
+| `docs/DEPENDENCIAS.md` | Dependabot y la rutina semanal para subir dependencias sin romper el deploy |
 | `docs/FLUJO_SERVICIO.md` | Rediseño inicio → jornada → cierre |
 | `docs/API.md`, `docs/README.md`, `docs/DEPLOY.md` | Legado; `DEPLOY.md` está obsoleto (nginx+PM2) |
 | `docs/AUDITORIA_SEGURIDAD.md` | Informe de seguridad (no se commitea, repo público) |
