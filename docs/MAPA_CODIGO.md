@@ -671,10 +671,14 @@ completo de cada mes cerrado que no tenga fila. **Si falla, la pasada no purga
 nada** (`bloqueada: true` en el resultado y un error en el log). Una fila
 escrita no se recalcula nunca, y `obtenerInforme` la prefiere al cálculo en
 vivo. Trampas:
-- Se archiva un mes **solo cuando la retención va a tocarlo**, no cada mes. Con
-  la retención apagada (hoy) la tabla está vacía, y es lo correcto.
-- La retención está apagada en todos los entornos, así que ningún mes está a
-  medio purgar. Si alguna vez se purgara sin este código, el primer archivo de
+- Se archiva un mes **solo cuando la retención va a tocarlo**, no cada mes.
+  Hasta la primera purga la tabla está vacía, y es lo correcto.
+- La retención está **encendida en PRO a 9 meses desde el 2026-12-08** (en local
+  y PRE, apagada). La asignación más antigua de PRO era de 2026-09, así que la
+  primera purga llega hacia junio de 2027 y hasta entonces ningún mes está a
+  medio purgar. Antes de esa fecha, confirmar si el fichaje de la app es el
+  registro de jornada oficial (art. 34.9 ET: 4 años): la purga se lleva las
+  jornadas del servidor y solo quedan en los dumps de Drive. Si alguna vez se purgara sin este código, el primer archivo de
   ese mes ya saldría incompleto.
 - `datos` lleva `version` (`VERSION_INFORME`). Si cambia la forma del JSON,
   se sube la versión y el frontend tiene que tolerar la vieja: un campo que
