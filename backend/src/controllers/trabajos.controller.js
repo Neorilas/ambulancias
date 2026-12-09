@@ -165,6 +165,8 @@ async function leerAsignacionesDelTrabajo(id) {
             -- Y, si es un tramo, el trabajo de su raíz («Va dentro de la salida de TRB-…»)
             (SELECT rt.identificador FROM asignaciones_libres rz
                JOIN trabajos rt ON rt.id = rz.trabajo_id WHERE rz.id = al.tramo_de) AS raiz_identificador,
+            -- y su vuelta a base: el aviso «se retrasa la vuelta» al alargar el hijo
+            (SELECT rz.fecha_fin FROM asignaciones_libres rz WHERE rz.id = al.tramo_de) AS raiz_fecha_fin,
             v.matricula, v.alias AS vehiculo_alias,
             -- Para «Volver a programado» (haEmpezado): ¿hay alguna prueba del servicio?
             (SELECT COUNT(*) FROM vehicle_images vi WHERE vi.asignacion_id = al.id) AS num_evidencias,
@@ -241,7 +243,7 @@ async function getTrabajoCompleto(id) {
   const [trows] = await query(
     `SELECT t.*, u.nombre AS creado_por_nombre, u.apellidos AS creado_por_apellidos,
             co.nombre AS coordinador_nombre, co.apellidos AS coordinador_apellidos,
-            tp.identificador AS padre_identificador, tp.nombre AS padre_nombre,
+            tp.identificador AS padre_identificador, tp.nombre AS padre_nombre, tp.fecha_fin AS padre_fecha_fin,
             (SELECT COUNT(*) FROM trabajos h
               WHERE h.trabajo_padre_id = t.id AND h.deleted_at IS NULL) AS num_encadenados
      FROM trabajos t
@@ -254,11 +256,12 @@ async function getTrabajoCompleto(id) {
   if (!trows.length) return null;
 
   const { coordinador_nombre, coordinador_apellidos, padre_identificador, padre_nombre,
-          num_encadenados, ...t } = trows[0];
+          padre_fecha_fin, num_encadenados, ...t } = trows[0];
   // Trabajos encadenados (v61): de cuál viene y cuáles cuelgan de este. Los
   // hijos solo se consultan si hay (los tests antiguos encolan las respuestas)
   t.trabajo_padre = padre_identificador
-    ? { id: t.trabajo_padre_id, identificador: padre_identificador, nombre: padre_nombre } : null;
+    ? { id: t.trabajo_padre_id, identificador: padre_identificador, nombre: padre_nombre,
+        fecha_fin: padre_fecha_fin ?? null } : null;
   t.encadenados = [];
   if (Number(num_encadenados) > 0) {
     const [hijos] = await query(
@@ -902,6 +905,73 @@ async function leerEncadenado(body, { ambulancias, horario, fecha_inicio, fecha_
   return { padreId, tramos, raices };
 }
 
+/**
+ * Trabajos encadenados (v61): el aviso cuando, al crear o alargar un hijo que va
+ * en la misma salida, se retrasan la vuelta a base de la raíz y/o el fin del
+ * trabajo padre. Mismo texto en el front (`utils/encadenados.js`).
+ */
+const MSG_ENCADENADO_ATRASADO = 'La fecha de fin de asignación se ha atrasado para envolver ambos trabajos. '
+  + 'Revisa que esté correcta en el trabajo padre y modifícala si fuera necesario.';
+
+/**
+ * Bloquea el trabajo (FOR UPDATE) y devuelve su `fecha_fin`, o null si no está o
+ * ya está cerrado (finalizado): el fin de un trabajo cerrado no se
+ * retrasa, que cambiaría sus horas en los informes.
+ */
+async function bloquearFinTrabajo(conn, trabajoId) {
+  const [filas] = await conn.execute(
+    'SELECT fecha_fin, estado FROM trabajos WHERE id = ? AND deleted_at IS NULL FOR UPDATE', [trabajoId]);
+  const fila = filas?.[0];
+  if (!fila || ['finalizado', 'finalizado_anticipado'].includes(fila.estado)) return null;
+  return fila.fecha_fin ?? null;
+}
+
+/**
+ * Retrasa (nunca adelanta) el fin del trabajo padre hasta el mayor de
+ * `candidatos` (vueltas a base de sus raíces y fin del hijo), con GREATEST para
+ * que dos cambios cruzados no se lo acorten. Es un UPDATE directo: NO pasa por
+ * el «alargar el trabajo» de PUT /trabajos/:id, así que no arrastra el fin de
+ * sus otras ambulancias. Devuelve `{ trabajo_id, antes, despues }` o null.
+ */
+async function atrasarFinPadre(conn, padreId, finAntes, candidatos) {
+  if (!padreId || !finAntes) return null;
+  const objetivo = new Date(Math.max(...candidatos.filter(Boolean).map(f => instanteUtc(f).getTime())));
+  if (!(objetivo > instanteUtc(finAntes))) return null;
+  await conn.execute('UPDATE trabajos SET fecha_fin = GREATEST(fecha_fin, ?) WHERE id = ?', [objetivo, padreId]);
+  return { trabajo_id: padreId, antes: finAntes, despues: objetivo };
+}
+
+/** `{ vuelta_base: [{ asignacion_id, antes, despues }], trabajo_padre }` o null si no se movió nada. */
+function atrasadoEncadenado(raices, padre) {
+  if (!raices.length && !padre) return null;
+  return {
+    vuelta_base: raices.map(r => ({ asignacion_id: r.id, antes: r.antes, despues: r.despues })),
+    trabajo_padre: padre,
+  };
+}
+
+/** La auditoría de lo que el encadenado `trabajoId` ha retrasado (raíces y padre). */
+function auditarAtrasoEncadenado(req, atrasado, trabajoId) {
+  if (!atrasado) return;
+  for (const v of atrasado.vuelta_base) {
+    logAudit({
+      userId: req.user.id, userInfo: req.user.username, action: 'update_asignacion',
+      entityType: 'asignacion', entityId: v.asignacion_id,
+      details: { cambios: { fecha_fin: { antes: v.antes, despues: v.despues } }, por_encadenado: trabajoId },
+      ip: req.ip,
+    });
+  }
+  if (atrasado.trabajo_padre) {
+    const p = atrasado.trabajo_padre;
+    logAudit({
+      userId: req.user.id, userInfo: req.user.username, action: 'update_trabajo',
+      entityType: 'trabajo', entityId: p.trabajo_id,
+      details: { fecha_fin: { antes: p.antes, despues: p.despues }, por_encadenado: trabajoId },
+      ip: req.ip,
+    });
+  }
+}
+
 async function createTrabajo(req, res, next) {
   try {
     const { nombre, tipo, fecha_inicio, fecha_fin } = req.body;
@@ -962,20 +1032,25 @@ async function createTrabajo(req, res, next) {
 
     const identificador = await generateIdentificador();
 
-    let trabajoId, asignacionIds;
+    let trabajoId, asignacionIds, atrasado;
     try {
-    ({ trabajoId, asignacionIds } = await transaction(async (conn) => {
+    ({ trabajoId, asignacionIds, atrasado } = await transaction(async (conn) => {
       // Alta de un tramo: lo PRIMERO es bloquear la raíz y volver a mirar que
       // sigue abierta (si se cierra en el hueco, 409). Asignaciones antes que
       // trabajos (orden de bloqueo, §6.1).
       // Con varias raíces, en orden de id (`enc.raices` ya viene ordenada).
+      const finRaizBloqueada = new Map();
       for (const r of enc.raices) {
         const [filaRaiz] = await conn.execute(
-          'SELECT id, estado FROM asignaciones_libres WHERE id = ? AND deleted_at IS NULL FOR UPDATE', [r.id]);
+          'SELECT id, estado, fecha_fin FROM asignaciones_libres WHERE id = ? AND deleted_at IS NULL FOR UPDATE', [r.id]);
         if (!filaRaiz?.length || !['programada', 'activa'].includes(filaRaiz[0].estado)) {
           throw new FichajeRechazado(409, 'La ambulancia ya ha vuelto o la asignación se ha cancelado: crea un trabajo normal');
         }
+        finRaizBloqueada.set(r.id, filaRaiz[0].fecha_fin ?? r.fecha_fin);
       }
+      // Y el trabajo padre, después de las asignaciones (orden de bloqueo): su
+      // fin se retrasa para envolver la vuelta a base de la salida
+      const finPadreAntes = enc.tramos.size ? await bloquearFinTrabajo(conn, enc.padreId) : null;
       const [result] = await conn.execute(
         `INSERT INTO trabajos (identificador, nombre, descripcion, ubicacion, ubicacion_url, tipo,
                                fecha_inicio, fecha_fin, evento_inicio, evento_fin,
@@ -1006,29 +1081,32 @@ async function createTrabajo(req, res, next) {
         ids.push(asigId);
       }
       // La vuelta a base de la ambulancia se retrasa si el tramo acaba después
+      const vueltas = [];
+      const raicesAtrasadas = [];
       for (const r of enc.raices) {
         const { nuevaVueltaBase } = [...enc.tramos.values()].find(t => t.raiz.id === r.id);
-        if (!nuevaVueltaBase) continue;
+        const antes = finRaizBloqueada.get(r.id);
+        if (!nuevaVueltaBase || instanteUtc(nuevaVueltaBase) <= instanteUtc(antes)) {
+          vueltas.push(antes);
+          continue;
+        }
         // GREATEST: dos altas a la vez no se pisan la vuelta a base hacia atrás
         await conn.execute('UPDATE asignaciones_libres SET fecha_fin = GREATEST(fecha_fin, ?) WHERE id = ?',
           [nuevaVueltaBase, r.id]);
+        vueltas.push(nuevaVueltaBase);
+        raicesAtrasadas.push({ id: r.id, antes, despues: instanteUtc(nuevaVueltaBase) });
       }
+      const padreAtrasado = enc.tramos.size
+        ? await atrasarFinPadre(conn, enc.padreId, finPadreAntes, [...vueltas, fecha_fin]) : null;
       await sincronizarEstadoTrabajo(conn, nuevoId);
-      return { trabajoId: nuevoId, asignacionIds: ids };
+      return { trabajoId: nuevoId, asignacionIds: ids,
+               atrasado: atrasadoEncadenado(raicesAtrasadas, padreAtrasado) };
     }));
     } catch (err) {
       if (err instanceof FichajeRechazado) return error(res, err.message, err.status);
       throw err;
     }
-    for (const { raiz, nuevaVueltaBase } of enc.tramos.values()) {
-      if (!nuevaVueltaBase) continue;
-      logAudit({
-        userId: req.user.id, userInfo: req.user.username, action: 'update_asignacion',
-        entityType: 'asignacion', entityId: raiz.id,
-        details: { cambios: { fecha_fin: nuevaVueltaBase }, por_encadenado: trabajoId },
-        ip: req.ip,
-      });
-    }
+    auditarAtrasoEncadenado(req, atrasado, trabajoId);
 
     // A partir de aquí el trabajo YA está creado: un fallo no puede convertirse
     // en un 500, o quien da de alta lo reintentaría y lo duplicaría.
@@ -1053,7 +1131,9 @@ async function createTrabajo(req, res, next) {
         // buscarVehiculoOcupado con vehicle_id null devuelve [] sin consultar
         vehiculo_ocupado: await asignaciones.buscarVehiculoOcupado(
           amb.vehicle_id, amb.fecha_inicio, amb.fecha_fin, asignacionId, tramo ? tramo.raiz.id : 0),
-        ...(tramo && { tramo_de: tramo.raiz.id, avisos_encadenado: tramo.avisos }),
+        ...(tramo && { tramo_de: tramo.raiz.id, avisos_encadenado: [...tramo.avisos,
+          ...(atrasado && (atrasado.trabajo_padre || atrasado.vuelta_base.some(v => v.asignacion_id === tramo.raiz.id))
+            ? [MSG_ENCADENADO_ATRASADO] : [])] }),
         fuera_del_trabajo: asignaciones.fueraDelTrabajo({ fecha_inicio, fecha_fin }, amb.fecha_inicio, amb.fecha_fin),
       });
     }
@@ -1084,7 +1164,8 @@ async function createTrabajo(req, res, next) {
                   ...(horario?.length && { horario: jornadas.resumenHorario(horario) }) },
       ip: req.ip,
     });
-    return created(res, t ? { ...vistaParaUsuario(t, req.user), avisos_alta: avisosAlta } : { id: trabajoId },
+    return created(res, t ? { ...vistaParaUsuario(t, req.user), avisos_alta: avisosAlta,
+      ...(atrasado && { encadenado_atrasado: atrasado }) } : { id: trabajoId },
       'Trabajo creado');
   } catch (err) {
     next(err);
@@ -1098,7 +1179,7 @@ async function updateTrabajo(req, res, next) {
   try {
     const id = parseInt(req.params.id);
     const [existing] = await query(
-      `SELECT id, estado, fecha_inicio, fecha_fin, evento_inicio, evento_fin, coordinador_user_id
+      `SELECT id, estado, fecha_inicio, fecha_fin, evento_inicio, evento_fin, coordinador_user_id, trabajo_padre_id
        FROM trabajos WHERE id = ? AND deleted_at IS NULL`, [id]
     );
     if (!existing.length) return notFound(res, 'Trabajo');
@@ -1172,6 +1253,8 @@ async function updateTrabajo(req, res, next) {
     // Los días que el horario nuevo añade al trabajo (para las de horario propio)
     let nuevos = [];
     let conductores = [];
+    // Encadenado (v61): lo que se ha retrasado (raíces y padre) al alargar sus tramos
+    let atrasado = null;
 
     const equipo = idsDe(usuarios);
     if (equipo && equipo.some(id => !Number.isInteger(id) || id < 1)) {
@@ -1198,10 +1281,32 @@ async function updateTrabajo(req, res, next) {
       // asignación → trabajo); al revés, cambiar el horario a la vez que un
       // técnico finaliza podía interbloquearse (revisión del 2026-10-18).
       if (cambiaHorario || moverFin) {
+        // Encadenado (v61): las raíces de sus tramos se bloquean ANTES que los
+        // tramos (una raíz siempre tiene un id menor: orden de bloqueo por id)
+        const finRaiz = new Map();
+        if (moverFin && actual.trabajo_padre_id) {
+          const [raices] = await conn.execute(
+            `SELECT DISTINCT tramo_de FROM asignaciones_libres
+              WHERE trabajo_id = ? AND tramo_de IS NOT NULL AND deleted_at IS NULL`, [id]);
+          const idsRaiz = (raices || []).map(r => r.tramo_de).filter(Boolean);
+          if (idsRaiz.length) {
+            const [filasRaiz] = await conn.execute(
+              `SELECT id, estado, deleted_at, fecha_fin FROM asignaciones_libres
+                WHERE id IN (${idsRaiz.map(() => '?').join(',')}) ORDER BY id FOR UPDATE`, idsRaiz);
+            // Solo las salidas abiertas: la vuelta de una ya cerrada o cancelada no
+            // se toca (son sus horas reales, revisión del 2026-12-09)
+            for (const r of filasRaiz || []) {
+              if (!r.deleted_at && ['programada', 'activa'].includes(r.estado)) finRaiz.set(r.id, r.fecha_fin);
+            }
+          }
+        }
         const [bloqueadas] = await conn.execute(
-          'SELECT id, vehicle_id, estado, fecha_inicio, fecha_fin, deleted_at FROM asignaciones_libres WHERE trabajo_id = ? ORDER BY id FOR UPDATE',
+          'SELECT id, vehicle_id, estado, fecha_inicio, fecha_fin, deleted_at, tramo_de FROM asignaciones_libres WHERE trabajo_id = ? ORDER BY id FOR UPDATE',
           [id]);
         if (moverFin) {
+          // El padre (id menor) antes que este trabajo, si hay raíces que mover
+          const finPadreAntes = finRaiz.size && actual.trabajo_padre_id
+            ? await bloquearFinTrabajo(conn, actual.trabajo_padre_id) : null;
           // El fin de antes, releído con el trabajo bloqueado (después de sus
           // ambulancias: asignación → trabajo). Con el leído al principio, dos
           // ediciones cruzadas comparaban con un fin ya cambiado y la casilla
@@ -1234,6 +1339,24 @@ async function updateTrabajo(req, res, next) {
                 WHERE id IN (${movidas.map(() => '?').join(',')})`,
               [fecha_fin, ...movidas.map(a => a.id)]);
           }
+          // Un tramo alargado más allá de la vuelta a base de su raíz la
+          // retrasa (nunca la adelanta), como el alta: si no, «Sin cerrar» y
+          // «ambulancia ocupada», que miran la raíz, se quedaban cortos
+          // (2026-12-09). Y el padre se retrasa para envolver a los dos.
+          const raicesMovidas = [...new Set(movidas.map(a => a.tramo_de).filter(r => finRaiz.has(r)))];
+          const raicesAtrasadas = [];
+          const vueltas = [];
+          for (const r of raicesMovidas) {
+            const antes = finRaiz.get(r);
+            if (instanteUtc(fecha_fin) <= instanteUtc(antes)) { vueltas.push(antes); continue; }
+            await conn.execute('UPDATE asignaciones_libres SET fecha_fin = GREATEST(fecha_fin, ?) WHERE id = ?',
+              [fecha_fin, r]);
+            vueltas.push(fecha_fin);
+            raicesAtrasadas.push({ id: r, antes, despues: instanteUtc(fecha_fin) });
+          }
+          const padreAtrasado = raicesMovidas.length
+            ? await atrasarFinPadre(conn, actual.trabajo_padre_id, finPadreAntes, [...vueltas, fecha_fin]) : null;
+          atrasado = atrasadoEncadenado(raicesAtrasadas, padreAtrasado);
         }
       }
       const updates = [];
@@ -1303,6 +1426,7 @@ async function updateTrabajo(req, res, next) {
       }
     });
 
+    auditarAtrasoEncadenado(req, atrasado, id);
     const t = await getTrabajoCompleto(id);
     // Las ambulancias que se han alargado con el trabajo: su historial lo
     // dice, y quien edita recibe los mismos avisos que al cambiarles las
@@ -1368,6 +1492,7 @@ async function updateTrabajo(req, res, next) {
       ip: req.ip,
     });
     return success(res, { ...t, ambulancias_alargadas: movidas.length, avisos_alta: avisosAlta,
+      ...(atrasado && { encadenado_atrasado: atrasado, avisos_encadenado: [MSG_ENCADENADO_ATRASADO] }),
       ambulancias_no_alargadas: noMovidas.map(m => {
         const a = deLaFicha(m.id);
         return { id: m.id, nombre: a.vehiculo_alias || a.matricula || (a.solo_personal ? 'Solo personal' : `#${m.id}`) };

@@ -162,3 +162,39 @@ export function payloadEncadenado(payloadBase, { padreId, ambulancias, vuelta })
     ...(hay && vuelta ? { vuelta_base: toUtcIso(vuelta) } : {}),
   };
 }
+
+/**
+ * El aviso al crear o alargar un encadenado que se sale de la vuelta a base de
+ * su salida o del fin del trabajo padre: el backend las retrasa (nunca las
+ * adelanta) para envolver a los dos. Mismo texto que `MSG_ENCADENADO_ATRASADO`
+ * del backend (`trabajos.controller`), que lo devuelve en `avisos_encadenado`.
+ */
+export const MSG_ENCADENADO_ATRASADO = 'La fecha de fin de asignación se ha atrasado para envolver ambos trabajos. '
+  + 'Revisa que esté correcta en el trabajo padre y modifícala si fuera necesario.';
+
+/**
+ * Lo que se va a retrasar al guardar, con el mismo criterio que el backend.
+ * Todo en 'yyyy-MM-ddTHH:mm' de hora española (lo del formulario o
+ * `toInputDatetime`), que se compara como texto.
+ * - `raices`: `[{ nombre, finActual, finNuevo }]`, la vuelta a base de cada
+ *   salida y la que tendrá el tramo (alta: la vuelta elegida; editar: el fin nuevo).
+ * - `fin`: el fin del encadenado. `padreFin`: el del trabajo padre ('' si no se sabe).
+ * Devuelve `{ vueltas: [{ nombre, antes, despues }], padre: { antes, despues } | null }`
+ * o null si no se retrasa nada.
+ */
+export function atrasoEncadenado({ raices = [], fin, padreFin }) {
+  const conDatos = raices.filter(r => r.finActual && r.finNuevo);
+  if (!conDatos.length) return null;
+  const vueltas = conDatos.filter(r => r.finNuevo > r.finActual)
+    .map(r => ({ nombre: r.nombre, antes: r.finActual, despues: r.finNuevo }));
+  const objetivo = [...conDatos.map(r => (r.finNuevo > r.finActual ? r.finNuevo : r.finActual)), fin]
+    .filter(Boolean).sort().pop();
+  const padre = padreFin && objetivo > padreFin ? { antes: padreFin, despues: objetivo } : null;
+  return vueltas.length || padre ? { vueltas, padre } : null;
+}
+
+/** 'yyyy-MM-ddTHH:mm' → 'dd/MM HH:mm', sin pasar por la zona del dispositivo. */
+export function textoFechaFormulario(valor) {
+  if (!valor || valor.length < 16) return valor || '';
+  return `${valor.slice(8, 10)}/${valor.slice(5, 7)} ${valor.slice(11, 16)}`;
+}

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   eventosDeLaCadena, eventoActual, eventoAbierto, eventosSinTerminar, textoFalta, textoTramo,
   puedeEncadenar, padreSinEvento, payloadEncadenado, equipoPrecargado, ambulanciasEncadenables,
+  atrasoEncadenado, textoFechaFormulario,
 } from '../../../utils/encadenados.js';
 
 const raiz = (over = {}) => ({
@@ -151,5 +152,42 @@ describe('equipoPrecargado y ambulanciasEncadenables', () => {
   });
   it('solo las abiertas con vehículo', () => {
     expect(ambulanciasEncadenables(trabajo).map(a => a.id)).toEqual([1, 2]);
+  });
+});
+
+describe('atrasoEncadenado', () => {
+  const R = { nombre: 'UVI-1', finActual: '2026-10-15T23:15', finNuevo: '2026-10-15T23:45' };
+
+  it('vuelta y padre que se quedan cortos', () => {
+    expect(atrasoEncadenado({ raices: [R], fin: '2026-10-15T23:45', padreFin: '2026-10-15T23:00' })).toEqual({
+      vueltas: [{ nombre: 'UVI-1', antes: '2026-10-15T23:15', despues: '2026-10-15T23:45' }],
+      padre: { antes: '2026-10-15T23:00', despues: '2026-10-15T23:45' },
+    });
+  });
+
+  it('nunca adelanta: con todo dentro, null', () => {
+    expect(atrasoEncadenado({ raices: [{ ...R, finNuevo: '2026-10-15T23:00' }], fin: '2026-10-15T23:00',
+      padreFin: '2026-10-15T23:30' })).toBeNull();
+  });
+
+  it('el padre se lleva a la vuelta actual aunque esta no se mueva', () => {
+    expect(atrasoEncadenado({ raices: [{ ...R, finNuevo: '2026-10-15T23:00' }], fin: '2026-10-15T22:00',
+      padreFin: '2026-10-15T22:30' })).toEqual({ vueltas: [], padre: { antes: '2026-10-15T22:30', despues: '2026-10-15T23:15' } });
+  });
+
+  it('sin raíces o sin sus datos, null; sin fin del padre, solo las vueltas', () => {
+    expect(atrasoEncadenado({ raices: [], fin: 'x', padreFin: '' })).toBeNull();
+    expect(atrasoEncadenado({ fin: 'x' })).toBeNull();
+    expect(atrasoEncadenado({ raices: [{ ...R, finActual: '' }], fin: 'x', padreFin: '' })).toBeNull();
+    expect(atrasoEncadenado({ raices: [R], fin: '2026-10-15T23:45', padreFin: '' }).padre).toBeNull();
+  });
+});
+
+describe('textoFechaFormulario', () => {
+  it('pasa a dd/MM HH:mm sin tocar la zona', () => {
+    expect(textoFechaFormulario('2026-10-15T23:45')).toBe('15/10 23:45');
+    expect(textoFechaFormulario('')).toBe('');
+    expect(textoFechaFormulario(null)).toBe('');
+    expect(textoFechaFormulario('raro')).toBe('raro');
   });
 });

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import Modal from '../common/Modal.jsx';
+import AvisoEncadenadoAtrasado from './AvisoEncadenadoAtrasado.jsx';
 import ListaMiembros from '../common/ListaMiembros.jsx';
 import { trabajosService } from '../../services/trabajos.service.js';
 import { vehiclesService } from '../../services/vehicles.service.js';
@@ -11,6 +12,7 @@ import {
 } from '../../utils/trabajos.js';
 import {
   payloadEncadenado, padreSinEvento, ambulanciasEncadenables, equipoPrecargado,
+  atrasoEncadenado, MSG_ENCADENADO_ATRASADO,
 } from '../../utils/encadenados.js';
 import { textoSolapes, textoVehiculoOcupado } from '../../utils/miembrosAsignacion.js';
 import { esEnlaceGoogleMaps, enlaceBusquedaMaps, MAX_ENLACE_MAPS } from '../../utils/mapas.js';
@@ -38,6 +40,9 @@ export default function TrabajoEncadenadoForm({ trabajo, onSaved, onClose }) {
   const [saving,   setSaving]   = useState(false);
   const [errors,   setErrors]   = useState({});
   const [vuelta,   setVuelta]   = useState(null);   // null = la de por defecto
+  // Lo que se va a retrasar al guardar (vuelta a base y fin del padre): se
+  // enseña antes de mandar, con «Volver» / «Guardar igual»
+  const [aviso,    setAviso]    = useState(null);
 
   const origen = ambulanciasEncadenables(trabajo);
   const [form, setForm] = useState(() => {
@@ -99,7 +104,18 @@ export default function TrabajoEncadenadoForm({ trabajo, onSaved, onClose }) {
   const ocupados = form.asignaciones.flatMap(a => [...a.responsables, ...a.personal]);
   const haySalidaPropia = form.asignaciones.some(a => !sigueEnSalida(a));
 
-  const handleSubmit = async (ev) => {
+  // Lo que el backend va a retrasar: la vuelta a base de cada salida que
+  // sigue (si la elegida es posterior) y el fin del padre, para envolver a los dos
+  const atrasoAlGuardar = () => {
+    if (!algunaMisma) return null;
+    const raices = form.asignaciones.filter(sigueEnSalida).map(amb => {
+      const a = origen.find(o => String(o.vehicle_id) === String(amb.vehicle_id));
+      return { nombre: a.vehiculo_alias || a.matricula, finActual: toInputDatetime(a.fecha_fin), finNuevo: vueltaEfectiva };
+    });
+    return atrasoEncadenado({ raices, fin: form.fecha_fin, padreFin: toInputDatetime(trabajo.fecha_fin) });
+  };
+
+  const handleSubmit = async (ev, { confirmado = false } = {}) => {
     ev?.preventDefault?.();
     const e = validarTrabajo(form, { alta: true });
     if (algunaMisma && !e.fecha_fin && vueltaEfectiva < form.fecha_fin) {
@@ -107,6 +123,8 @@ export default function TrabajoEncadenadoForm({ trabajo, onSaved, onClose }) {
     }
     setErrors(e);
     if (Object.keys(e).length) return;
+    const atraso = confirmado ? null : atrasoAlGuardar();
+    if (atraso) { setAviso(atraso); return; }
     setSaving(true);
     try {
       const payload = payloadEncadenado(payloadTrabajo(form, { alta: true }), {
@@ -119,20 +137,26 @@ export default function TrabajoEncadenadoForm({ trabajo, onSaved, onClose }) {
         if (solapes) notify.warning(solapes, 10000);
         const ocupada = textoVehiculoOcupado(a.vehiculo_ocupado);
         if (ocupada) notify.warning(ocupada, 10000);
-        for (const texto of a.avisos_encadenado || []) notify.warning(texto, 10000);
+        for (const texto of a.avisos_encadenado || []) {
+          // El del retraso ya se ha visto antes de guardar
+          if (!(confirmado && texto === MSG_ENCADENADO_ATRASADO)) notify.warning(texto, 10000);
+        }
       }
       onSaved(guardado);
     } catch (err) {
       notify.error(err.response?.data?.message || 'Error al guardar');
     } finally {
       setSaving(false);
+      setAviso(null);
     }
   };
 
   return (
+    <>
     <Modal
       isOpen
-      onClose={onClose}
+      // Con el aviso abierto, Escape (que llega a los dos) solo cierra el aviso
+      onClose={aviso ? () => setAviso(null) : onClose}
       title={`Trabajo encadenado tras ${trabajo.identificador}`}
       size="lg"
       footer={
@@ -299,5 +323,9 @@ export default function TrabajoEncadenadoForm({ trabajo, onSaved, onClose }) {
         )}
       </form>
     </Modal>
+    {/* Fuera del Modal del formulario: dentro, el `fixed` quedaría preso del panel animado */}
+    <AvisoEncadenadoAtrasado atraso={aviso} padre={trabajo.identificador} guardando={saving}
+      onVolver={() => setAviso(null)} onGuardar={() => handleSubmit(null, { confirmado: true })} />
+    </>
   );
 }
