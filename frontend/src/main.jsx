@@ -15,10 +15,15 @@ import '@fontsource/ibm-plex-mono/latin-600.css';
 import './index.css';
 import { instalarReporteDeErrores } from './utils/reporteErrores.js';
 import { aplicarTema, leerTema } from './utils/tema.js';
+import { instalarRecargaPorChunkViejo } from './utils/appDesactualizada.js';
 
 // Errores de JS, de red y de proxy → panel Errores del superadmin. Antes de
 // montar React, para no perder un fallo del primer render.
 instalarReporteDeErrores();
+
+// Pantalla lazy con el hash de antes del último deploy → recargar con la
+// versión nueva en vez de dejar la pantalla en blanco.
+instalarRecargaPorChunkViejo();
 
 // Tema guardado en este dispositivo, antes del primer render: mientras carga
 // se ve el splash, así que no hay parpadeo del tema claro.

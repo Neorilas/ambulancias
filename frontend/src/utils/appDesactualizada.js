@@ -14,6 +14,8 @@
  * token.
  */
 
+import { getItem, setItem } from './sessionStorage.js';
+
 export const CODIGO_APP_DESACTUALIZADA = 'APP_DESACTUALIZADA';
 export const EVENTO_APP_DESACTUALIZADA = 'app-desactualizada';
 
@@ -78,4 +80,31 @@ export async function recargarConVersionNueva() {
   const reg = await buscarActualizacion();
   reg?.waiting?.postMessage?.({ type: 'SKIP_WAITING' });
   window.location.reload();
+}
+
+/** Clave con la hora de la última recarga por un chunk que ya no existe. */
+export const CLAVE_RECARGA_CHUNK = 'recargaPorChunkViejo';
+/** Dentro de este margen no se vuelve a recargar: se enseña el aviso. */
+export const MARGEN_RECARGA_CHUNK_MS = 60_000;
+
+/**
+ * Chunk viejo tras un despliegue. Una pestaña abierta antes del deploy sigue
+ * con el `index` anterior y, al abrir una pantalla `lazy()` (Almacén,
+ * Facturas…), pide un `Pagina-<hash viejo>.js` que ya no está en el
+ * servidor: llega el `index.html` del fallback y sale «Failed to fetch
+ * dynamically imported module». Vite avisa con `vite:preloadError`; se
+ * recarga con la versión nueva, una vez por minuto como mucho para no
+ * entrar en bucle si el fallo es otro (sin red): la segunda vez se deja
+ * pasar el error y se enseña «Hay una versión nueva».
+ */
+export function instalarRecargaPorChunkViejo() {
+  window.addEventListener('vite:preloadError', () => {
+    const ultima = Number(getItem(CLAVE_RECARGA_CHUNK)) || 0;
+    if (Date.now() - ultima < MARGEN_RECARGA_CHUNK_MS) {
+      avisarAppDesactualizada();
+      return;
+    }
+    setItem(CLAVE_RECARGA_CHUNK, String(Date.now()));
+    recargarConVersionNueva();
+  });
 }

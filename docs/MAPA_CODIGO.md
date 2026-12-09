@@ -1776,6 +1776,18 @@ estar en `allowedHeaders` del `cors` de `server.js`; si no, el preflight
 falla y el navegador bloquea **todas** las peticiones desde `app.vapss.net`
 (otro origen). Una cabecera nueva de la app, lo mismo.
 
+**Chunk viejo tras un deploy (2026-12-09, v12.7.2).** Una pestaña abierta
+antes del deploy sigue con el `index` anterior: al abrir una pantalla
+`lazy()` (Almacén, Facturas, Reposición…) pide `Pagina-<hash viejo>.js`, que
+ya no existe; el fallback de la SPA devuelve `index.html` (200, `text/html`)
+y salta «Failed to fetch dynamically imported module». `main.jsx` instala
+`instalarRecargaPorChunkViejo` (`utils/appDesactualizada.js`), que escucha
+`vite:preloadError` (Vite envuelve todos los `import()` del build con su
+`__vitePreload`, que lo lanza) y recarga con `recargarConVersionNueva`.
+**Una vez por minuto como mucho** (hora en `recargaPorChunkViejo` del
+storage): si vuelve a fallar dentro del minuto (sin red, otro fallo) no
+recarga y enseña `AvisoAppDesactualizada`, para no entrar en bucle.
+
 El refresco va con `axios.post` directo y no hereda el timeout de 30 s: lleva `REFRESH_TIMEOUT_MS`; sin él un refresco perdido dejaba `isRefreshing` a true y colgaba todo. → [Bitácora](BITACORA.md#sesion-colgada-con-mala-cobertura-refresco-sin-timeout)
 
 **Volver tras el login, con query y hash** (`utils/destinoLogin.js`,

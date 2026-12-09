@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   esAppDesactualizada, appDesactualizada, avisarAppDesactualizada, buscarActualizacion,
   recargarConVersionNueva, _reiniciar, EVENTO_APP_DESACTUALIZADA,
+  instalarRecargaPorChunkViejo, CLAVE_RECARGA_CHUNK,
 } from '../../../utils/appDesactualizada.js';
+import { getItem, setItem, removeItem } from '../../../utils/sessionStorage.js';
 
 const swOriginal = Object.getOwnPropertyDescriptor(navigator, 'serviceWorker');
 const locationOriginal = window.location;
@@ -80,5 +82,32 @@ describe('appDesactualizada', () => {
 
     await recargarConVersionNueva();
     expect(reload).toHaveBeenCalled();
+  });
+});
+
+describe('instalarRecargaPorChunkViejo', () => {
+  beforeEach(() => removeItem(CLAVE_RECARGA_CHUNK));
+
+  it('un chunk que ya no existe recarga con la versión nueva y apunta la hora', async () => {
+    ponerSW(undefined);
+    const reload = vi.fn();
+    window.location = { reload };
+    instalarRecargaPorChunkViejo();
+    window.dispatchEvent(new Event('vite:preloadError'));
+    await vi.waitFor(() => expect(reload).toHaveBeenCalled());
+    expect(Number(getItem(CLAVE_RECARGA_CHUNK))).toBeGreaterThan(0);
+    expect(appDesactualizada()).toBe(false);
+  });
+
+  it('si ya recargó hace menos de un minuto, no recarga: enseña el aviso', async () => {
+    ponerSW(undefined);
+    const reload = vi.fn();
+    window.location = { reload };
+    setItem(CLAVE_RECARGA_CHUNK, String(Date.now() - 5_000));
+    instalarRecargaPorChunkViejo();
+    window.dispatchEvent(new Event('vite:preloadError'));
+    await Promise.resolve();
+    expect(reload).not.toHaveBeenCalled();
+    expect(appDesactualizada()).toBe(true);
   });
 });
