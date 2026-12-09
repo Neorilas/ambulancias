@@ -3477,7 +3477,10 @@ salida, fotos, km, revisión y cierre; cada trabajo encadenado es una fila de
   del trabajo → padre → hijo; al crear: raíces → padre → INSERT. (3) El aviso va fuera del
   `Modal` del formulario (hermano en un fragmento): dentro, su `fixed` quedaba preso del
   panel animado; con el aviso abierto, Escape (llega a los dos modales) solo cierra el
-  aviso. (4) No cubre cambiar el fin del tramo desde `PUT /asignaciones/:id`.
+  aviso. (4) No cubre cambiar el fin del tramo desde `PUT /asignaciones/:id`. (5) Nunca se
+  retrasa lo ya cerrado (v12.7.1): al editar, las raíces se bloquean todas pero solo se mueven
+  las `programada`/`activa` sin borrar, y `bloquearFinTrabajo` devuelve null con el padre
+  `finalizado`/`finalizado_anticipado`; si no, se reescribían horas reales de los informes.
   → [Bitácora](BITACORA.md#encadenado-alargado-fuera-de-la-salida)
 - **Descartado:** cerrar el padre en «Fin evento» (partía las horas de asignación) y una
   tabla de tramos sin asignación (el hijo se quedaba sin estado, visibilidad, cierre ni chat).

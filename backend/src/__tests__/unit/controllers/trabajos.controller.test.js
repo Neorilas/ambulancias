@@ -128,7 +128,7 @@ function conexion({ estados = [], asignaciones = [], insertId = 500,
       }
       if (sql.includes('COUNT(*) AS n FROM trabajo_coordinadores')) return [[{ n: numCoordinadores }]];
       // Alta de un tramo (v61): el trabajo padre bloqueado, con su fin
-      if (sql.startsWith('SELECT fecha_fin FROM trabajos WHERE id = ? AND deleted_at IS NULL FOR UPDATE')) {
+      if (sql.startsWith('SELECT fecha_fin, estado FROM trabajos WHERE id = ? AND deleted_at IS NULL FOR UPDATE')) {
         return [padreFin ? [{ fecha_fin: padreFin }] : []];
       }
       // Alta de un tramo (v61): la raíz bloqueada
@@ -1465,7 +1465,7 @@ describe('trabajos.controller', () => {
         // orden: raíz (asignación) → padre (trabajo) → alta
         const orden = ejecutadas.map(e => e.sql);
         const iRaiz = orden.findIndex(q => q.startsWith('SELECT id, estado, fecha_fin FROM asignaciones_libres WHERE id = ?'));
-        const iPadre = orden.findIndex(q => q.startsWith('SELECT fecha_fin FROM trabajos WHERE id = ?'));
+        const iPadre = orden.findIndex(q => q.startsWith('SELECT fecha_fin, estado FROM trabajos WHERE id = ?'));
         expect(iRaiz).toBeGreaterThan(-1);
         expect(iPadre).toBeGreaterThan(iRaiz);
         expect(iPadre).toBeLessThan(orden.findIndex(q => q.includes('INSERT INTO trabajos')));
@@ -2241,15 +2241,15 @@ describe('trabajos.controller', () => {
             fecha_inicio: INICIO, fecha_fin: FIN_VIEJO, coordinador_user_id: 50, trabajo_padre_id: PADRE }]]];
           const TRAMO = { id: 201, vehicle_id: 7, estado: 'programada', fecha_inicio: INICIO, fecha_fin: FIN_VIEJO,
             deleted_at: null, tramo_de: RAIZ };
-          const conCadena = ({ finRaiz, finPadre }) => {
+          const conCadena = ({ finRaiz, finPadre, raizEstado = 'activa', padreEstado = 'activo' }) => {
             const ejecutadas = [];
             transaction.mockImplementation(async (cb) => cb({
               execute: jest.fn(async (sql, params) => {
                 ejecutadas.push({ sql, params });
                 if (sql.includes('SELECT DISTINCT tramo_de')) return [[{ tramo_de: RAIZ }]];
-                if (sql.includes('WHERE id IN') && sql.includes('FOR UPDATE')) return [[{ id: RAIZ, fecha_fin: finRaiz }]];
+                if (sql.includes('WHERE id IN') && sql.includes('FOR UPDATE')) return [[{ id: RAIZ, estado: raizEstado, deleted_at: null, fecha_fin: finRaiz }]];
                 if (sql.includes('WHERE trabajo_id = ? ORDER BY id FOR UPDATE')) return [[TRAMO]];
-                if (sql.includes('SELECT fecha_fin FROM trabajos WHERE id = ? AND deleted_at IS NULL FOR UPDATE')) return [[{ fecha_fin: finPadre }]];
+                if (sql.includes('SELECT fecha_fin, estado FROM trabajos WHERE id = ? AND deleted_at IS NULL FOR UPDATE')) return [[{ fecha_fin: finPadre, estado: padreEstado }]];
                 if (sql.includes('SELECT fecha_fin FROM trabajos WHERE id = ? FOR UPDATE')) return [[{ fecha_fin: FIN_VIEJO }]];
                 if (sql.trimStart().startsWith('SELECT')) return [[]];
                 return [{ affectedRows: 1 }];
@@ -2267,7 +2267,7 @@ describe('trabajos.controller', () => {
             const sqls = ejecutadas.map(e => e.sql);
             const iRaiz = sqls.findIndex(q => q.includes('WHERE id IN') && q.includes('FOR UPDATE'));
             const iTramos = sqls.findIndex(q => q.includes('WHERE trabajo_id = ? ORDER BY id FOR UPDATE'));
-            const iPadre = sqls.findIndex(q => q.includes('SELECT fecha_fin FROM trabajos WHERE id = ? AND deleted_at IS NULL FOR UPDATE'));
+            const iPadre = sqls.findIndex(q => q.includes('SELECT fecha_fin, estado FROM trabajos WHERE id = ? AND deleted_at IS NULL FOR UPDATE'));
             const iHijo = sqls.findIndex(q => q.includes('SELECT fecha_fin FROM trabajos WHERE id = ? FOR UPDATE'));
             expect(iRaiz).toBeGreaterThan(-1);
             expect(iTramos).toBeGreaterThan(iRaiz);
@@ -2287,6 +2287,24 @@ describe('trabajos.controller', () => {
             expect(data.avisos_encadenado).toEqual([expect.stringMatching(/se ha atrasado para envolver ambos trabajos/)]);
             expect(data.encadenado_atrasado.vuelta_base).toEqual([{ asignacion_id: RAIZ,
               antes: new Date('2026-10-22T22:15:00Z'), despues: new Date('2026-10-22T22:45:00Z') }]);
+          });
+
+          it('con la salida ya cerrada, su vuelta no se toca ni el padre se retrasa por ella', async () => {
+            bd([hijoExistente, ...reglas]);
+            const ejecutadas = conCadena({ finRaiz: new Date('2026-10-22T22:15:00Z'), finPadre: FIN_VIEJO, raizEstado: 'finalizada' });
+            const res = await editar({ fecha_fin: '2026-10-22 22:45:00', mover_fin_ambulancias: true });
+            expect(res.status).toHaveBeenCalledWith(200);
+            expect(ejecutadas.some(e => e.sql.startsWith('UPDATE asignaciones_libres SET fecha_fin = GREATEST'))).toBe(false);
+            expect(ejecutadas.some(e => e.sql.startsWith('UPDATE trabajos SET fecha_fin = GREATEST'))).toBe(false);
+          });
+
+          it('con el padre ya finalizado, su fin no se retrasa (la vuelta de la salida abierta sí)', async () => {
+            bd([hijoExistente, ...reglas]);
+            const ejecutadas = conCadena({ finRaiz: new Date('2026-10-22T22:15:00Z'), finPadre: FIN_VIEJO, padreEstado: 'finalizado' });
+            const res = await editar({ fecha_fin: '2026-10-22 22:45:00', mover_fin_ambulancias: true });
+            expect(res.status).toHaveBeenCalledWith(200);
+            expect(ejecutadas.some(e => e.sql.startsWith('UPDATE asignaciones_libres SET fecha_fin = GREATEST'))).toBe(true);
+            expect(ejecutadas.some(e => e.sql.startsWith('UPDATE trabajos SET fecha_fin = GREATEST'))).toBe(false);
           });
 
           it('dentro de la vuelta: la raíz no se toca (nunca se adelanta) y el padre solo si no la envolvía', async () => {

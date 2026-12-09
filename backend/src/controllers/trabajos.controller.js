@@ -913,11 +913,17 @@ async function leerEncadenado(body, { ambulancias, horario, fecha_inicio, fecha_
 const MSG_ENCADENADO_ATRASADO = 'La fecha de fin de asignación se ha atrasado para envolver ambos trabajos. '
   + 'Revisa que esté correcta en el trabajo padre y modifícala si fuera necesario.';
 
-/** Bloquea el trabajo (FOR UPDATE) y devuelve su `fecha_fin`, o null si no está. */
+/**
+ * Bloquea el trabajo (FOR UPDATE) y devuelve su `fecha_fin`, o null si no está o
+ * ya está cerrado (finalizado): el fin de un trabajo cerrado no se
+ * retrasa, que cambiaría sus horas en los informes.
+ */
 async function bloquearFinTrabajo(conn, trabajoId) {
   const [filas] = await conn.execute(
-    'SELECT fecha_fin FROM trabajos WHERE id = ? AND deleted_at IS NULL FOR UPDATE', [trabajoId]);
-  return filas?.[0]?.fecha_fin ?? null;
+    'SELECT fecha_fin, estado FROM trabajos WHERE id = ? AND deleted_at IS NULL FOR UPDATE', [trabajoId]);
+  const fila = filas?.[0];
+  if (!fila || ['finalizado', 'finalizado_anticipado'].includes(fila.estado)) return null;
+  return fila.fecha_fin ?? null;
 }
 
 /**
@@ -1285,9 +1291,13 @@ async function updateTrabajo(req, res, next) {
           const idsRaiz = (raices || []).map(r => r.tramo_de).filter(Boolean);
           if (idsRaiz.length) {
             const [filasRaiz] = await conn.execute(
-              `SELECT id, fecha_fin FROM asignaciones_libres
+              `SELECT id, estado, deleted_at, fecha_fin FROM asignaciones_libres
                 WHERE id IN (${idsRaiz.map(() => '?').join(',')}) ORDER BY id FOR UPDATE`, idsRaiz);
-            for (const r of filasRaiz || []) finRaiz.set(r.id, r.fecha_fin);
+            // Solo las salidas abiertas: la vuelta de una ya cerrada o cancelada no
+            // se toca (son sus horas reales, revisión del 2026-12-09)
+            for (const r of filasRaiz || []) {
+              if (!r.deleted_at && ['programada', 'activa'].includes(r.estado)) finRaiz.set(r.id, r.fecha_fin);
+            }
           }
         }
         const [bloqueadas] = await conn.execute(
