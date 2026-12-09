@@ -3457,6 +3457,28 @@ salida, fotos, km, revisión y cierre; cada trabajo encadenado es una fila de
   de TODAS sus ambulancias vivas; el conductor de cada fila entra solo al equipo del hijo (el
   personal no: va solo en su ambulancia). Trampa de tests: la vuelta por defecto se calcula en
   hora española con `toUtcIso`, nunca con `new Date('…T…')` local (la CI va en UTC).
+- **Retrasar la salida y el padre (v12.7.0).** Si el encadenado acaba después de la vuelta
+  a base de su salida o del fin del padre, el backend los retrasa para envolver a los dos,
+  siempre con `GREATEST` (nunca adelanta) y auditado con `por_encadenado`. **Alta:** la raíz
+  hasta la `vuelta_base` elegida y el padre (`trabajos.fecha_fin`) hasta la mayor de las
+  vueltas y el fin del hijo. **Editar** (`PUT /trabajos/:id` con `mover_fin_ambulancias`):
+  el tramo se mueve con el trabajo y, si pasa de la vuelta de su raíz, la raíz se lleva al
+  fin nuevo; el padre igual. Solo se mira la cadena si el trabajo tiene `trabajo_padre_id`.
+  Respuesta: `encadenado_atrasado` (`vuelta_base[]`, `trabajo_padre`) y el texto
+  `MSG_ENCADENADO_ATRASADO` en `avisos_encadenado` (en `avisos_alta[i]` al crear, arriba al
+  editar), para el front que no pudo avisar antes. **Front:** `atrasoEncadenado` (utils,
+  mismo criterio, compara 'yyyy-MM-ddTHH:mm' de hora española como texto) +
+  `AvisoEncadenadoAtrasado` antes de mandar, en `TrabajoEncadenadoForm` y en `TrabajoForm`
+  (edición); para calcularlo la ficha trae `trabajo_padre.fecha_fin` y, por ambulancia,
+  `raiz_fecha_fin`. Tras «Guardar igual» no se repite el mismo texto en un toast.
+  **Trampas:** (1) el padre se cambia con un UPDATE directo, NO con el «alargar» de PUT:
+  ese arrastraría el fin de sus otras ambulancias. (2) Orden de bloqueo al editar: raíces
+  (`WHERE id IN … ORDER BY id`; una raíz siempre tiene id menor que sus tramos) → tramos
+  del trabajo → padre → hijo; al crear: raíces → padre → INSERT. (3) El aviso va fuera del
+  `Modal` del formulario (hermano en un fragmento): dentro, su `fixed` quedaba preso del
+  panel animado; con el aviso abierto, Escape (llega a los dos modales) solo cierra el
+  aviso. (4) No cubre cambiar el fin del tramo desde `PUT /asignaciones/:id`.
+  → [Bitácora](BITACORA.md#encadenado-alargado-fuera-de-la-salida)
 - **Descartado:** cerrar el padre en «Fin evento» (partía las horas de asignación) y una
   tabla de tramos sin asignación (el hijo se quedaba sin estado, visibilidad, cierre ni chat).
   → [Bitácora](BITACORA.md#trabajos-encadenados)
@@ -4166,7 +4188,7 @@ El `personal` de las asignaciones es el EQUIPO de la ambulancia: en BD sigue `pe
 | Historial del vehículo | `vehicles.controller.getVehicleHistorial` → `VehicleHistory` (+ test `VehicleHistory.test.jsx`). **Trampa:** la clave React de cada tarjeta de la pestaña Fotos sale de `claveGrupo`, que repite la del backend (`t<id>`, `a<id>`, `sin_asignar`). Hasta 2026-10-03 era `trabajo_id ?? 'sin_trabajo'`: todas las asignaciones (sin `trabajo_id`) compartían clave y React avisaba de hijos duplicados. Sin prefijo, el trabajo 5 chocaría con la asignación 5. Si el backend cambia cómo agrupa, cambiar las dos |
 | El aviso de «cambios sin guardar» | `VehicleHistory`: cubre las pestañas, «Volver» y `beforeunload` (recarga/cierre). **No** cubre el menú lateral ni el botón atrás: haría falta `useBlocker`, y eso pide migrar a `createBrowserRouter` |
 | Las horas reales de un servicio | Cuatro sellos, todos con `ahora()`: `inicio_real_at` (`activarAsignacion`, botón «Inicio de la asignación», no el cron), `llegada_servicio_at` (v26, `registrarLlegada`, botón «Inicio evento/servicio»), `fin_servicio_at` (v29, `registrarFinServicio`, botón «Fin evento/servicio») y `finalizado_at` (`finalizarAsignacion`, botón «Finalizar asignación»). `getAsignacionCompleta` los devuelve con `al.*`; el listado (`listAsignaciones`) trae inicio, llegada y fin del evento/servicio, no el cierre. En `AsignacionDetalle` van bajo las previstas: «Inicio de la asignación» y «Fin de la asignación» en pareja (se llamaron «Inicio/Fin real de servicio» hasta el 2026-10-03: el usuario reserva «evento/servicio» para lo que pasa en el sitio —llegada y fin— y llama asignación a lo que va de las fotos de inicio a las de cierre) y debajo «Inicio evento/servicio» con lo que tardó desde el inicio (`duration`) y «Fin evento/servicio» con el tiempo en el sitio desde la llegada; `—` si falta una, y nada si faltan inicio y fin. `MisAsignaciones` pinta llegada y «Fin evento/servicio» en la tarjeta. Reglas de ambos en §6.1 | En un TRAMO la llegada sella también `inicio_real_at` (misma hora).
-| Un trabajo encadenado (alta, eventos, cierre) | `services/encadenados.service.js` (`raizDe`, `tramosDe`, `eventoAbiertoEnCadena`, `eventosIncompletos`) + `trabajos.controller` (`createTrabajo` con `trabajo_padre_id`/`encadenar_a`/`vuelta_base`, `getTrabajoCompleto`) + `asignaciones.controller` (`sellarLlegadaEnCadena`, `registrarLlegada`, `finalizarAsignacion`) + `asignaciones.service` (`getAsignacionCompleta` con `tramos`/`raiz`) + front `utils/encadenados.js`, `TrabajoEncadenadoForm`, `pasosAsignacion.pasosDeTramo/pasosDeCadena` + `informes.service`/`utils/informes.js` |
+| Un trabajo encadenado (alta, eventos, cierre) | `services/encadenados.service.js` (`raizDe`, `tramosDe`, `eventoAbiertoEnCadena`, `eventosIncompletos`) + `trabajos.controller` (`createTrabajo` con `trabajo_padre_id`/`encadenar_a`/`vuelta_base`, `updateTrabajo` con `mover_fin_ambulancias` → `atrasarFinPadre`/`MSG_ENCADENADO_ATRASADO`, `getTrabajoCompleto`) + `asignaciones.controller` (`sellarLlegadaEnCadena`, `registrarLlegada`, `finalizarAsignacion`) + `asignaciones.service` (`getAsignacionCompleta` con `tramos`/`raiz`) + front `utils/encadenados.js`, `TrabajoEncadenadoForm`, `AvisoEncadenadoAtrasado` (también en `TrabajoForm`), `pasosAsignacion.pasosDeTramo/pasosDeCadena` + `informes.service`/`utils/informes.js` |
 | La marca «A revisar» del fin del evento (umbral, corte de fecha, quién la ve; con jornadas, `jornada_sola` y el último fin pegado) | `FIN_EVENTO_EN_BASE_MINUTOS` y `FIN_EVENTO_EXIGIDO_DESDE` en backend `config/constants.js` → `services/revisionFinEvento.service.js`: `marcarFinEventoEnBase`, `SQL_REVISAR_FIN_EVENTO` (listado y su filtro `?revisar=fin_evento`) y `veRevisionFinEvento` (ficha, solo en `getAsignacion`; por rol admin/gestor/superadmin, nunca coordinador ni miembro); los cortes tienen que ser los mismos en los dos → `AsignacionDetalle` (aviso) y `AsignacionList` (badge + chip). El recuento por trabajo reutiliza el mismo SQL en `trabajos.controller.listTrabajos` (`asignaciones_a_revisar`, `?revisar=fin_evento`) → `TrabajoList` (badge y botón «Tiempos que no cuadran»). §6.1 |
 | La hora de una foto de evidencia | La pone `ahora()` al subir/rehacer en `asignaciones.controller`, `trabajos.controller` y `vehicles.controller`; se pinta en `AsignacionDetalle` (tanda + hora por miniatura) y `VehicleHistory` (día+hora y badge de momento) |
 | Alertas de caducidad | `vehicles.controller.listAlertasVehiculos` + `utils/vehicleAlerts.js` → `AlertsPage`, `VehicleExpirationAlerts`. Una alerta que no sea por fecha (como el mantenimiento por km, §2.9) necesita su umbral en `withThresholds`, su color en `thresholdStyle` y sus textos en `tituloAlerta`/`venceAlerta`/`margenAlerta` |

@@ -473,6 +473,19 @@ las horas de asignación) y una tabla de tramos aparte (el hijo se quedaba sin e
 visibilidad, cierre ni chat). El cierre de la raíz no se bloquea con eventos sin marcar:
 avisa en pantalla y a la oficina (push + «A revisar»).
 
+<a id="encadenado-alargado-fuera-de-la-salida"></a>
+### 2026-12-09 — Encadenado alargado fuera de su salida (v12.7.0)
+
+En local, un hijo (TRB-2026-0002, tramo de la asignación 3) alargado a 23:45 desde
+«Editar» movía su tramo pero no la raíz, que se quedaba en 23:15 sin avisar: «Sin cerrar»
+(`SQL_FIN_PREVISTO_TRABAJO`) y «ambulancia ocupada» miran la raíz y quedaban cortos. Además
+el padre seguía con su fin viejo (23:00) aunque la ambulancia volviera a las 23:15. Decisión
+del usuario: retrasar solos (nunca adelantar) la vuelta de la raíz y el fin del padre, al
+crear y al editar, y avisar antes de guardar con «Volver» / «Guardar igual» (el texto lo dio
+él y saldrá en la guía para el cliente). El fin del padre se toca con un UPDATE directo, no
+con el «alargar el trabajo» de PUT, para no arrastrar sus otras ambulancias. Queda fuera:
+cambiar el fin del tramo desde la ficha de la asignación (`PUT /asignaciones/:id`).
+
 <a id="nombres-antiguos-de-los-botones-de-inicio-y-fin"></a>
 ### 2026-10-03 — Nombres antiguos de los botones de inicio y fin
 

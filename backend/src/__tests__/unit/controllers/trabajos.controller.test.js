@@ -115,7 +115,8 @@ function trabajoConAsignaciones({ trabajo = {}, asignaciones, miembros, fotosAsi
 
 /** Conexión de transacción que registra lo que ejecuta. */
 function conexion({ estados = [], asignaciones = [], insertId = 500,
-                    estadoTrabajo = 'programado', numCoordinadores = 0, raizEstado = 'activa' } = {}) {
+                    estadoTrabajo = 'programado', numCoordinadores = 0, raizEstado = 'activa',
+                    padreFin = null } = {}) {
   const ejecutadas = [];
   const conn = {
     execute: jest.fn(async (sql, params) => {
@@ -126,8 +127,12 @@ function conexion({ estados = [], asignaciones = [], insertId = 500,
         return [[{ id: params[0], estado: estadoTrabajo }]];
       }
       if (sql.includes('COUNT(*) AS n FROM trabajo_coordinadores')) return [[{ n: numCoordinadores }]];
+      // Alta de un tramo (v61): el trabajo padre bloqueado, con su fin
+      if (sql.startsWith('SELECT fecha_fin FROM trabajos WHERE id = ? AND deleted_at IS NULL FOR UPDATE')) {
+        return [padreFin ? [{ fecha_fin: padreFin }] : []];
+      }
       // Alta de un tramo (v61): la raíz bloqueada
-      if (sql.startsWith('SELECT id, estado FROM asignaciones_libres WHERE id = ?')) {
+      if (sql.startsWith('SELECT id, estado, fecha_fin FROM asignaciones_libres WHERE id = ?')) {
         return [raizEstado ? [{ id: params[0], estado: raizEstado }] : []];
       }
       if (sql.includes('FROM asignaciones_libres WHERE trabajo_id')) {
@@ -1427,18 +1432,78 @@ describe('trabajos.controller', () => {
       expect(mueve.params).toEqual(['2026-10-15 21:00:00', RAIZ_ID]);
       expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
         action: 'update_asignacion', entityId: RAIZ_ID,
-        details: expect.objectContaining({ cambios: { fecha_fin: '2026-10-15 21:00:00' } }) }));
+        details: expect.objectContaining({ cambios: { fecha_fin: {
+          antes: new Date('2026-10-15T20:00:00Z'), despues: new Date('2026-10-15T21:00:00Z') } } }) }));
       expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
         action: 'create_trabajo', details: expect.objectContaining({ trabajo_padre: 10, tramo_de: RAIZ_ID }) }));
       // la raíz se bloquea ANTES de insertar nada
       const orden = ejecutadas.map(e => e.sql);
-      expect(orden.findIndex(q => q.startsWith('SELECT id, estado FROM asignaciones_libres WHERE id = ?')))
+      expect(orden.findIndex(q => q.startsWith('SELECT id, estado, fecha_fin FROM asignaciones_libres WHERE id = ?')))
         .toBeLessThan(orden.findIndex(q => q.includes('INSERT INTO trabajos')));
     });
 
     it('sin mover la vuelta si la que se manda no pasa de la actual', async () => {
       const { ejecutadas } = await crear(hijo({ vuelta_base: '2026-10-15 19:00:00' }));
       expect(ejecutadas.some(e => e.sql.startsWith('UPDATE asignaciones_libres SET fecha_fin = ?'))).toBe(false);
+    });
+
+    describe('retrasa el fin del trabajo padre para envolver la salida (2026-12-09)', () => {
+      const MSG = /se ha atrasado para envolver ambos trabajos/;
+      const crearConPadre = async (cuerpo, padreFin) => {
+        bd(reglas());
+        const c = conexion({ insertId: 20, asignaciones: ['programada'], padreFin });
+        const res = mockRes();
+        await createTrabajo(mockReq({ body: cuerpo, user: admin }), res, mockNext());
+        return { res, ...c };
+      };
+
+      it('vuelta nueva más tarde: mueve la raíz y el padre con GREATEST, lo audita y lo devuelve', async () => {
+        const { res, ejecutadas } = await crearConPadre(hijo(), new Date('2026-10-15T20:00:00Z'));
+        expect(res.status).toHaveBeenCalledWith(201);
+        const padre = ejecutadas.find(e => e.sql.startsWith('UPDATE trabajos SET fecha_fin = GREATEST(fecha_fin, ?)'));
+        expect(padre.params).toEqual([new Date('2026-10-15T21:00:00Z'), 10]);
+        // orden: raíz (asignación) → padre (trabajo) → alta
+        const orden = ejecutadas.map(e => e.sql);
+        const iRaiz = orden.findIndex(q => q.startsWith('SELECT id, estado, fecha_fin FROM asignaciones_libres WHERE id = ?'));
+        const iPadre = orden.findIndex(q => q.startsWith('SELECT fecha_fin FROM trabajos WHERE id = ?'));
+        expect(iRaiz).toBeGreaterThan(-1);
+        expect(iPadre).toBeGreaterThan(iRaiz);
+        expect(iPadre).toBeLessThan(orden.findIndex(q => q.includes('INSERT INTO trabajos')));
+        expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
+          action: 'update_trabajo', entityType: 'trabajo', entityId: 10,
+          details: expect.objectContaining({ por_encadenado: expect.anything(),
+            fecha_fin: { antes: new Date('2026-10-15T20:00:00Z'), despues: new Date('2026-10-15T21:00:00Z') } }) }));
+        const data = res._json.data;
+        expect(data.avisos_alta[0].avisos_encadenado).toEqual([expect.stringMatching(MSG)]);
+        expect(data.encadenado_atrasado.vuelta_base).toEqual([expect.objectContaining({ asignacion_id: RAIZ_ID })]);
+        expect(data.encadenado_atrasado.trabajo_padre).toEqual(expect.objectContaining({ trabajo_id: 10 }));
+      });
+
+      it('si el padre ya envuelve la salida no se toca ni se avisa', async () => {
+        const { res, ejecutadas } = await crearConPadre(hijo({ vuelta_base: '2026-10-15 19:00:00' }),
+          new Date('2026-10-15T22:00:00Z'));
+        expect(res.status).toHaveBeenCalledWith(201);
+        expect(ejecutadas.some(e => e.sql.startsWith('UPDATE trabajos SET fecha_fin'))).toBe(false);
+        expect(res._json.data.avisos_alta[0].avisos_encadenado).toEqual([]);
+        expect(res._json.data.encadenado_atrasado).toBeUndefined();
+      });
+
+      it('el padre que acababa antes que la vuelta actual se lleva hasta ella, aunque la raíz no se mueva', async () => {
+        const { res, ejecutadas } = await crearConPadre(hijo({ vuelta_base: '2026-10-15 19:00:00' }),
+          new Date('2026-10-15T13:00:00Z'));
+        const padre = ejecutadas.find(e => e.sql.startsWith('UPDATE trabajos SET fecha_fin = GREATEST(fecha_fin, ?)'));
+        expect(padre.params).toEqual([new Date('2026-10-15T20:00:00Z'), 10]);
+        expect(ejecutadas.some(e => e.sql.startsWith('UPDATE asignaciones_libres SET fecha_fin'))).toBe(false);
+        expect(res._json.data.avisos_alta[0].avisos_encadenado).toEqual([expect.stringMatching(MSG)]);
+        expect(res._json.data.encadenado_atrasado.vuelta_base).toEqual([]);
+      });
+
+      it('con otra ambulancia (salida propia) no se toca el padre', async () => {
+        const { ejecutadas } = await crearConPadre(hijo({ asignaciones: [{ vehicle_id: 8, responsables: [20] }] }),
+          new Date('2026-10-15T10:00:00Z'));
+        expect(ejecutadas.some(e => e.sql.includes('FROM trabajos WHERE id = ? AND deleted_at IS NULL FOR UPDATE'))).toBe(false);
+        expect(ejecutadas.some(e => e.sql.startsWith('UPDATE trabajos SET fecha_fin'))).toBe(false);
+      });
     });
 
     it('avisa (sin bloquear) si empieza antes de que acabe el evento anterior', async () => {
@@ -1452,7 +1517,7 @@ describe('trabajos.controller', () => {
       expect(res.status).toHaveBeenCalledWith(201);
       const insAsig = ejecutadas.find(e => e.sql.includes('INSERT INTO asignaciones_libres'));
       expect(insAsig.params[7]).toBeNull();
-      expect(ejecutadas.some(e => e.sql.includes('SELECT id, estado FROM asignaciones_libres WHERE id = ?'))).toBe(false);
+      expect(ejecutadas.some(e => e.sql.includes('SELECT id, estado, fecha_fin FROM asignaciones_libres WHERE id = ?'))).toBe(false);
       expect(ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos')).params.slice(-1)).toEqual([10]);
     });
 
@@ -1488,10 +1553,10 @@ describe('trabajos.controller', () => {
         expect(ins.map(e => e.params[7])).toEqual([R2, R1]);
         const mueven = ejecutadas.filter(e => e.sql.startsWith('UPDATE asignaciones_libres SET fecha_fin = GREATEST(fecha_fin, ?)'));
         expect(mueven.map(e => e.params)).toEqual([['2026-10-15 21:00:00', R1], ['2026-10-15 21:00:00', R2]]);
-        const bloqueos = ejecutadas.filter(e => e.sql.startsWith('SELECT id, estado FROM asignaciones_libres WHERE id = ?'));
+        const bloqueos = ejecutadas.filter(e => e.sql.startsWith('SELECT id, estado, fecha_fin FROM asignaciones_libres WHERE id = ?'));
         expect(bloqueos.map(e => e.params[0])).toEqual([R1, R2]);
         const orden = ejecutadas.map(e => e.sql);
-        expect(orden.findIndex(q => q.startsWith('SELECT id, estado FROM asignaciones_libres WHERE id = ?')))
+        expect(orden.findIndex(q => q.startsWith('SELECT id, estado, fecha_fin FROM asignaciones_libres WHERE id = ?')))
           .toBeLessThan(orden.findIndex(q => q.includes('INSERT INTO trabajos')));
         expect(res._json.data.avisos_alta.map(a => a.tramo_de)).toEqual([R2, R1]);
       });
@@ -1505,7 +1570,7 @@ describe('trabajos.controller', () => {
         expect(res.status).toHaveBeenCalledWith(201);
         const ins = ejecutadas.filter(e => e.sql.includes('INSERT INTO asignaciones_libres'));
         expect(ins.map(e => e.params[7])).toEqual([R2, null]);
-        expect(ejecutadas.filter(e => e.sql.startsWith('SELECT id, estado FROM asignaciones_libres WHERE id = ?'))).toHaveLength(1);
+        expect(ejecutadas.filter(e => e.sql.startsWith('SELECT id, estado, fecha_fin FROM asignaciones_libres WHERE id = ?'))).toHaveLength(1);
         expect(res._json.data.avisos_alta[1].tramo_de).toBeUndefined();
       });
 
@@ -1573,7 +1638,7 @@ describe('trabajos.controller', () => {
       const res = mockRes();
       await getTrabajo(mockReq({ params: { id: '1' }, user: admin }), res, mockNext());
       const t = res._json.data;
-      expect(t.trabajo_padre).toEqual({ id: 9, identificador: 'TRB-0009', nombre: 'Cobertura' });
+      expect(t.trabajo_padre).toEqual({ id: 9, identificador: 'TRB-0009', nombre: 'Cobertura', fecha_fin: null });
       expect(t.encadenados).toEqual([expect.objectContaining({ id: 12, es_tramo: true })]);
     });
 
@@ -2166,6 +2231,80 @@ describe('trabajos.controller', () => {
           expect(res._json.data.ambulancias_no_alargadas.map(a => a.id)).toEqual([205, 206]);
           const det = logAudit.mock.calls.find(c => c[0].action === 'update_trabajo')[0].details;
           expect(det.ambulancias_no_alargadas).toEqual([205, 206]);
+        });
+
+        // 2026-12-09: un encadenado alargado se salía de la vuelta a base de su
+        // salida (raíz) y del fin del padre, que se quedaban cortos sin avisar
+        describe('trabajo encadenado (tramo de otra salida)', () => {
+          const RAIZ = 150, PADRE = 10;
+          const hijoExistente = ['FROM trabajos WHERE id = ? AND deleted_at IS NULL', [[{ id: 1, estado: 'programado',
+            fecha_inicio: INICIO, fecha_fin: FIN_VIEJO, coordinador_user_id: 50, trabajo_padre_id: PADRE }]]];
+          const TRAMO = { id: 201, vehicle_id: 7, estado: 'programada', fecha_inicio: INICIO, fecha_fin: FIN_VIEJO,
+            deleted_at: null, tramo_de: RAIZ };
+          const conCadena = ({ finRaiz, finPadre }) => {
+            const ejecutadas = [];
+            transaction.mockImplementation(async (cb) => cb({
+              execute: jest.fn(async (sql, params) => {
+                ejecutadas.push({ sql, params });
+                if (sql.includes('SELECT DISTINCT tramo_de')) return [[{ tramo_de: RAIZ }]];
+                if (sql.includes('WHERE id IN') && sql.includes('FOR UPDATE')) return [[{ id: RAIZ, fecha_fin: finRaiz }]];
+                if (sql.includes('WHERE trabajo_id = ? ORDER BY id FOR UPDATE')) return [[TRAMO]];
+                if (sql.includes('SELECT fecha_fin FROM trabajos WHERE id = ? AND deleted_at IS NULL FOR UPDATE')) return [[{ fecha_fin: finPadre }]];
+                if (sql.includes('SELECT fecha_fin FROM trabajos WHERE id = ? FOR UPDATE')) return [[{ fecha_fin: FIN_VIEJO }]];
+                if (sql.trimStart().startsWith('SELECT')) return [[]];
+                return [{ affectedRows: 1 }];
+              }),
+            }));
+            return ejecutadas;
+          };
+
+          it('alargado más allá de la vuelta: retrasa la raíz y el padre, en orden de bloqueo, y avisa', async () => {
+            bd([hijoExistente, ...reglas]);
+            const ejecutadas = conCadena({ finRaiz: new Date('2026-10-22T22:15:00Z'), finPadre: FIN_VIEJO });
+            const res = await editar({ fecha_fin: '2026-10-22 22:45:00', mover_fin_ambulancias: true });
+
+            expect(res.status).toHaveBeenCalledWith(200);
+            const sqls = ejecutadas.map(e => e.sql);
+            const iRaiz = sqls.findIndex(q => q.includes('WHERE id IN') && q.includes('FOR UPDATE'));
+            const iTramos = sqls.findIndex(q => q.includes('WHERE trabajo_id = ? ORDER BY id FOR UPDATE'));
+            const iPadre = sqls.findIndex(q => q.includes('SELECT fecha_fin FROM trabajos WHERE id = ? AND deleted_at IS NULL FOR UPDATE'));
+            const iHijo = sqls.findIndex(q => q.includes('SELECT fecha_fin FROM trabajos WHERE id = ? FOR UPDATE'));
+            expect(iRaiz).toBeGreaterThan(-1);
+            expect(iTramos).toBeGreaterThan(iRaiz);
+            expect(iPadre).toBeGreaterThan(iTramos);
+            expect(iHijo).toBeGreaterThan(iPadre);
+            expect(ejecutadas.find(e => e.sql.includes('UPDATE asignaciones_libres SET fecha_fin = ?')).params)
+              .toEqual(['2026-10-22 22:45:00', 201]);
+            expect(ejecutadas.find(e => e.sql.startsWith('UPDATE asignaciones_libres SET fecha_fin = GREATEST')).params)
+              .toEqual(['2026-10-22 22:45:00', RAIZ]);
+            expect(ejecutadas.find(e => e.sql.startsWith('UPDATE trabajos SET fecha_fin = GREATEST')).params)
+              .toEqual([new Date('2026-10-22T22:45:00Z'), PADRE]);
+            expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
+              action: 'update_asignacion', entityId: RAIZ, details: expect.objectContaining({ por_encadenado: 1 }) }));
+            expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
+              action: 'update_trabajo', entityId: PADRE, details: expect.objectContaining({ por_encadenado: 1 }) }));
+            const data = res._json.data;
+            expect(data.avisos_encadenado).toEqual([expect.stringMatching(/se ha atrasado para envolver ambos trabajos/)]);
+            expect(data.encadenado_atrasado.vuelta_base).toEqual([{ asignacion_id: RAIZ,
+              antes: new Date('2026-10-22T22:15:00Z'), despues: new Date('2026-10-22T22:45:00Z') }]);
+          });
+
+          it('dentro de la vuelta: la raíz no se toca (nunca se adelanta) y el padre solo si no la envolvía', async () => {
+            bd([hijoExistente, ...reglas]);
+            const ejecutadas = conCadena({ finRaiz: new Date('2026-10-22T23:00:00Z'), finPadre: new Date('2026-10-22T23:30:00Z') });
+            const res = await editar({ fecha_fin: '2026-10-22 22:30:00', mover_fin_ambulancias: true });
+
+            expect(res.status).toHaveBeenCalledWith(200);
+            expect(ejecutadas.some(e => e.sql.includes('GREATEST'))).toBe(false);
+            expect(res._json.data.avisos_encadenado).toBeUndefined();
+          });
+
+          it('sin la casilla no se mira la cadena', async () => {
+            bd([hijoExistente, ...reglas]);
+            const ejecutadas = conCadena({ finRaiz: FIN_VIEJO, finPadre: FIN_VIEJO });
+            await editar({ fecha_fin: '2026-10-22 22:45:00' });
+            expect(ejecutadas.some(e => e.sql.includes('tramo_de'))).toBe(false);
+          });
         });
 
         it('mueve el fin de las ambulancias antes de repartirles el horario nuevo', async () => {

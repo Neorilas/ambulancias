@@ -18,6 +18,7 @@ vi.mock('../../../services/users.service.js', () => ({
 import { trabajosService }      from '../../../services/trabajos.service.js';
 import TrabajoEncadenadoForm    from '../../../components/trabajos/TrabajoEncadenadoForm.jsx';
 import { toInputDatetime }      from '../../../utils/dateUtils.js';
+import { MSG_ENCADENADO_ATRASADO } from '../../../utils/encadenados.js';
 
 const AMBULANCIA = {
   id: 201, vehicle_id: 7, vehiculo_alias: 'UVI-1', matricula: '7777AAA', estado: 'activa',
@@ -167,6 +168,9 @@ describe('TrabajoEncadenadoForm', () => {
     expect(screen.getByTestId('texto-ambulancia-1')).toHaveTextContent('misma salida');
     await rellenar();
     fireEvent.click(screen.getByRole('button', { name: 'Crear trabajo encadenado' }));
+    // La vuelta por defecto (la más tardía, 15:00 UTC) retrasa la de UVI-1 (14:00): se avisa antes
+    expect(await screen.findByTestId('aviso-encadenado-atrasado')).toHaveTextContent('Vuelta a base de UVI-1');
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar igual' }));
     await waitFor(() => expect(trabajosService.create).toHaveBeenCalled());
     const body = trabajosService.create.mock.calls[0][0];
     expect(body.usuarios).toEqual([60]);
@@ -193,6 +197,57 @@ describe('TrabajoEncadenadoForm', () => {
     montar({ trabajo: PADRE_DOS });
     await rellenar();
     expect(screen.getByLabelText('Vuelta a base prevista').value).toBe(toInputDatetime('2026-10-15T15:00:00Z'));
+  });
+
+  describe('aviso de la vuelta a base y del fin del padre (2026-12-09)', () => {
+    const PADRE_CON_FIN = { ...PADRE, fecha_fin: '2026-10-15T14:00:00Z' };
+
+    it('una vuelta posterior a la actual avisa antes de mandar: «Volver» deja el formulario sin guardar', async () => {
+      montar({ trabajo: PADRE_CON_FIN });
+      await rellenar();
+      poner('Vuelta a base prevista', toInputDatetime('2026-10-15T15:30:00Z'));
+      fireEvent.click(screen.getByRole('button', { name: 'Crear trabajo encadenado' }));
+      const aviso = await screen.findByTestId('aviso-encadenado-atrasado');
+      expect(aviso).toHaveTextContent(MSG_ENCADENADO_ATRASADO);
+      expect(aviso).toHaveTextContent('Vuelta a base de UVI-1: 15/10 16:00 → 15/10 17:30');
+      expect(aviso).toHaveTextContent('Fin del trabajo padre TRB-0001: 15/10 16:00 → 15/10 17:30');
+      fireEvent.click(screen.getByRole('button', { name: 'Volver' }));
+      expect(screen.queryByTestId('aviso-encadenado-atrasado')).not.toBeInTheDocument();
+      expect(trabajosService.create).not.toHaveBeenCalled();
+      expect(screen.getByTestId('form-encadenado')).toBeInTheDocument();
+    });
+
+    it('«Guardar igual» crea y no repite el mismo aviso que devuelve el backend', async () => {
+      trabajosService.create.mockResolvedValueOnce(alta({ avisos_alta: [{ solapes: [], vehiculo_ocupado: [],
+        avisos_encadenado: [MSG_ENCADENADO_ATRASADO] }] }));
+      const { onSaved } = montar({ trabajo: PADRE_CON_FIN });
+      await rellenar();
+      poner('Vuelta a base prevista', toInputDatetime('2026-10-15T15:30:00Z'));
+      fireEvent.click(screen.getByRole('button', { name: 'Crear trabajo encadenado' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Guardar igual' }));
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(trabajosService.create.mock.calls[0][0].vuelta_base).toBe('2026-10-15T15:30');
+      expect(notify.warning).not.toHaveBeenCalledWith(MSG_ENCADENADO_ATRASADO, 10000);
+    });
+
+    it('solo el padre corto (la vuelta no cambia) también avisa', async () => {
+      montar({ trabajo: { ...PADRE, fecha_fin: '2026-10-15T13:00:00Z' } });
+      await rellenar();
+      fireEvent.click(screen.getByRole('button', { name: 'Crear trabajo encadenado' }));
+      const aviso = await screen.findByTestId('aviso-encadenado-atrasado');
+      expect(aviso).not.toHaveTextContent('Vuelta a base');
+      expect(aviso).toHaveTextContent('Fin del trabajo padre TRB-0001: 15/10 15:00 → 15/10 16:00');
+    });
+
+    it('si el aviso no salió antes, el del backend se enseña tras guardar', async () => {
+      trabajosService.create.mockResolvedValueOnce(alta({ avisos_alta: [{ solapes: [], vehiculo_ocupado: [],
+        avisos_encadenado: [MSG_ENCADENADO_ATRASADO] }] }));
+      const { onSaved } = montar();
+      await rellenar();
+      fireEvent.click(screen.getByRole('button', { name: 'Crear trabajo encadenado' }));
+      await waitFor(() => expect(onSaved).toHaveBeenCalled());
+      expect(notify.warning).toHaveBeenCalledWith(MSG_ENCADENADO_ATRASADO, 10000);
+    });
   });
 
   it('Cancelar cierra', async () => {
