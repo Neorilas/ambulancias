@@ -1341,7 +1341,17 @@ Administración lo ve en «Archivados» en solo lectura. La tarea
 el trabajo volviera a abrirse y borra (`DELETE … LIMIT 500` en bucle, FK en
 cascada a mensajes y lecturas) las archivadas hace más de 7 días. Los días
 cuentan desde `archivada_at`, no desde `cerrado_at`.
-Los chats individuales y las difusiones **no se borran nunca**.
+**Chat individual: sus mensajes se borran a los 6 meses** (decisión del
+usuario, 2026-12-08), mensaje a mensaje por su `created_at`, no la
+conversación: el chat de cada empleado se queda. Lo hace
+`limpiezaRegistros.service` (tarea `limpieza_registros`, §6.5). **Las
+difusiones también** (mismo día, decisión del usuario): sus copias en cada
+chat individual caen como un mensaje más y la fila de `chat_difusiones` por
+su `created_at`. No hay nada colgando del
+mensaje: sin adjuntos, `chat_lecturas` guarda un id suelto (los no leídos se
+cuentan sobre lo que queda) y `ultimo_mensaje_id` puede quedar apuntando a un
+borrado; el `LEFT JOIN` lo deja sin vista previa en la lista y el orden sigue
+por `ultimo_mensaje_at`.
 
 **No leídos: por usuario, también los admins** (`chat_lecturas`). En un chat
 individual ajeno, a un admin solo le cuentan los mensajes del empleado
@@ -4006,6 +4016,16 @@ usuario): `audit_logs` a **24 meses** e `impersonaciones` a **12** (desde
 se borran `purga_retencion`, `purga_registros` ni `anonimizar_usuario`: sin
 ellas no se puede demostrar qué borró la retención (docs/BACKUPS.md §8). Cada
 pasada que borra algo deja un `purga_registros` con los recuentos y los cortes.
+**Chat individual y difusiones a 6 meses** (2026-12-08, v12.6.0):
+`chat_mensajes` de conversaciones `tipo = 'administracion'` (copias de
+difusión incluidas) y después `chat_difusiones`, por su `created_at`, en la
+misma pasada (`chat_individual`, `chat_difusiones` y `corte_chat_individual`
+en el `purga_registros`). Va en su propio `try`: si falla, lo ya borrado de
+auditoría e impersonaciones se apunta igual. `DELETE … IN (SELECT … chat_conversaciones) LIMIT`:
+el DELETE multi-tabla de MySQL no admite `LIMIT`. Sin índice en
+`chat_mensajes.created_at` (tabla pequeña; si crece, añadirlo). Los chats de
+trabajo van aparte (`chat_archivo`, 7 días desde archivar, §2.12). El chat no va en los backups: lo borrado no sigue en
+Drive.
 Lo borrado sigue en los dumps de Drive mientras vivan.
 
 **Quién mira datos sensibles** (`logAccesoSensible` de

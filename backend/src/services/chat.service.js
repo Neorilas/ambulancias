@@ -642,7 +642,8 @@ async function difundir(user, texto) {
  * 1) sella `archivada_at` en los chats de trabajos cerrados; 2) la quita si el
  * trabajo volviera a estar abierto; 3) borra (CASCADE a mensajes y lecturas)
  * los archivados hace más de CHAT_ARCHIVO_DIAS días, por tandas de 500.
- * Solo borra chats de TRABAJO: los individuales y las difusiones no se borran.
+ * Solo borra chats de TRABAJO. Los mensajes individuales de más de 6 meses los
+ * borra `limpiezaRegistros.service` (difusiones incluidas).
  */
 async function archivarYPurgar(t = ahora()) {
   const [sella] = await query(
