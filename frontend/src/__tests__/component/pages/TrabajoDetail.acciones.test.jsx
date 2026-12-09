@@ -90,6 +90,18 @@ describe('TrabajoDetail · acciones, errores y piezas', () => {
     expect(screen.getByText('Eva Gil', { selector: 'p.text-sm' })).toBeInTheDocument();
   });
 
+  it('un tramo encadenado no enseña contador de fotos: las fotos son las de la salida', lento, async () => {
+    const TRAMO = {
+      ...FINALIZADA, id: 303, estado: 'programada', tramo_de: 302, raiz_identificador: 'TRB-2026-0001',
+      progreso_fotos: { inicio: { completado: 0, total: 7 }, fin: { completado: 0, total: 5 } },
+    };
+    trabajosService.get.mockResolvedValue({ ...TRABAJO, asignaciones: [TRAMO] });
+    abrir();
+    expect(await screen.findByTestId('va-dentro-de-la-salida')).toHaveTextContent('TRB-2026-0001');
+    expect(screen.queryByText(/Fotos inicio/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Fotos fin/)).not.toBeInTheDocument();
+  });
+
   it('un error 403 al cargar avisa con su mensaje y vuelve; otro error, el genérico', lento, async () => {
     trabajosService.get.mockRejectedValue({ response: { status: 403 } });
     const { unmount } = abrir();

@@ -82,8 +82,11 @@ function TuAmbulancia({ a, onAbrir }) {
 
 // ── Una ambulancia del trabajo ────────────────────────────────────────────────
 function Ambulancia({ a, resaltada, onAbrir, refResaltada }) {
-  const pi = a.progreso_fotos?.inicio;
-  const pf = a.progreso_fotos?.fin;
+  // Sin contador de fotos en solo personal ni en un tramo encadenado (v61): las fotos son
+  // las de la salida, que van en la raíz; aquí saldría siempre «0/7».
+  const conFotos = !a.solo_personal && !a.tramo_de;
+  const pi = conFotos ? a.progreso_fotos?.inicio : null;
+  const pf = conFotos ? a.progreso_fotos?.fin : null;
   const contenido = (
     <>
       <div className="flex items-start justify-between gap-2">
@@ -115,8 +118,8 @@ function Ambulancia({ a, resaltada, onAbrir, refResaltada }) {
         <div className="text-xs text-neutral-500 flex flex-wrap gap-x-4 gap-y-0.5">
           {textoEstadoAmbulancia(a) !== estadoVisible(a).texto && <span>{textoEstadoAmbulancia(a)}</span>}
           <span className="data">{formatDateTimeShort(a.fecha_inicio)} → {formatDateTimeShort(a.fecha_fin)}</span>
-          {pi && !a.solo_personal && <span>Fotos inicio {pi.completado}/{pi.total}</span>}
-          {pf && !a.solo_personal && a.estado !== 'programada' && <span>Fotos fin {pf.completado}/{pf.total}</span>}
+          {pi && <span>Fotos inicio {pi.completado}/{pi.total}</span>}
+          {pf && a.estado !== 'programada' && <span>Fotos fin {pf.completado}/{pf.total}</span>}
         </div>
       )}
     </>

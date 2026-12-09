@@ -3424,6 +3424,9 @@ salida, fotos, km, revisión y cierre; cada trabajo encadenado es una fila de
   llegada. **400 en una raíz con tramos:** cancelar, borrar, cambiar ambulancia o trabajo.
 - **Exclusiones v1:** solo personal, jornadas (horario por días) y raíz ya cerrada/cancelada.
 - **Revisión de material:** `exigeRevision` es false en un tramo.
+- **Fotos en la ficha del trabajo:** la tarjeta de una ambulancia que es tramo no enseña
+  «Fotos inicio/fin» (`conFotos` en `Ambulancia` de `TrabajoDetail.jsx`): el progreso del
+  tramo siempre daba «0/7» porque las fotos van en la raíz (v12.6.2).
 - **Trampas:** (1) los tests antiguos encolan respuestas por orden de consulta y fijan
   posiciones de parámetros SQL: `tramo_de` va ANTES de `solo_personal` en el INSERT y el
   `AND COALESCE(al.tramo_de, al.id) <> ?` solo se añade si hay `raizId`. (2) `num_tramos`
