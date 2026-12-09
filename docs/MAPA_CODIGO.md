@@ -1449,6 +1449,12 @@ Bajo la caja de texto, fijo: «No escribas datos de pacientes».
   emoji.
 - El push suena también con la app abierta (no hay push silencioso fiable en
   iOS); la agrupación de 5 min limita el ruido.
+- **Tag del push único por mensaje** (`chat-<conv>-<mensaje>`, v12.6.1): con
+  `chat-<conv>` fijo, el iPhone sustituía el aviso anterior de esa
+  conversación sin sonar ni enseñarlo (Safari ignora `renotify`; el `topic`
+  sale del tag y APNs colapsa los iguales). A fjtamayo no le llegaron dos
+  chats de trabajo el 2026-12-09 aunque el servidor sí le incluía. No volver a
+  un tag fijo por conversación: el ruido lo frena la agrupación, no el tag.
 - Un empleado dado de baja: su chat queda en «Individuales» en solo lectura.
   La cabecera de la conversación trae `motivo_solo_lectura` y el pie lo
   enseña; «Trabajo cerrado» solo sale en chats de trabajo (antes salía
