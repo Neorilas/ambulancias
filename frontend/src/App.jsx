@@ -25,6 +25,7 @@ import { PERMISSIONS }          from './utils/constants.js';
 import { rutaPortada }          from './utils/portada.js';
 import SWUpdater                from './components/common/SWUpdater.jsx';
 import AvisoAppDesactualizada   from './components/common/AvisoAppDesactualizada.jsx';
+import FalloPantalla            from './components/common/FalloPantalla.jsx';
 import { PageLoading }          from './components/common/LoadingSpinner.jsx';
 
 // Facturas va en su propio fichero y fuera del precache de la PWA
@@ -67,6 +68,7 @@ export default function App() {
         <FeaturesProvider>
         <SWUpdater />
         <AvisoAppDesactualizada />
+        <FalloPantalla>
         <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
           <Routes>
             {/* Pública */}
@@ -290,6 +292,7 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </BrowserRouter>
+        </FalloPantalla>
         </FeaturesProvider>
       </AuthProvider>
     </NotificationProvider>
