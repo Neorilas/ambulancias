@@ -1776,6 +1776,33 @@ estar en `allowedHeaders` del `cors` de `server.js`; si no, el preflight
 falla y el navegador bloquea **todas** las peticiones desde `app.vapss.net`
 (otro origen). Una cabecera nueva de la app, lo mismo.
 
+**Chunk viejo tras un deploy (2026-12-09, v12.7.2).** Una pestaña abierta
+antes del deploy sigue con el `index` anterior: al abrir una pantalla
+`lazy()` (Almacén, Facturas, Reposición…) pide `Pagina-<hash viejo>.js`, que
+ya no existe; el fallback de la SPA devuelve `index.html` (200, `text/html`)
+y salta «Failed to fetch dynamically imported module». `main.jsx` instala
+`instalarRecargaPorChunkViejo` (`utils/appDesactualizada.js`), que escucha
+`vite:preloadError` (Vite envuelve todos los `import()` del build con su
+`__vitePreload`, que lo lanza). Reglas, y su porqué:
+- **Solo si el fichero ya no está** (`esChunkViejo`: se pide la URL sacada
+  del mensaje; 404 o `text/html` = viejo). El evento salta también con
+  TensorFlow, jsPDF… sin cobertura: recargar ahí perdería una captura de
+  fotos o un cierre a medias. Sin red → no se hace nada.
+- **Una vez por minuto y pestaña** (`vapss:recargaPorChunkViejo` en
+  `sessionStorage` **nativo**: el helper `utils/sessionStorage.js` traga los
+  errores y en modo privado daría «nunca recargó» → bucle). Dentro del minuto,
+  o sin storage, no recarga: `AvisoAppDesactualizada`.
+- **Recarga cuando el SW nuevo ya está activo** (`recargarTrasChunkViejo`,
+  tope 8 s): si recarga antes, el SW viejo sirve el `index.html` viejo del
+  precaché y vuelve a fallar.
+- No hace `preventDefault`: el `lazy()` rechaza igual y lo recoge
+  `components/common/FalloPantalla` (ErrorBoundary alrededor del
+  `BrowserRouter`, por debajo del aviso): «No se ha podido cargar esta
+  pantalla» + «Recargar». **Antes no había ningún ErrorBoundary**: cualquier
+  error al pintar dejaba la app en blanco, sin menú ni aviso.
+Probado con el build: quitando el chunk de Almacén recarga una vez y, si
+sigue faltando, aviso sin bucle; devolviéndolo, «Recargar» abre Almacén.
+
 El refresco va con `axios.post` directo y no hereda el timeout de 30 s: lleva `REFRESH_TIMEOUT_MS`; sin él un refresco perdido dejaba `isRefreshing` a true y colgaba todo. → [Bitácora](BITACORA.md#sesion-colgada-con-mala-cobertura-refresco-sin-timeout)
 
 **Volver tras el login, con query y hash** (`utils/destinoLogin.js`,
@@ -1921,7 +1948,7 @@ reloj del móvil adelantado, como mucho se refresca una vez de más por foto.
 | `components/camera/` | `CameraCapture` (orden forzado de fotos) + `PhotoSilhouette` + `useCameraStream` (stream, orientación, flash/linterna, gran angular en exteriores) + la revisión de cada foto: `analizarFoto` (Blob → píxeles) y `detectorVehiculo` (carga de TensorFlow y del modelo). Ver §3.5. **Solo en `npm run dev`**: botón «Saltar fotos (local)» (`fotosDePrueba.js`), ver §3.6 |
 | `utils/calidadFoto.js`, `utils/encuadreVehiculo.js` | Lo que DECIDE si una foto merece aviso (borrosa, movida, oscura, quemada / ambulancia cortada, lejos o ausente). Puro, sin navegador, con tests. §3.5 |
 | `components/flota/MapaLeaflet.jsx` | El mapa. **Leaflet a pelo, sin `react-leaflet`**: la 5.x exige React 19 y aquí vamos por el 18, así que habría que quedarse clavado en la 4.x hasta migrar React, y lo que necesita esta pantalla son tres llamadas. El mapa se crea UNA vez, los marcadores se reutilizan por clave (recrearlos cerraría el popup que el usuario tuviera abierto) y el encuadre automático se hace **solo la primera vez**: rehacerlo en cada refresco daría un salto cada 30 s. Teselas de OpenStreetMap, sin clave; la atribución no es opcional, es la condición de uso |
-| `components/common/` | `Modal`, `ConfirmDialog`, `StatusBadge`, `LoadingSpinner` (solo `PageLoading`), `Toast`, `InstallPWAButton`, `SWUpdater`, `AvisoAppDesactualizada` (426, §3.3), `ProtectedRoute`, `ComentariosIncidencia`, `VehicleExpirationAlerts`, `AvisosPush`, `AlarmaSinIniciar` (§2.5) |
+| `components/common/` | `Modal`, `ConfirmDialog`, `StatusBadge`, `LoadingSpinner` (solo `PageLoading`), `Toast`, `InstallPWAButton`, `SWUpdater`, `AvisoAppDesactualizada` (426, §3.3), `FalloPantalla` (ErrorBoundary de toda la app, §3.3), `ProtectedRoute`, `ComentariosIncidencia`, `VehicleExpirationAlerts`, `AvisosPush`, `AlarmaSinIniciar` (§2.5) |
 | `components/common/VehicleExpirationAlerts.jsx` | Las alertas flotantes de caducidad (abajo a la derecha, solo admin/superadmin). **Arrancan plegadas** (2026-10-17, pedido del usuario: tapaban la pantalla en cada carga): solo se ven «Gestionar» y el botón rojo `bg-bad-600` «Ver N alertas»; las tarjetas salen al pulsarlo. El plegado vive en memoria, no en `localStorage`: cada recarga vuelve a plegarlas, y como `Layout` no se desmonta al navegar, lo abierto sigue abierto entre páginas |
 | `components/common/AvisosPush.jsx` | Además del alta/baja, el bloque plegable «¿Suena demasiado flojo o llega tarde?»: `AjustesDelTelefono` elige entre `AjustesIPhone` y `AjustesAndroid` según `esIOS()`. Son instrucciones del SISTEMA OPERATIVO, no ajustes de la app — están aquí porque el volumen y el tono no se pueden tocar desde el código (§2.5) |
 | `components/common/PermisoCamara.jsx`, `PasosDesbloqueoCamara.jsx` | La tarjeta «Cámara de este dispositivo» del perfil y los pasos para desbloquearla por navegador; los pasos los usa también la pantalla de error de `CameraCapture` (§3.5 «Permiso de cámara») |
