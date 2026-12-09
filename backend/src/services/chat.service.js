@@ -523,7 +523,7 @@ async function enviar(user, conversacionId, texto) {
   };
   // Sin await: el push no retrasa la respuesta ni puede romperla
   avisos.avisarMensaje({
-    conv: acc.conv, trabajo: acc.trabajo, mensaje: { texto: limpio }, autorId: user.id,
+    conv: acc.conv, trabajo: acc.trabajo, mensaje: { id, texto: limpio }, autorId: user.id,
     autorNombre: nombreCompleto(user), comoAdministracion: !!como,
   });
   return formatearMensaje(user, acc.conv.tipo, fila);

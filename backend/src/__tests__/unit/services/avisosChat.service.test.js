@@ -49,7 +49,7 @@ describe('avisosChat.service', () => {
   afterEach(() => jest.useRealTimers());
 
   const enviar = (extra = {}) => avisos.avisarMensaje({
-    conv: CONV_TRABAJO, trabajo: { nombre: 'Rock FM' }, mensaje: { texto: 'quedamos a las 7' },
+    conv: CONV_TRABAJO, trabajo: { nombre: 'Rock FM' }, mensaje: { id: 40, texto: 'quedamos a las 7' },
     autorId: 3, autorNombre: 'Ana Ruiz', comoAdministracion: false, ...extra,
   });
 
@@ -60,7 +60,16 @@ describe('avisosChat.service', () => {
     expect(idsMiembrosTrabajo).toHaveBeenCalledWith(100);
     const [ids, aviso] = push.notificarUsuarios.mock.calls[0];
     expect(ids.sort()).toEqual([4, 5]);
-    expect(aviso).toEqual({ titulo: 'Rock FM', cuerpo: 'Ana Ruiz: quedamos a las 7', url: '/chat?c=5', tag: 'chat-5' });
+    expect(aviso).toEqual({ titulo: 'Rock FM', cuerpo: 'Ana Ruiz: quedamos a las 7', url: '/chat?c=5', tag: 'chat-5-40' });
+  });
+
+  it('tag único por mensaje: el iPhone no sustituye en silencio el aviso anterior de la conversación', async () => {
+    idsMiembrosTrabajo.mockResolvedValue([4]);
+    bdLecturas();
+    await enviar();
+    jest.setSystemTime(new Date('2026-12-06T10:06:00Z'));
+    await enviar({ mensaje: { id: 55, texto: 'ya llego' } });
+    expect(push.notificarUsuarios.mock.calls.map(c => c[1].tag)).toEqual(['chat-5-40', 'chat-5-55']);
   });
 
   it('el cuerpo se recorta a 120 caracteres', async () => {
@@ -80,10 +89,10 @@ describe('avisosChat.service', () => {
 
   it('Administración → empleado: solo al empleado, título «Administración»', async () => {
     bdLecturas();
-    await avisos.avisarMensaje({ conv: CONV_ADM, mensaje: { texto: 'ok' }, autorId: 1, autorNombre: 'Marta Sanz', comoAdministracion: true });
+    await avisos.avisarMensaje({ conv: CONV_ADM, mensaje: { id: 41, texto: 'ok' }, autorId: 1, autorNombre: 'Marta Sanz', comoAdministracion: true });
     const [ids, aviso] = push.notificarUsuarios.mock.calls[0];
     expect(ids).toEqual([10]);
-    expect(aviso).toMatchObject({ titulo: 'Administración', cuerpo: 'ok', tag: 'chat-6', url: '/chat?c=6' });
+    expect(aviso).toMatchObject({ titulo: 'Administración', cuerpo: 'ok', tag: 'chat-6-41', url: '/chat?c=6' });
   });
 
   it('empleado → Administración: a los usuarios con el permiso chat_administracion menos el autor, con el nombre del empleado', async () => {
@@ -105,7 +114,7 @@ describe('avisosChat.service', () => {
       const ids = push.notificarUsuarios.mock.calls.flatMap(c => c[0]).sort();
       expect(ids).toEqual([1, 4]);
       const aviso = push.notificarUsuarios.mock.calls.find(c => c[0].includes(1))[1];
-      expect(aviso).toEqual({ titulo: 'Rock FM', cuerpo: 'Ana Ruiz: quedamos a las 7', url: '/chat?c=5', tag: 'chat-5' });
+      expect(aviso).toEqual({ titulo: 'Rock FM', cuerpo: 'Ana Ruiz: quedamos a las 7', url: '/chat?c=5', tag: 'chat-5-40' });
     });
 
     it('trabajo: sin el permiso chat_administracion el flag no cuenta', async () => {
@@ -132,10 +141,10 @@ describe('avisosChat.service', () => {
 
     it('respuesta de Administración: los otros admins con el flag reciben el aviso con el nombre de quien contesta', async () => {
       bdLecturas({}, { todos: [1, 2] });
-      const r = await avisos.avisarMensaje({ conv: CONV_ADM, mensaje: { texto: 'ok' }, autorId: 1, autorNombre: 'Marta Sanz', comoAdministracion: true });
+      const r = await avisos.avisarMensaje({ conv: CONV_ADM, mensaje: { id: 41, texto: 'ok' }, autorId: 1, autorNombre: 'Marta Sanz', comoAdministracion: true });
       expect(push.notificarUsuarios).toHaveBeenCalledTimes(2);
       expect(push.notificarUsuarios.mock.calls[0]).toEqual([[10], expect.objectContaining({ titulo: 'Administración', cuerpo: 'ok' })]);
-      expect(push.notificarUsuarios.mock.calls[1]).toEqual([[2], { titulo: 'Chat con Administración', cuerpo: 'Marta Sanz: ok', url: '/chat?c=6', tag: 'chat-6' }]);
+      expect(push.notificarUsuarios.mock.calls[1]).toEqual([[2], { titulo: 'Chat con Administración', cuerpo: 'Marta Sanz: ok', url: '/chat?c=6', tag: 'chat-6-41' }]);
       expect(r.enviados).toBe(2);
     });
 

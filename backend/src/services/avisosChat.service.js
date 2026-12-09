@@ -85,7 +85,7 @@ async function reclamarAviso(conversacionId, userIds, t) {
  * @param {object} p
  * @param {object} p.conv        fila de chat_conversaciones
  * @param {object} [p.trabajo]   fila del trabajo (tipo 'trabajo'): { nombre }
- * @param {object} p.mensaje     { texto }
+ * @param {object} p.mensaje     { id, texto }
  * @param {number} p.autorId
  * @param {string} p.autorNombre nombre y apellidos de quien escribe
  * @param {boolean} p.comoAdministracion
@@ -125,7 +125,13 @@ async function avisarMensaje({ conv, trabajo, mensaje, autorId, autorNombre, com
     const avisar = await reclamarAviso(conv.id, [...destinatarios, ...extra], t);
     if (!avisar.length) return { enviados: 0, omitido: 'agrupado' };
 
-    const url = `/chat?c=${conv.id}`; const tag = `chat-${conv.id}`;
+    // Tag (y con él el `topic` del servicio de push) único por mensaje, como
+    // el resto de avisos: con `chat-<conv>` fijo, el iPhone sustituía el aviso
+    // anterior de la conversación sin sonar ni enseñarlo (Safari no hace caso
+    // de `renotify`) y en APNs el topic igual colapsa los pendientes. Lo que
+    // evita el ruido es la agrupación de 5 min de arriba, no el tag.
+    const url = `/chat?c=${conv.id}`;
+    const tag = mensaje.id ? `chat-${conv.id}-${mensaje.id}` : `chat-${conv.id}-${t.getTime()}`;
     const deExtra = new Set(extra);
     const normales = avisar.filter(id => !deExtra.has(id));
     const extras = avisar.filter(id => deExtra.has(id));
