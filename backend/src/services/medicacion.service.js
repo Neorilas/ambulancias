@@ -23,7 +23,9 @@ const DESCARTES_SQL = TIPOS_DESCARTE.map(t => `'${t}'`).join(', ');
 // baja (borrado lógico): su historial sigue en BD pero no sale en ningún sitio.
 const FROM_UBICACIONES = `FROM medicacion_ubicaciones u LEFT JOIN vehicles v ON v.id = u.vehicle_id`;
 const UBICACION_ACTIVA = `u.activa = 1 AND (u.vehicle_id IS NULL OR v.deleted_at IS NULL)`;
+// Ampulario: su propio `nombre` (v64). Ambulancia: alias o matrícula.
 const NOMBRE_UBICACION = `CASE WHEN u.tipo = 'enfermeria' THEN 'Enfermería'
+       WHEN u.tipo = 'ampulario' THEN u.nombre
        ELSE COALESCE(NULLIF(v.alias, ''), SUBSTRING_INDEX(v.matricula, '__del_', 1)) END`;
 
 // Stock por lote. Un lote sin movimientos da 0, no NULL.

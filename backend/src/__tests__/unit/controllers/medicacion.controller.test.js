@@ -181,6 +181,8 @@ describe('medicacion.controller', () => {
       expect((await llamar(ctrl.updateUbicacion, peticion({ params: { id: '1' }, body: { usa_minimo: true } }))).res.statusCode).toBe(404);
       query.mockResolvedValueOnce([[{ id: 2, tipo: 'enfermeria', usa_minimo: 0 }]]);
       expect((await llamar(ctrl.updateUbicacion, peticion({ params: { id: '2' }, body: { usa_minimo: true } }))).res.statusCode).toBe(400);
+      query.mockResolvedValueOnce([[{ id: 5, tipo: 'ampulario', usa_minimo: 0 }]]);
+      expect((await llamar(ctrl.updateUbicacion, peticion({ params: { id: '5' }, body: { usa_minimo: true } }))).res.statusCode).toBe(400);
       query.mockResolvedValueOnce([[{ id: 1, tipo: 'ambulancia', usa_minimo: 0 }]]).mockResolvedValueOnce([{}]);
       const { res } = await llamar(ctrl.updateUbicacion, peticion({ params: { id: '1' }, body: { usa_minimo: true } }));
       expect(res.statusCode).toBe(200);
@@ -192,6 +194,8 @@ describe('medicacion.controller', () => {
       expect((await llamar(ctrl.deleteUbicacion, peticion({ params: { id: '1' } }))).res.statusCode).toBe(404);
       conexion([['SELECT id, tipo FROM medicacion_ubicaciones', [{ id: 2, tipo: 'enfermeria' }]]]);
       expect((await llamar(ctrl.deleteUbicacion, peticion({ params: { id: '2' } }))).res.statusCode).toBe(400);
+      conexion([['SELECT id, tipo FROM medicacion_ubicaciones', [{ id: 5, tipo: 'ampulario' }]]]);
+      expect((await llamar(ctrl.deleteUbicacion, peticion({ params: { id: '5' } }))).res.statusCode).toBe(400);
       conexion([['SELECT id, tipo FROM medicacion_ubicaciones', [{ id: 1, tipo: 'ambulancia' }]],
                 ['SELECT COALESCE(SUM(m.cantidad)', [{ stock: '3' }]]]);
       const conStock = await llamar(ctrl.deleteUbicacion, peticion({ params: { id: '1' } }));

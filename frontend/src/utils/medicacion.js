@@ -12,14 +12,17 @@
 import { diasHasta, normalizar } from './almacen.js';
 import { formatFechaSola } from './dateUtils.js';
 
+// Orden de los grupos: ambulancias, ampularios y Enfermería al final.
+const GRUPO_UBICACION = { ambulancia: 0, ampulario: 1, enfermeria: 2 };
+
 /**
- * Ambulancias por nombre (UVI-1, UVI-2 … UVI-10: orden numérico) y Enfermería
- * al final.
+ * Ambulancias por nombre (UVI-1, UVI-2 … UVI-10: orden numérico), luego los
+ * ampularios y Enfermería al final.
  */
 export function ordenarUbicaciones(ubicaciones) {
   return [...ubicaciones].sort((a, b) => {
-    const ea = a.tipo === 'enfermeria' ? 1 : 0;
-    const eb = b.tipo === 'enfermeria' ? 1 : 0;
+    const ea = GRUPO_UBICACION[a.tipo] ?? 0;
+    const eb = GRUPO_UBICACION[b.tipo] ?? 0;
     if (ea !== eb) return ea - eb;
     return String(a.nombre).localeCompare(String(b.nombre), 'es', { numeric: true });
   });
