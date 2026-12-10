@@ -96,7 +96,8 @@ export default function MedicacionUbicacion({
   }
   if (!datos) return <PageLoading />;
 
-  const esEnfermeria = ubicacion.tipo === 'enfermeria';
+  // Enfermería y los ampularios: fijos, sin lista mínima ni «Quitar».
+  const esFija = ubicacion.tipo !== 'ambulancia';
   const sinCargar = ubicacion.usa_minimo && !ubicacion.tiene_lotes;
 
   return (
@@ -107,10 +108,10 @@ export default function MedicacionUbicacion({
           <button className="btn-secondary py-1.5 text-sm" onClick={() => abrirPopup('sembrar')}>Cargar lista mínima</button>
         )}
         <button className="btn-secondary py-1.5 text-sm" onClick={() => abrirPopup('catalogo')}>Catálogo</button>
-        {!esEnfermeria && (
+        {!esFija && (
           <button className="btn-secondary py-1.5 text-sm" onClick={() => abrirPopup('quitar')}>Quitar de medicación</button>
         )}
-        {!esEnfermeria && (
+        {!esFija && (
           <label className="flex items-center gap-2 text-neutral-600 sm:ml-auto">
             <input type="checkbox" checked={ubicacion.usa_minimo} onChange={e => cambiarMinimo(e.target.checked)} />
             Aplica la lista mínima

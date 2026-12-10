@@ -151,6 +151,16 @@ describe('MedicacionUbicacion', () => {
     expect(screen.queryByRole('button', { name: 'Cargar lista mínima' })).not.toBeInTheDocument();
   });
 
+  it('en un ampulario: tampoco «Quitar» ni casilla de lista mínima', async () => {
+    almacenService.medicacionUbicacion.mockResolvedValue({
+      ...DATOS, ubicacion: { id: 5, tipo: 'ampulario', nombre: 'Ampulario 1', usa_minimo: false, tiene_lotes: false }, medicamentos: [],
+    });
+    montar();
+    expect(await screen.findByText('Ampulario 1 no tiene medicación todavía')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Quitar de medicación' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Aplica la lista mínima')).not.toBeInTheDocument();
+  });
+
   it('si no carga, lo dice y deja reintentar', async () => {
     almacenService.medicacionUbicacion.mockRejectedValueOnce(new Error('No se pudo cargar la medicación'));
     montar();

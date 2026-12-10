@@ -19,6 +19,18 @@ describe('ordenarUbicaciones', () => {
     // no toca la lista original
     expect(lista[0].nombre).toBe('Enfermería');
   });
+
+  it('los ampularios van detrás de las ambulancias y antes de Enfermería', () => {
+    const lista = [
+      { id: 1, tipo: 'enfermeria', nombre: 'Enfermería' },
+      { id: 5, tipo: 'ampulario', nombre: 'Ampulario críticos 1' },
+      { id: 6, tipo: 'ampulario', nombre: 'Ampulario 2' },
+      { id: 7, tipo: 'ampulario', nombre: 'Ampulario 1' },
+      { id: 2, tipo: 'ambulancia', nombre: 'UVI-1' },
+    ];
+    expect(ordenarUbicaciones(lista).map(u => u.nombre))
+      .toEqual(['UVI-1', 'Ampulario 1', 'Ampulario 2', 'Ampulario críticos 1', 'Enfermería']);
+  });
 });
 
 describe('etiquetaUbicacion', () => {

@@ -179,7 +179,7 @@ async function listUbicaciones(req, res, next) {
          ${S.FROM_UBICACIONES}
          LEFT JOIN (${S.STOCK_LOTES_MED}) ls ON ls.ubicacion_id = u.id
         WHERE ${S.UBICACION_ACTIVA}
-        GROUP BY u.id, u.tipo, u.vehicle_id, u.usa_minimo, v.alias, v.matricula
+        GROUP BY u.id, u.tipo, u.vehicle_id, u.nombre, u.usa_minimo, v.alias, v.matricula
         ORDER BY u.id`,
       [hoy, hoy, limite]
     );
@@ -280,7 +280,7 @@ async function updateUbicacion(req, res, next) {
     const [filas] = await query(
       'SELECT id, tipo, usa_minimo FROM medicacion_ubicaciones WHERE id = ? AND activa = 1', [id]);
     if (!filas[0]) return notFound(res, 'Ubicación');
-    if (filas[0].tipo === 'enfermeria') return error(res, 'Enfermería no tiene lista mínima', 400);
+    if (filas[0].tipo !== 'ambulancia') return error(res, 'Solo las ambulancias tienen lista mínima', 400);
     await query(
       'UPDATE medicacion_ubicaciones SET usa_minimo = ?, updated_by = ?, updated_at = ? WHERE id = ?',
       [usaMinimo, req.user.id, ahora(), id]);
@@ -292,7 +292,7 @@ async function updateUbicacion(req, res, next) {
   }
 }
 
-/** DELETE /almacen/medicacion/ubicaciones/:id — la desactiva; con stock, 409; Enfermería, 400. */
+/** DELETE /almacen/medicacion/ubicaciones/:id — la desactiva; con stock, 409; Enfermería o ampulario, 400. */
 async function deleteUbicacion(req, res, next) {
   try {
     const id = idOpcional(req.params.id);
@@ -301,7 +301,7 @@ async function deleteUbicacion(req, res, next) {
       const [filas] = await conn.query(
         'SELECT id, tipo FROM medicacion_ubicaciones WHERE id = ? AND activa = 1 FOR UPDATE', [id]);
       if (!filas[0]) return { noExiste: true };
-      if (filas[0].tipo === 'enfermeria') return { enfermeria: true };
+      if (filas[0].tipo !== 'ambulancia') return { fija: true };
       const [[{ stock }]] = await conn.query(
         `SELECT COALESCE(SUM(m.cantidad), 0) AS stock
            FROM medicacion_lotes l JOIN medicacion_movimientos m ON m.lote_id = l.id
@@ -313,7 +313,7 @@ async function deleteUbicacion(req, res, next) {
       return { ok: true };
     });
     if (resultado.noExiste) return notFound(res, 'Ubicación');
-    if (resultado.enfermeria) return error(res, 'Enfermería no se puede quitar', 400);
+    if (resultado.fija) return error(res, 'Enfermería y los ampularios no se pueden quitar', 400);
     if (resultado.conStock) return error(res, 'Tiene medicación: trasládala o descártala antes', 409);
     await auditar(req, 'medicacion_ubicacion_baja', 'medicacion_ubicacion', id, {});
     return success(res, { id }, 'Quitada de medicación');
@@ -998,6 +998,7 @@ async function listMovimientos(req, res, next) {
               m.lote_id, DATE_FORMAT(l.caducidad, '%Y-%m-%d') AS caducidad,
               ub.id AS ubicacion_id, ub.tipo AS ubicacion_tipo,
               CASE WHEN ub.tipo = 'enfermeria' THEN 'Enfermería'
+                   WHEN ub.tipo = 'ampulario' THEN ub.nombre
                    ELSE COALESCE(NULLIF(v.alias, ''), SUBSTRING_INDEX(v.matricula, '__del_', 1)) END AS ubicacion,
               med.id AS medicamento_id, med.nombre AS medicamento, med.tipo_dosis,
               ${S.USUARIO('us')} AS usuario

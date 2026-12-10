@@ -2298,7 +2298,46 @@ const TODAS_LAS_MIGRACIONES = [
       }
     },
   },
+  // Ampularios (MAPA_CODIGO.md §2.13): ubicaciones fijas de medicación con
+  // nombre propio, como Enfermería (sin vehículo, sin lista mínima, no se
+  // quitan). Añadir un valor al ENUM es compatible con el backend anterior.
+  {
+    version: 64,
+    name: 'v64_ampularios',
+    description: 'Medicación: ubicaciones Ampulario 1, Ampulario 2, Ampulario críticos 1 y 2',
+    async run() {
+      // ENUM: ensureColumn no sirve, se mira el COLUMN_TYPE (como v49).
+      const [enumRows] = await query(
+        `SELECT COUNT(*) AS c FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'medicacion_ubicaciones'
+           AND COLUMN_NAME = 'tipo' AND COLUMN_TYPE LIKE '%ampulario%'`
+      );
+      if (enumRows[0].c === 0) {
+        await query(`ALTER TABLE medicacion_ubicaciones
+          MODIFY COLUMN tipo ENUM('ambulancia','enfermeria','ampulario') NOT NULL`);
+      }
+      await ensureColumn('medicacion_ubicaciones', 'nombre',
+        `ALTER TABLE medicacion_ubicaciones
+           ADD COLUMN nombre VARCHAR(60) NULL DEFAULT NULL
+             COMMENT 'Solo ampulario; ambulancia usa el alias y Enfermería es fija' AFTER vehicle_id`);
+      const t = ahoraUtc();
+      for (const nombre of AMPULARIOS) {
+        const [ya] = await query(
+          `SELECT id FROM medicacion_ubicaciones WHERE tipo = 'ampulario' AND nombre = ? LIMIT 1`, [nombre]);
+        if (ya.length === 0) {
+          await query(
+            `INSERT INTO medicacion_ubicaciones (tipo, vehicle_id, nombre, activa, usa_minimo, created_at, updated_at)
+             VALUES ('ampulario', NULL, ?, 1, 0, ?, ?)`,
+            [nombre, t, t]
+          );
+        }
+      }
+    },
+  },
 ];
+
+// Las ubicaciones de la v64, en el orden en que se crean (y se enseñan).
+const AMPULARIOS = ['Ampulario 1', 'Ampulario 2', 'Ampulario críticos 1', 'Ampulario críticos 2'];
 
 // Los 13 flags que borra la v56 (todos menos `menu_chat`).
 const FLAGS_RETIRADOS = [
