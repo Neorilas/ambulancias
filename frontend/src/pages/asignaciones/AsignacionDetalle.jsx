@@ -299,8 +299,14 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
   // este panel, con `?paso=inicio|fin` puesto con push: el «atrás» del móvil
   // vuelve a este detalle, no fuera del trabajo. Solo si lo abrió la app: un
   // enlace con `?paso=` no salta a mitad de un flujo. Se salga como se salga
-  // (también con «atrás» o «Cancelar») se recarga: puede haber guardado algo
-  const [paso, abrirPaso, cerrarPaso] = usePanelEnUrl('paso', { soloDesdeLaApp: true, alCerrar: () => load() });
+  // (también con «atrás» o «Cancelar») se recarga: puede haber guardado algo. Sin
+  // terminar, en silencio: cancelar no debe parpadear ni perder el scroll
+  const pasoTerminado = useRef(false);
+  const [paso, abrirPaso, cerrarPaso] = usePanelEnUrl('paso', { soloDesdeLaApp: true, alCerrar: () => {
+    const silencioso = !pasoTerminado.current;
+    pasoTerminado.current = false;
+    load({ silencioso });
+  } });
   const showInicio = paso === 'inicio';
   const showFin    = paso === 'fin';
   const [showEditar, setShowEditar] = useState(false);
@@ -332,11 +338,11 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
 
   const puedeGestionar = canManageTrabajos();
 
-  const load = () => {
-    setLoading(true);
+  const load = ({ silencioso = false } = {}) => {
+    if (!silencioso) setLoading(true);
     asignacionesService.get(id)
       .then(setAsig)
-      .catch(() => notify.error('Error al cargar la asignación'))
+      .catch(() => { if (!silencioso) notify.error('Error al cargar la asignación'); })
       .finally(() => setLoading(false));
   };
 
@@ -346,7 +352,11 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
   // cerró mientras aún subía fotos, no queda nada que cerrar y se recarga aquí
   const pasoAbierto = useRef(paso);
   pasoAbierto.current = paso;
-  const terminarPaso = () => { if (pasoAbierto.current) cerrarPaso(); else load(); };
+  // (si lo abierto ahora es el OTRO asistente, no se toca: se perdería lo hecho)
+  const terminarPaso = (cual) => {
+    if (pasoAbierto.current === cual) { pasoTerminado.current = true; cerrarPaso(); }
+    else if (!pasoAbierto.current) load();
+  };
 
   // La primera ficha de cada `id` no es un cambio; las siguientes, sí
   const onCambioRef = useRef(onCambio);
@@ -1364,7 +1374,7 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
               <div className="fixed inset-0 z-[70] bg-superficie overflow-y-auto pl-[max(1.25rem,var(--safe-left))] pr-[max(1.25rem,var(--safe-right))] pt-[calc(1.25rem+var(--safe-top))] pb-[calc(1.25rem+var(--safe-bottom))]">
                 <InicioAsignacion
                   asignacion={asig}
-                  onDone={terminarPaso}
+                  onDone={() => terminarPaso('inicio')}
                   onCancel={cerrarPaso}
                 />
               </div>
@@ -1373,7 +1383,7 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
               <div className="fixed inset-0 z-[70] bg-superficie overflow-y-auto pl-[max(1.25rem,var(--safe-left))] pr-[max(1.25rem,var(--safe-right))] pt-[calc(1.25rem+var(--safe-top))] pb-[calc(1.25rem+var(--safe-bottom))]">
                 <FinalizacionAsignacion
                   asignacion={asig}
-                  onDone={terminarPaso}
+                  onDone={() => terminarPaso('fin')}
                   onCancel={cerrarPaso}
                 />
               </div>

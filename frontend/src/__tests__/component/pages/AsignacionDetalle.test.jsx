@@ -322,6 +322,8 @@ describe('AsignacionDetalle — llegada a evento/servicio', () => {
     fireEvent.click(screen.getByRole('button', { name: 'cancelar la revisión' }));
     await waitFor(() => expect(screen.queryByText('revisión de fin')).not.toBeInTheDocument());
     // Al salir se recarga (pudo guardar algo) y se avisa a quien lo abrió
+    // — en silencio: la ficha no se cambia por «Cargando…»
+    expect(screen.getByRole('button', { name: 'Finalizar asignación' })).toBeInTheDocument();
     await waitFor(() => expect(onCambio).toHaveBeenCalledTimes(1));
   });
 

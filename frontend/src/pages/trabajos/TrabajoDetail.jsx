@@ -189,9 +189,14 @@ export default function TrabajoDetail() {
   const resaltada = Number(params.get('asignacion')) || null;
   const refResaltada = useRef(null);
 
+  // Puede haber dos peticiones a la vez (`refrescar` y la de cerrar el
+  // detalle): solo pinta la última, aunque la otra llegue después
+  const peticion = useRef(0);
   const load = useCallback(async () => {
+    const n = ++peticion.current;
     try {
-      setTrabajo(await trabajosService.get(id));
+      const t = await trabajosService.get(id);
+      if (n === peticion.current) setTrabajo(t);
     } catch (err) {
       notify.error(err.response?.status === 403
         ? 'No tienes acceso a este trabajo'
@@ -208,7 +213,12 @@ export default function TrabajoDetail() {
   // siguen viéndose detrás: se ponen al día con cada cambio. En silencio: si
   // falla (sin cobertura) no se avisa ni, como hace `load`, se sale del trabajo;
   // al cerrar el detalle se recarga igualmente.
-  const refrescar = () => trabajosService.get(id).then(setTrabajo).catch(() => {});
+  const refrescar = () => {
+    const n = ++peticion.current;
+    return trabajosService.get(id)
+      .then(t => { if (n === peticion.current) setTrabajo(t); })
+      .catch(() => {});
+  };
 
   useEffect(() => {
     if (trabajo && resaltada) refResaltada.current?.scrollIntoView?.({ block: 'center' });
