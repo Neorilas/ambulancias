@@ -378,7 +378,7 @@ describe('AsignacionDetalle — incidencias', () => {
       }
     });
 
-    it('«Empezar» abre la revisión de inicio; «hecho» la cierra y recarga; «cancelar» solo la cierra', async () => {
+    it('«Empezar» abre la revisión de inicio; «cancelar» y «hecho» la cierran y recargan una vez cada uno', async () => {
       const user = userEvent.setup();
       await abrir({ ...BASE, inicio_real_at: null, progreso: { inicio: { completado: 0, total: 7, completo: false }, fin: { completado: 0, total: 5 } } });
       await user.click(screen.getByRole('button', { name: 'Empezar' }));
@@ -386,10 +386,11 @@ describe('AsignacionDetalle — incidencias', () => {
       expect(screen.getByTestId('donde')).toHaveTextContent('?paso=inicio');
       await user.click(screen.getByRole('button', { name: 'inicio-cancelar' }));
       expect(screen.queryByText('revisión de inicio')).not.toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: 'Empezar' }));
+      expect(asignacionesService.get).toHaveBeenCalledTimes(2);
+      await user.click(await screen.findByRole('button', { name: 'Empezar' }));
       await user.click(screen.getByRole('button', { name: 'inicio-hecho' }));
       expect(screen.queryByText('revisión de inicio')).not.toBeInTheDocument();
-      expect(asignacionesService.get).toHaveBeenCalledTimes(2);
+      expect(asignacionesService.get).toHaveBeenCalledTimes(3);
     });
 
     it('«Finalizar» abre la revisión de fin y «hecho» recarga', async () => {
