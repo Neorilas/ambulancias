@@ -51,6 +51,13 @@ describe('utils/pasosAsignacion', () => {
       expect(pasosAsignacion(hecha)[0].situacion).toBe('hecho');
     });
 
+    it('la revisión de material va tras la mecánica: si falta alguna de esas fotos, el aviso son las fotos', () => {
+      const asig = { estado: 'activa', inicio_real_at: '2026-12-12T08:00:00Z', revision_material: { inicio_pendiente: true } };
+      const con = (faltantes) => pasosAsignacion({ ...asig, progreso: { inicio: { completo: false, faltantes } } })[0].aviso;
+      expect(con(['nivel_aceite', 'frontal'])).toBe('Faltan fotos');
+      expect(con(['frontal', 'trasera'])).toBe('Falta la revisión de material');
+    });
+
     it('sin el aviso cuando ni siquiera se pulsó el inicio', () => {
       expect(pasosAsignacion({ estado: 'activa', progreso: fotos(false) })[0].aviso).toBeUndefined();
     });

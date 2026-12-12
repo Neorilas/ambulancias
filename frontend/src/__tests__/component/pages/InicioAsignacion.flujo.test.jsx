@@ -141,10 +141,14 @@ describe('InicioAsignacion — el paso «Inicio de la asignación»', () => {
     expect(await screen.findByText('boom')).toBeInTheDocument();
   });
 
+  // La revisión va tras la mecánica: con ella en el servidor se abre ahí
+  const MECANICA_SUBIDA = ['nivel_aceite', 'nivel_liquidos_general', 'cuentakilometros']
+    .map((t, i) => ({ id: i + 1, momento: 'inicio', tipo_imagen: t, image_url: `/uploads/${t}.jpg` }));
+
   it('la revisión de material que falla con el servidor muestra su mensaje', async () => {
     asignacionesService.productosRevision.mockResolvedValue([{ id: 1, nombre: 'Pulsi' }]);
     asignacionesService.registrarRevisionInicio.mockRejectedValue({ response: { data: { message: 'Revisión duplicada' } } });
-    montar({ ...INICIADA, revision_material: { exigida: true, exenta: false, inicio: null, fin: null } });
+    montar({ ...INICIADA, evidencias: MECANICA_SUBIDA, revision_material: { exigida: true, exenta: false, inicio: null, fin: null } });
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Pulsi' }));
     pulsar('Guardar');
     expect(await screen.findByText('Revisión duplicada')).toBeInTheDocument();
@@ -154,15 +158,17 @@ describe('InicioAsignacion — el paso «Inicio de la asignación»', () => {
   });
 
   it('con la revisión guardada se puede ir atrás y adelante sin volver a pedirla', async () => {
-    montar({ ...INICIADA, revision_material: { exigida: true, exenta: false, fin: null,
+    montar({ ...INICIADA, evidencias: MECANICA_SUBIDA, revision_material: { exigida: true, exenta: false, fin: null,
       inicio: { faltan: 0, items: [{ producto_id: 1, nombre: 'Pulsi', presente: true }] } } });
-    // abre en la mecánica; atrás = resumen de la revisión
+    // abre en la carrocería; atrás = resumen de la revisión
     pulsar(/Atrás/);
     expect(screen.getByRole('heading', { name: 'Revisión de material' })).toBeInTheDocument();
     pulsar('Siguiente →');
+    expect(screen.getByRole('heading', { name: 'Estado exterior' })).toBeInTheDocument();
+    pulsar(/Atrás/);
+    pulsar(/Atrás/);
     expect(screen.getByRole('heading', { name: 'Revisión mecánica' })).toBeInTheDocument();
     pulsar(/Atrás/);
-    pulsar(/← Atrás/);
     expect(screen.getByRole('button', { name: /Inicio|Continuar/ })).toBeInTheDocument();
   });
 });

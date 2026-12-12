@@ -2315,15 +2315,23 @@ sale como «Fotos de inicio subidas tarde» para gestión; eso es correcto (es l
 que mide), pero con dos tandas es más fácil que pase. Tests:
 `component/pages/InicioAsignacion.test.jsx`.
 
-**Paso nuevo (v50, v9.0.0): «Revisión de material» entre «Inicio de la
-asignación» y la mecánica**, solo si `asignacion.revision_material.exigida` y
+**«Revisión de material» (v50), entre la mecánica y la carrocería** (desde
+v12.9.0, 2026-12-12, pedido del usuario; antes iba delante de la mecánica). El
+orden es aceite/líquidos/cuadro → «Guardar» → material → «Guardar» → pausa →
+carrocería: todo lo de dentro antes de sacar la ambulancia. Sale solo si
+`asignacion.revision_material.exigida` y
 no `exenta` (§6.1 «Revisión de material (v50)»). Va con «Guardar» (endpoint
 propio, `registrarRevisionInicio`) por la misma razón que la mecánica: lo
 guardado no se pierde si el móvil se bloquea. `InicioAsignacion` construye las
 secciones con `seccionesInicio(conRevision)` y las **fija una sola vez al
 abrir** (`useState`): si cambiaran con el asistente abierto, `step` apuntaría
-a otro paso. `pasoInicial` abre por la revisión mientras no esté guardada
-(va antes que las fotos). Con la revisión ya en el servidor, el paso pinta
+a otro paso. `pasoInicial` abre por la primera sección sin terminar, en ese
+orden; si la revisión ya estaba hecha (orden de antes), la mecánica salta a la
+pausa. **Los textos siguen el mismo orden** con `tocaRevisionMaterial`
+(`utils/pasosAsignacion.js`; ficha, barra de pasos, `siguientePaso` y
+`textoEstadoAmbulancia`): «Falta la revisión de material» solo sale con la
+mecánica subida; `revisionInicioPendiente` sigue siendo lo que bloquea. El
+backend no impone orden entre fotos y revisión. Con la revisión ya en el servidor, el paso pinta
 `ResumenRevisionMaterial` y «Siguiente» no envía nada.
 
 ## 4. Base de datos

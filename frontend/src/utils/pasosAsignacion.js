@@ -9,7 +9,7 @@
  * del usuario): se marcan como tales y una asignación cerrada sin ellos los
  * enseña como «no consta», no como pendientes.
  */
-import { ASIGNACION_ESTADO_COLORS, ASIGNACION_ESTADO_LABELS, IMAGEN_TIPOS_INICIO_EXTERIOR } from './constants.js';
+import { ASIGNACION_ESTADO_COLORS, ASIGNACION_ESTADO_LABELS, IMAGEN_TIPOS_INICIO_EXTERIOR, IMAGEN_TIPOS_INICIO_MECANICA } from './constants.js';
 import { resumenJornadas, accionJornada } from './jornadas.js';
 import { revisionInicioPendiente } from './revisionMaterial.js';
 import { eventosDeLaCadena } from './encadenados.js';
@@ -25,6 +25,18 @@ export function faltaSoloCarroceria(progresoInicio) {
   if (!Array.isArray(faltan) || !faltan.length) return false;
   const exterior = IMAGEN_TIPOS_INICIO_EXTERIOR.map(t => t.key);
   return faltan.every(k => exterior.includes(k));
+}
+
+/**
+ * ¿Lo que toca ahora es la revisión de material? Va después de la mecánica
+ * (2026-12-12): mientras falte alguna foto de esa tanda, lo siguiente son las
+ * fotos, aunque la revisión también esté pendiente. Sin progreso no se sabe qué
+ * fotos faltan y manda la revisión.
+ */
+export function tocaRevisionMaterial(asig) {
+  if (!revisionInicioPendiente(asig)) return false;
+  const faltan = (asig.progreso?.inicio || asig.progreso_fotos?.inicio)?.faltantes || [];
+  return !IMAGEN_TIPOS_INICIO_MECANICA.some(t => faltan.includes(t.key));
 }
 
 export const PASOS_ASIGNACION = [
@@ -89,7 +101,7 @@ function pasosDeCadena(asig, ahora, cerrada) {
       hora: hechos[i] ? (p.clave === 'eventos' ? null : p.fin || asig[p.campo] || null) : null };
     delete paso.fin;
     if (p.clave === 'inicio' && situacion === 'actual' && asig.inicio_real_at) {
-      paso.aviso = revisionInicioPendiente(asig)
+      paso.aviso = tocaRevisionMaterial(asig)
         ? 'Falta la revisión de material'
         : faltaSoloCarroceria(asig.progreso?.inicio) ? 'Faltan fotos de la carrocería' : 'Faltan fotos';
     }
@@ -151,7 +163,7 @@ export function pasosAsignacion(asig, ahora = new Date()) {
     if (asig.solo_personal && sinFotos[p.clave]) paso.donde = sinFotos[p.clave];
     // Pulsó «Inicio de la asignación» pero le faltan fotos: sigue en este paso
     if (p.clave === 'inicio' && situacion === 'actual' && asig.inicio_real_at) {
-      paso.aviso = revisionInicioPendiente(asig)
+      paso.aviso = tocaRevisionMaterial(asig)
         ? 'Falta la revisión de material'
         : faltaSoloCarroceria(asig.progreso?.inicio || asig.progreso_fotos?.inicio)
           ? 'Faltan fotos de la carrocería'

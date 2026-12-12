@@ -141,11 +141,13 @@ describe('InicioAsignacion — fotos en dos tandas', () => {
   });
 });
 
-// Revisión de material (v50): paso entre «Inicio» y la mecánica
+// Revisión de material (v50): paso entre la mecánica y la carrocería
 describe('InicioAsignacion — revisión de material', () => {
   const PRODUCTOS = [{ id: 1, nombre: 'Pulsi' }, { id: 2, nombre: 'DESA' }];
+  const enServidor = (tipos) => tipos.map((t, i) => ({ id: i + 1, momento: 'inicio', tipo_imagen: t, image_url: `/uploads/${t}.jpg` }));
+  // Con la mecánica ya subida: lo siguiente es la revisión
   const CON_REVISION = {
-    ...INICIADA,
+    ...INICIADA, evidencias: enServidor(MECANICA),
     revision_material: { exigida: true, exenta: false, inicio: null, fin: null, inicio_pendiente: true },
   };
   beforeEach(() => {
@@ -155,28 +157,38 @@ describe('InicioAsignacion — revisión de material', () => {
     asignacionesService.registrarRevisionInicio.mockResolvedValue({ revision_material: { inicio: { items: [], faltan: 0 } } });
   });
 
-  it('iniciada y sin revisión, se abre por «Revisión de material»', async () => {
+  it('con la mecánica subida y sin revisión, se abre por «Revisión de material»', async () => {
     montar(CON_REVISION);
     expect(screen.getByRole('heading', { name: 'Revisión de material' })).toBeInTheDocument();
     expect(await screen.findByRole('checkbox', { name: 'Pulsi' })).toBeInTheDocument();
   });
 
-  it('tras «Inicio de la asignación» el siguiente paso es la revisión', async () => {
+  it('tras «Inicio de la asignación» va la mecánica y, al guardarla, la revisión (sin pausa)', async () => {
     asignacionesService.activar.mockResolvedValue({});
-    montar({ ...CON_REVISION, estado: 'programada', inicio_real_at: null,
+    montar({ ...CON_REVISION, evidencias: [], estado: 'programada', inicio_real_at: null,
       fecha_inicio: new Date().toISOString() });
     fireEvent.click(screen.getByRole('button', { name: /Inicio de la asignación/ }));
     // Header se redefine en cada render (se remonta): se vuelve a consultar
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Revisión mecánica' })).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cámara guiada' }));
+    fireEvent.click(screen.getByRole('button', { name: 'completar cámara' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Revisión de material' })).toBeInTheDocument());
+    expect(tiposSubidos()).toEqual(MECANICA);
+    expect(screen.queryByTestId('pausa-carroceria')).not.toBeInTheDocument();
   });
 
-  it('«Guardar» manda la revisión y pasa a la mecánica', async () => {
+  it('«Guardar» manda la revisión y, tras la pausa, la carrocería', async () => {
     montar(CON_REVISION);
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Pulsi' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'DESA' }));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
 
-    await screen.findByRole('heading', { name: 'Revisión mecánica' });
+    await screen.findByTestId('pausa-carroceria');
+    expect(screen.getByText('Revisión mecánica y de material guardadas')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Fotos de la carrocería/ }));
+    expect(screen.getByRole('heading', { name: 'Estado exterior' })).toBeInTheDocument();
     expect(asignacionesService.registrarRevisionInicio).toHaveBeenCalledWith(9, {
       items: [{ producto_id: 1, presente: true }, { producto_id: 2, presente: true }], nota: '',
     });
@@ -203,9 +215,23 @@ describe('InicioAsignacion — revisión de material', () => {
     expect(screen.getByRole('checkbox', { name: 'Pulsi' })).toBeChecked();
   });
 
-  it('con la revisión ya en el servidor, se abre en la mecánica', () => {
-    montar({ ...CON_REVISION, revision_material: { ...CON_REVISION.revision_material, inicio: { faltan: 0, items: [] }, inicio_pendiente: false } });
+  it('con las siete fotos ya subidas, guardar la revisión sigue sin la pausa', async () => {
+    montar({ ...CON_REVISION, evidencias: enServidor([...MECANICA, ...EXTERIOR]) });
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Pulsi' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'DESA' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByRole('heading', { name: 'Estado exterior' })).toBeInTheDocument();
+  });
+
+  // Quien hizo la revisión con el orden de antes (2026-12-12) y dejó las fotos
+  it('con la revisión ya en el servidor y sin fotos, se abre en la mecánica y de ahí a la carrocería', async () => {
+    montar({ ...CON_REVISION, evidencias: [], revision_material: { ...CON_REVISION.revision_material, inicio: { faltan: 0, items: [] }, inicio_pendiente: false } });
     expect(screen.getByRole('heading', { name: 'Revisión mecánica' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cámara guiada' }));
+    fireEvent.click(screen.getByRole('button', { name: 'completar cámara' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Fotos de la carrocería/ }));
+    expect(screen.getByRole('heading', { name: 'Estado exterior' })).toBeInTheDocument();
   });
 
   it('sin «exigida» (solo personal, Logística nave) o exenta, no hay paso', () => {
