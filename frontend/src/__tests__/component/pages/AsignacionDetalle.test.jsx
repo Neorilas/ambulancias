@@ -297,16 +297,17 @@ describe('AsignacionDetalle — llegada a evento/servicio', () => {
     fireEvent.click(screen.getByRole('button', { name: 'atrás del móvil' }));
     await waitFor(() => expect(screen.queryByText('revisión de fin')).not.toBeInTheDocument());
     expect(screen.getByTestId('url')).toHaveTextContent(/^\?ver=5$/);
-    expect(screen.getByRole('button', { name: 'Finalizar asignación' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Finalizar asignación' })).toBeInTheDocument();
   });
 
   it('cancelar la revisión vuelve al detalle sin dejar un «atrás» de más', async () => {
+    const onCambio = vi.fn();
     asignacionesService.get.mockResolvedValue(ACTIVA_TRAS_INICIO);
     render(
       <MemoryRouter initialEntries={['/trabajos/1?ver=5&paso=fin']}>
         <NotificationProvider>
           <AuthProvider>
-            <AsignacionDetalle id={5} onClose={() => {}} desdeTrabajo />
+            <AsignacionDetalle id={5} onClose={() => {}} onCambio={onCambio} desdeTrabajo />
           </AuthProvider>
         </NotificationProvider>
       </MemoryRouter>
@@ -316,8 +317,12 @@ describe('AsignacionDetalle — llegada a evento/servicio', () => {
     expect(screen.queryByText('revisión de fin')).not.toBeInTheDocument();
     fireEvent.click(finalizar);
     expect(screen.getByText('revisión de fin')).toBeInTheDocument();
+    expect(onCambio).not.toHaveBeenCalled();   // la primera carga no es un cambio
+    asignacionesService.get.mockResolvedValue({ ...ACTIVA_TRAS_INICIO });
     fireEvent.click(screen.getByRole('button', { name: 'cancelar la revisión' }));
     await waitFor(() => expect(screen.queryByText('revisión de fin')).not.toBeInTheDocument());
+    // Al salir se recarga (pudo guardar algo) y se avisa a quien lo abrió
+    await waitFor(() => expect(onCambio).toHaveBeenCalledTimes(1));
   });
 
   it('sin las fotos de inicio no ofrece la llegada', async () => {

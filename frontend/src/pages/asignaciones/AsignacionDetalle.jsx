@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import Modal from '../../components/common/Modal.jsx';
 import { asignacionesService } from '../../services/asignaciones.service.js';
@@ -284,8 +284,9 @@ function IncidenciaCard({ inc, vehicleId, users, canManage, onSaved }) {
 }
 
 // `desdeTrabajo`: se abre desde la ficha de su trabajo, así que sobra el
-// enlace «Ver trabajo».
-export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false }) {
+// enlace «Ver trabajo». `onCambio`: se llama cuando la ficha cambia después de
+// la primera carga, para que lo que se ve detrás del panel no se quede viejo.
+export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo = false }) {
   const { notify } = useNotification();
   const { user, canManageTrabajos, hasPermission } = useAuth();
   // El recorrido es el dato del mapa de flota mirado hacia atrás: mismo acceso
@@ -297,8 +298,9 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
   // La revisión de inicio y la de fin se abren a pantalla completa encima de
   // este panel, con `?paso=inicio|fin` puesto con push: el «atrás» del móvil
   // vuelve a este detalle, no fuera del trabajo. Solo si lo abrió la app: un
-  // enlace con `?paso=` no salta a mitad de un flujo
-  const [paso, abrirPaso, cerrarPaso] = usePanelEnUrl('paso', { soloDesdeLaApp: true });
+  // enlace con `?paso=` no salta a mitad de un flujo. Se salga como se salga
+  // (también con «atrás» o «Cancelar») se recarga: puede haber guardado algo
+  const [paso, abrirPaso, cerrarPaso] = usePanelEnUrl('paso', { soloDesdeLaApp: true, alCerrar: () => load() });
   const showInicio = paso === 'inicio';
   const showFin    = paso === 'fin';
   const [showEditar, setShowEditar] = useState(false);
@@ -339,6 +341,22 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
   };
 
   useEffect(() => { load(); }, [id]);
+
+  // Al terminar un asistente: cerrarlo ya recarga (`alCerrar`). Si un «atrás» lo
+  // cerró mientras aún subía fotos, no queda nada que cerrar y se recarga aquí
+  const pasoAbierto = useRef(paso);
+  pasoAbierto.current = paso;
+  const terminarPaso = () => { if (pasoAbierto.current) cerrarPaso(); else load(); };
+
+  // La primera ficha de cada `id` no es un cambio; las siguientes, sí
+  const onCambioRef = useRef(onCambio);
+  onCambioRef.current = onCambio;
+  const idVisto = useRef(null);
+  useEffect(() => {
+    if (!asig) return;
+    if (idVisto.current === asig.id) onCambioRef.current?.();
+    idVisto.current = asig.id;
+  }, [asig]);
 
   // Empleados a los que se puede atribuir una incidencia (solo admin/gestor)
   useEffect(() => {
@@ -1346,7 +1364,7 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
               <div className="fixed inset-0 z-[70] bg-superficie overflow-y-auto pl-[max(1.25rem,var(--safe-left))] pr-[max(1.25rem,var(--safe-right))] pt-[calc(1.25rem+var(--safe-top))] pb-[calc(1.25rem+var(--safe-bottom))]">
                 <InicioAsignacion
                   asignacion={asig}
-                  onDone={() => { cerrarPaso(); load(); }}
+                  onDone={terminarPaso}
                   onCancel={cerrarPaso}
                 />
               </div>
@@ -1355,7 +1373,7 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
               <div className="fixed inset-0 z-[70] bg-superficie overflow-y-auto pl-[max(1.25rem,var(--safe-left))] pr-[max(1.25rem,var(--safe-right))] pt-[calc(1.25rem+var(--safe-top))] pb-[calc(1.25rem+var(--safe-bottom))]">
                 <FinalizacionAsignacion
                   asignacion={asig}
-                  onDone={() => { cerrarPaso(); load(); }}
+                  onDone={terminarPaso}
                   onCancel={cerrarPaso}
                 />
               </div>

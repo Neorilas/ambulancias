@@ -204,6 +204,12 @@ export default function TrabajoDetail() {
 
   useEffect(() => { setLoading(true); load(); }, [load]);
 
+  // Con el detalle de una ambulancia abierto encima, la cabecera y las tarjetas
+  // siguen viéndose detrás: se ponen al día con cada cambio. En silencio: si
+  // falla (sin cobertura) no se avisa ni, como hace `load`, se sale del trabajo;
+  // al cerrar el detalle se recarga igualmente.
+  const refrescar = () => trabajosService.get(id).then(setTrabajo).catch(() => {});
+
   useEffect(() => {
     if (trabajo && resaltada) refResaltada.current?.scrollIntoView?.({ block: 'center' });
   }, [trabajo, resaltada]);
@@ -538,6 +544,7 @@ export default function TrabajoDetail() {
         <AsignacionDetalle
           id={detalleId}
           desdeTrabajo
+          onCambio={refrescar}
           onClose={cerrarDetalle}
         />
       )}

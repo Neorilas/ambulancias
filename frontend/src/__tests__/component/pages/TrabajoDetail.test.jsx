@@ -23,10 +23,11 @@ vi.mock('../../../services/auth.service.js', () => ({
 // La operación de cada ambulancia tiene sus propios tests: aquí solo importa
 // cuál se abre.
 vi.mock('../../../pages/asignaciones/AsignacionDetalle.jsx', () => ({
-  default: ({ id, desdeTrabajo, onClose }) => (
+  default: ({ id, desdeTrabajo, onClose, onCambio }) => (
     <>
       <p>detalle {id}{desdeTrabajo ? ' desde trabajo' : ''}</p>
       <button onClick={onClose}>cerrar el detalle</button>
+      <button onClick={onCambio}>cambiar la ambulancia</button>
     </>
   ),
 }));
@@ -205,6 +206,24 @@ describe('TrabajoDetail', () => {
     expect(screen.queryByText(/^detalle 201/)).not.toBeInTheDocument();
     // Se recarga al cerrar, como con su botón: lo hecho dentro se ve fuera
     await waitFor(() => expect(trabajosService.get).toHaveBeenCalledTimes(2));
+  });
+
+  it('lo que cambia en el detalle se ve en la cabecera sin cerrarlo; si el refresco falla, no pasa nada', async () => {
+    const user = userEvent.setup();
+    montar();
+    const tuya = await screen.findByTestId('tu-ambulancia');
+    await user.click(within(tuya).getByRole('button', { name: 'Inicio evento/servicio' }));
+
+    trabajosService.get.mockResolvedValue({ ...TRABAJO, asignaciones: [{ ...MIA, llegada_servicio_at: iso(0) }, AJENA] });
+    await user.click(screen.getByRole('button', { name: 'cambiar la ambulancia' }));
+    await waitFor(() => expect(screen.getByTestId('tu-ambulancia')).toHaveTextContent('En el evento/servicio'));
+    expect(screen.getByText('detalle 201 desde trabajo')).toBeInTheDocument();
+
+    trabajosService.get.mockRejectedValue(new Error('Network Error'));
+    await user.click(screen.getByRole('button', { name: 'cambiar la ambulancia' }));
+    await waitFor(() => expect(trabajosService.get).toHaveBeenCalledTimes(3));
+    expect(screen.getByText('detalle 201 desde trabajo')).toBeInTheDocument();
+    expect(screen.getByTestId('donde')).toHaveTextContent('/trabajos/1?ver=201');
   });
 
   it('cerrar el detalle con su botón no deja un «atrás» de más', async () => {

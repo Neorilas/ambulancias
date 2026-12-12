@@ -2636,6 +2636,10 @@ usuario, arriba); se añadió:
   sigue ahí porque el evento es opcional. Sin pulsar el inicio, la tarjeta
   amarilla dice «Inicio de la asignación» y su botón «Empezar» (con el inicio
   pulsado, «Faltan fotos de inicio» / «Subir ahora», como antes).
+  Al salir de los asistentes (`?paso=`), como sea, se recarga la ficha, y cada
+  cambio tras la primera carga llama a `onCambio`: `TrabajoDetail` refresca con
+  él la cabecera que se ve detrás, **en silencio** (no con su `load`, que si
+  falla saca del trabajo: sin cobertura echaría al técnico) (v12.9.1).
 - **«Activa» ya no se enseña**: en BD solo quiere decir que pasó la hora
   prevista (el cron la activa sola) y salía «Activa» pegado a «Sin iniciar».
   `estadoVisible(a)` la parte en «Sin iniciar» (rojo) y «En curso» (azul); el
