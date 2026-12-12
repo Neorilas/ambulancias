@@ -23,15 +23,15 @@ import { revisionVacia, revisionLista, cuerpoRevision } from '../../utils/revisi
  *
  * Secciones actuales:
  *   1. inicio    — botón "Inicio de la asignación" (registra la hora real / activa)
- *   2. revision  — Revisión de material (v50): casillas de los equipos que hay
+ *   2. photos    — Revisión mecánica (aceite, líquidos, cuadro) → «Guardar»
+ *   3. revision  — Revisión de material (v50): casillas de los equipos que hay
  *                  en la ambulancia → «Guardar». Solo si la asignación la exige
  *                  y no está exenta (`seccionesInicio`).
- *   3. photos    — Revisión mecánica (aceite, líquidos, cuadro) → «Guardar»
  *   4. photos    — Estado exterior (4 caras, orden libre)
  *   5. incidencias — fotos opcionales + observaciones / "No hay incidencias"
  *
- * REVISIÓN DE MATERIAL (v50). Va entre «Inicio» y la mecánica porque se hace con
- * la ambulancia dentro, como la mecánica, y se guarda en el acto con «Guardar»
+ * REVISIÓN DE MATERIAL (v50). Va después de la mecánica (2026-12-12, antes iba
+ * delante) y antes de sacar la ambulancia para la carrocería, y se guarda en el acto con «Guardar»
  * (endpoint propio): lo guardado no se pierde si el móvil se bloquea (misma
  * lógica que las dos tandas de fotos). Sin ella el backend no deja pulsar
  * «Inicio evento/servicio», la primera jornada ni finalizar. Las secciones se
@@ -42,7 +42,7 @@ import { revisionVacia, revisionLista, cuerpoRevision } from '../../utils/revisi
  * dentro; para la carrocería hay que sacarla, y entre medias el móvil se
  * bloquea. Con todo en memoria hasta el final, a muchos se les caía la subida
  * o perdían las fotos. Ahora la mecánica se SUBE con «Guardar» y sale una
- * pausa («saca la ambulancia…»); si se cierra o se recarga, el asistente
+ * pausa («saca la ambulancia…»), tras la revisión de material si la hay; si se cierra o se recarga, el asistente
  * vuelve a abrirse por la carrocería: lo que ya está en el servidor
  * (`asignacion.evidencias`) cuenta como hecho y no se pide otra vez.
  *
@@ -61,10 +61,10 @@ const SECCION_MATERIAL = {
 function seccionesInicio(conRevision) {
   return [
   { id: 'inicio',      tipo: 'inicio',      titulo: 'Inicio de la asignación' },
-  ...(conRevision ? [SECCION_MATERIAL] : []),
   { id: 'mecanica',    tipo: 'photos',      titulo: 'Revisión mecánica',
     subtitulo: 'Aceite, líquidos y cuadro de instrumentos', fotos: IMAGEN_TIPOS_INICIO_MECANICA,
     guardar: true },
+  ...(conRevision ? [SECCION_MATERIAL] : []),
   { id: 'exterior',    tipo: 'photos',      titulo: 'Estado exterior',
     subtitulo: 'Las cuatro caras del vehículo (orden libre)', fotos: IMAGEN_TIPOS_INICIO_EXTERIOR },
   { id: 'incidencias', tipo: 'incidencias', titulo: 'Incidencias' },
@@ -81,13 +81,12 @@ function fotosInicioEnServidor(asignacion) {
 }
 
 // Por dónde se abre: sin pulsar el inicio, por el botón; pulsado, por la
-// primera sección de fotos a la que le falte alguna (la carrocería, si la
-// mecánica ya se guardó); con todas, por las incidencias. Si exige la revisión
-// de material y aún no está guardada, por ella (va antes que las fotos).
+// primera sección sin terminar, en orden: la mecánica, la revisión de material
+// (si se exige y no está guardada), la carrocería; con todo, las incidencias.
 function pasoInicial(secciones, activado, enServidor, revisionPendiente) {
   if (!activado) return 0;
-  if (revisionPendiente) return secciones.findIndex(s => s.tipo === 'revision');
-  const i = secciones.findIndex(s => s.tipo === 'photos' && s.fotos.some(t => !enServidor[t.key]));
+  const i = secciones.findIndex(s => (s.tipo === 'photos' && s.fotos.some(t => !enServidor[t.key]))
+    || (s.tipo === 'revision' && revisionPendiente));
   return i === -1 ? secciones.length - 1 : i;
 }
 
@@ -110,7 +109,8 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
   const [step,   setStep]   = useState(() => pasoInicial(
     secciones, activadoAlAbrir, enServidor,
     secciones.some(s => s.tipo === 'revision') && !asignacion?.revision_material?.inicio));
-  // Pausa entre la mecánica y la carrocería, tras guardar la primera tanda
+  // Pausa antes de la carrocería, tras guardar lo que se hace con la ambulancia
+  // dentro (la mecánica y, si la hay, la revisión de material)
   const [pausa,  setPausa]  = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [fotos,  setFotos]  = useState({});          // { tipoKey: File } (inicio)
@@ -140,6 +140,7 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
 
   const seccion = secciones[step];
   const esUltima = step === secciones.length - 1;
+  const conRevision = secciones.some(s => s.tipo === 'revision');
 
   // Previews de fotos de inicio
   const previews = useMemo(() => {
@@ -225,7 +226,10 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
       const guardada = await asignacionesService.registrarRevisionInicio(
         asignacion.id, cuerpoRevision(revision, productosRev));
       setRevisionGuardada(guardada?.revision_material?.inicio || { items: [], faltan: 0 });
-      setStep(step + 1);
+      // Con la carrocería ya hecha (servicios empezados con el orden de antes
+      // o reabiertos) no hay nada que sacar: se sigue sin pausa
+      if (IMAGEN_TIPOS_INICIO_EXTERIOR.every(t => fotoHecha(t.key))) setStep(step + 1);
+      else setPausa(true);
     } catch (err) {
       if (esFalloDeRed(err)) {
         // Lo marcado sigue en pantalla: se pulsa Guardar otra vez
@@ -247,7 +251,9 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
     setGuardando(true);
     try {
       await subirFotosInicio(tipos, cuenta);
-      setPausa(true);
+      // Antes de sacar la ambulancia, la revisión de material
+      if (conRevision && !revisionGuardada) setStep(step + 1);
+      else setPausa(true);
     } catch (err) {
       if (esFalloDeRed(err)) {
         notify.error(mensajeFalloSubida({ ...cuenta, boton: 'Guardar' }), DURACION_AVISO_FALLO_SUBIDA_MS);
@@ -337,7 +343,7 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
     </div>
   );
 
-  // ── Pausa tras guardar la mecánica ──────────────────────────
+  // ── Pausa antes de la carrocería ────────────────────────────
   // Lo normal aquí es bloquear el móvil y sacar la ambulancia: al desbloquear
   // se encuentra esta pantalla pidiendo la carrocería. Si el navegador la ha
   // descartado mientras tanto, la ficha dice «Faltan las fotos de la
@@ -347,7 +353,9 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
       <div className="space-y-6" data-testid="pausa-carroceria">
         <Stepper />
         <div className="card bg-ok-50 border border-ok-200">
-          <p className="font-semibold text-ok-600 text-sm">Revisión mecánica guardada</p>
+          <p className="font-semibold text-ok-600 text-sm">
+            {conRevision ? 'Revisión mecánica y de material guardadas' : 'Revisión mecánica guardada'}
+          </p>
           <p className="text-sm text-neutral-600 mt-1">
             Las fotos del aceite, los líquidos y el cuentakilómetros ya están subidas.
           </p>
@@ -361,7 +369,7 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
         </div>
         <div className="flex gap-3">
           <button onClick={onDone} className="btn-secondary flex-1">Más tarde</button>
-          <button onClick={() => { setPausa(false); setStep(step + 1); }} className="btn-primary flex-1">
+          <button onClick={() => { setPausa(false); setStep(secciones.findIndex(s => s.id === 'exterior')); }} className="btn-primary flex-1">
             Fotos de la carrocería →
           </button>
         </div>

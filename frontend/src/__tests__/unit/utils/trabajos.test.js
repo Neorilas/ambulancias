@@ -214,8 +214,10 @@ describe('utils/trabajos', () => {
     it.each([
       ['sin pulsar el inicio', { inicio_real_at: null }, 'Inicio de la asignación'],
       ['sin las fotos de inicio', { progreso_fotos: { inicio: { completo: false } } }, 'Fotos de inicio'],
-      // v50: la revisión de material va antes que las fotos
+      // v50: la revisión de material va después de las fotos de la mecánica
       ['sin la revisión de material', { revision_material: { inicio_pendiente: true }, progreso_fotos: { inicio: { completo: false } } }, 'Revisión de material'],
+      ['sin la mecánica ni la revisión', { revision_material: { inicio_pendiente: true },
+        progreso_fotos: { inicio: { completo: false, faltantes: ['nivel_aceite', 'frontal'] } } }, 'Fotos de inicio'],
       ['de camino', {}, 'Inicio evento/servicio'],
       ['en el evento', { llegada_servicio_at: 'x' }, 'Fin evento/servicio'],
       ['de vuelta', { llegada_servicio_at: 'x', fin_servicio_at: 'y' }, 'Finalizar asignación'],

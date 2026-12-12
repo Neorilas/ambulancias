@@ -16,7 +16,7 @@ import ComentariosIncidencia from '../../components/common/ComentariosIncidencia
 import EnlaceMaps from '../../components/common/EnlaceMaps.jsx';
 import RecorridoServicio from '../../components/flota/RecorridoServicio.jsx';
 import PasosAsignacion from '../../components/common/PasosAsignacion.jsx';
-import { estadoVisible, faltaSoloCarroceria } from '../../utils/pasosAsignacion.js';
+import { estadoVisible, faltaSoloCarroceria, tocaRevisionMaterial } from '../../utils/pasosAsignacion.js';
 import { revisionInicioPendiente } from '../../utils/revisionMaterial.js';
 import { ResumenRevisionMaterial } from '../../components/asignaciones/RevisionMaterial.jsx';
 import { ResumenComprobacionesFin } from '../../components/asignaciones/ComprobacionesFin.jsx';
@@ -526,6 +526,8 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
   const finalizada     = asig?.estado === 'finalizada' || asig?.estado === 'cancelada';
   // Falta la revisión de material de inicio (v50): cuenta como inicio incompleto
   const faltaRevisionMaterial = revisionInicioPendiente(asig);
+  // …y es lo siguiente: la mecánica va antes (solo para los textos de la tarjeta)
+  const tocaRevision = tocaRevisionMaterial(asig);
   const inicioIncompleto = (asig?.progreso?.inicio && !asig.progreso.inicio.completo) || faltaRevisionMaterial;
   // Trabajos encadenados (v61): una raíz lleva eventos de otros trabajos y un
   // tramo es solo un evento dentro de la salida de la raíz (sin fotos ni cierre propios)
@@ -674,26 +676,26 @@ export default function AsignacionDetalle({ id, onClose, desdeTrabajo = false })
                   <div className="flex-1">
                     <p className="font-semibold text-warn-700 text-sm">
                       {!asig.inicio_real_at ? 'Inicio de la asignación'
-                        : faltaRevisionMaterial ? 'Falta la revisión de material'
+                        : tocaRevision ? 'Falta la revisión de material'
                         : soloFaltaCarroceria ? 'Faltan las fotos de la carrocería'
                         : 'Faltan fotos de inicio'}
                     </p>
                     <p className="text-xs text-warn-700 mt-0.5">
                       {!asig.inicio_real_at
                         ? 'En base, al recoger la ambulancia: márcalo y documenta su estado con las fotos'
-                        : faltaRevisionMaterial
+                        : tocaRevision
                           ? 'Hazla antes de salir: marca lo que está en la ambulancia'
                         : soloFaltaCarroceria
                           ? 'La revisión mecánica ya está guardada. Con la ambulancia fuera, haz las cuatro caras'
                           : 'Antes de poder finalizar, documenta el estado del vehículo al recibirlo'}
-                      {!faltaRevisionMaterial && <>{' '}({asig.progreso?.inicio?.completado || 0}/{asig.progreso?.inicio?.total || 7}).</>}
+                      {!tocaRevision && <>{' '}({asig.progreso?.inicio?.completado || 0}/{asig.progreso?.inicio?.total || 7}).</>}
                     </p>
                   </div>
                   <button
                     onClick={() => abrirPaso('inicio')}
                     className="btn-primary text-xs whitespace-nowrap"
                   >
-                    {!asig.inicio_real_at ? 'Empezar' : faltaRevisionMaterial ? 'Revisar material' : soloFaltaCarroceria ? 'Hacer fotos' : 'Subir ahora'}
+                    {!asig.inicio_real_at ? 'Empezar' : tocaRevision ? 'Revisar material' : soloFaltaCarroceria ? 'Hacer fotos' : 'Subir ahora'}
                   </button>
                 </div>
               </div>

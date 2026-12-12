@@ -16,7 +16,7 @@ import { idsElegidos, nombreMiembro } from './miembrosAsignacion.js';
 import { parseKm } from './kmUtils.js';
 import { esEnlaceGoogleMaps } from './mapas.js';
 import { horarioDesdeApi, horarioAPayload, errorHorario, resumenJornadas, cruzaDias } from './jornadas.js';
-import { faltaSoloCarroceria } from './pasosAsignacion.js';
+import { faltaSoloCarroceria, tocaRevisionMaterial } from './pasosAsignacion.js';
 
 const CERRADOS = [TRABAJO_ESTADOS.FINALIZADO, TRABAJO_ESTADOS.FINALIZADO_ANTICIPADO];
 
@@ -298,7 +298,7 @@ export function siguientePaso(a) {
     return a.fin_servicio_at ? 'Cierre con la salida' : 'Fin evento/servicio';
   }
   if (!a.inicio_real_at) return 'Inicio de la asignación';
-  if (a.revision_material?.inicio_pendiente) return 'Revisión de material';
+  if (tocaRevisionMaterial(a)) return 'Revisión de material';
   if (a.progreso_fotos && !a.progreso_fotos.inicio?.completo) return 'Fotos de inicio';
   // Con horario por días (v39), cada día «Inicio/Fin de jornada» en vez del evento
   const j = resumenJornadas(a);
@@ -325,7 +325,7 @@ export function textoEstadoAmbulancia(a) {
         return a.llegada_servicio_at ? 'En el evento/servicio' : 'Sin iniciar';
       }
       if (!a.inicio_real_at) return 'Sin iniciar';
-      if (a.revision_material?.inicio_pendiente) return 'Iniciada · falta la revisión de material';
+      if (tocaRevisionMaterial(a)) return 'Iniciada · falta la revisión de material';
       if (a.progreso_fotos && !a.progreso_fotos.inicio?.completo) {
         return faltaSoloCarroceria(a.progreso_fotos.inicio)
           ? 'Iniciada · faltan fotos de la carrocería'
