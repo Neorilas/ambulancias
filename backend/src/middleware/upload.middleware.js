@@ -76,15 +76,20 @@ async function comprobarFoto(buffer) {
 let fotosEnCurso = 0;
 const esperandoTurno = [];
 async function conTurno(fn) {
+  // El turno se TRASPASA al que espera, sin bajar el contador: si se bajara y
+  // luego se despertara al siguiente, una subida que llegase justo en medio
+  // vería hueco y entraría también (una decodificación de más).
   if (fotosEnCurso >= UPLOAD.FOTOS_EN_PARALELO) {
     await new Promise(resolve => esperandoTurno.push(resolve));
+  } else {
+    fotosEnCurso++;
   }
-  fotosEnCurso++;
   try {
     return await fn();
   } finally {
-    fotosEnCurso--;
-    esperandoTurno.shift()?.();
+    const siguiente = esperandoTurno.shift();
+    if (siguiente) siguiente();
+    else fotosEnCurso--;
   }
 }
 
@@ -114,6 +119,11 @@ function guardarFoto(buffer, filepath) {
 function subirImagen(campo) {
   const single = multerUpload.single(campo);
   return (req, res, next) => single(req, res, (err) => {
+    // Una foto que pesa de más dice el tope, no el genérico de multer
+    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+      const mb = Math.round(UPLOAD.FOTO_MAX_BYTES / (1024 * 1024) * 10) / 10;
+      return next(fotoRechazada(`La foto pesa más de ${mb} MB. Hazla con la cámara de la app.`));
+    }
     if (err && !(err instanceof multer.MulterError)) {
       err.status = 400;
       err.multipartRoto = true;

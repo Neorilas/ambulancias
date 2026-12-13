@@ -16,7 +16,10 @@ process.env.UPLOADS_DIR = DIR;
 
 const sharp = require('sharp');
 const { UPLOAD } = require('../../../config/constants');
-const { processAndSave, processAndSaveMultiple } = require('../../../middleware/upload.middleware');
+const express = require('express');
+const request = require('supertest');
+const { processAndSave, processAndSaveMultiple, subirImagen } = require('../../../middleware/upload.middleware');
+const { errorHandler } = require('../../../middleware/error.middleware');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 
 const imagen = (width, height, formato = 'jpeg') =>
@@ -94,5 +97,15 @@ describe('topes de las fotos', () => {
     expect(resultados.every(r => r.err === undefined)).toBe(true);
     expect(maximo).toBeLessThanOrEqual(UPLOAD.FOTOS_EN_PARALELO);
     expect(ficherosEn('turnos')).toHaveLength(6);
+  });
+
+  it('una foto que pesa de más da 400 diciendo el tope', async () => {
+    const app = express();
+    app.post('/f', subirImagen('image'), (_req, res) => res.json({ ok: true }));
+    app.use(errorHandler);
+    const res = await request(app).post('/f')
+      .attach('image', Buffer.alloc(UPLOAD.FOTO_MAX_BYTES + 1024, 1), { filename: 'a.jpg', contentType: 'image/jpeg' });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/pesa más de \d+(\.\d)? MB/);
   });
 });
