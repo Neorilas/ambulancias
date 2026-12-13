@@ -36,8 +36,73 @@ const fileFilter = (_req, file, cb) => {
 const multerUpload = multer({
   storage,
   fileFilter,
-  limits: { fileSize: UPLOAD.MAX_SIZE_BYTES },
+  limits: { fileSize: UPLOAD.FOTO_MAX_BYTES },
 });
+
+/**
+ * Error de la foto que es culpa de lo que se ha mandado, no del servidor:
+ * errorHandler lo devuelve como 400 con este mensaje y no lo apunta en
+ * error_logs (solo los 5xx van allí).
+ */
+function fotoRechazada(mensaje) {
+  return Object.assign(new Error(mensaje), { status: 400, fotoRechazada: true });
+}
+
+/**
+ * Lee solo la cabecera (no decodifica) y rechaza lo que no sea una imagen o
+ * pase de los topes de UPLOAD. Va ANTES de decodificar: una imagen de
+ * 16000×16000 pesa menos de 1 MB comprimida pero ocupa cientos de MB al
+ * abrirla, y con varias a la vez el contenedor se queda sin memoria.
+ */
+async function comprobarFoto(buffer) {
+  let meta;
+  try {
+    meta = await sharp(buffer).metadata();
+  } catch {
+    throw fotoRechazada('El fichero no es una imagen válida.');
+  }
+  const { width, height } = meta;
+  if (!width || !height) throw fotoRechazada('El fichero no es una imagen válida.');
+  if (Math.max(width, height) > UPLOAD.FOTO_MAX_LADO || width * height > UPLOAD.FOTO_MAX_PIXELES) {
+    throw fotoRechazada('La foto es demasiado grande. Hazla con la cámara de la app.');
+  }
+}
+
+/**
+ * Turnos para decodificar: como mucho FOTOS_EN_PARALELO a la vez en todo el
+ * proceso. Las subidas que llegan de golpe (un cierre manda unas 12) esperan
+ * su turno en vez de abrir todas las imágenes a la vez.
+ */
+let fotosEnCurso = 0;
+const esperandoTurno = [];
+async function conTurno(fn) {
+  if (fotosEnCurso >= UPLOAD.FOTOS_EN_PARALELO) {
+    await new Promise(resolve => esperandoTurno.push(resolve));
+  }
+  fotosEnCurso++;
+  try {
+    return await fn();
+  } finally {
+    fotosEnCurso--;
+    esperandoTurno.shift()?.();
+  }
+}
+
+/** Comprueba la foto y la guarda como JPEG reducido. Lanza fotoRechazada (400) o el error de sharp. */
+function guardarFoto(buffer, filepath) {
+  return conTurno(async () => {
+    await comprobarFoto(buffer);
+    // limitInputPixels: segunda barrera, por si la cabecera mintiera
+    await sharp(buffer, { limitInputPixels: UPLOAD.FOTO_MAX_PIXELES })
+      .rotate()                                    // auto-rotate por EXIF
+      .resize({
+        width:   UPLOAD.RESIZE_WIDTH,
+        withoutEnlargement: true,                  // no ampliar si es más pequeña
+      })
+      .jpeg({ quality: UPLOAD.JPEG_QUALITY, progressive: true })
+      .toFile(filepath);
+  });
+}
 
 /**
  * Sube una imagen del campo `campo`. Es `multerUpload.single` más una cosa:
@@ -101,15 +166,7 @@ function processAndSave(subdir) {
       const filename = `${randomUUID()}.jpg`;
       const filepath = path.join(dir, filename);
 
-      // Redimensionar y comprimir con Sharp
-      await sharp(req.file.buffer)
-        .rotate()                                    // auto-rotate por EXIF
-        .resize({
-          width:   UPLOAD.RESIZE_WIDTH,
-          withoutEnlargement: true,                  // no ampliar si es más pequeña
-        })
-        .jpeg({ quality: UPLOAD.JPEG_QUALITY, progressive: true })
-        .toFile(filepath);
+      await guardarFoto(req.file.buffer, filepath);
 
       // Relativo a UPLOADS_BASE para guardar en BD
       req.processedFile = {
@@ -121,6 +178,7 @@ function processAndSave(subdir) {
 
       next();
     } catch (err) {
+      if (err.fotoRechazada) return next(err);
       logger.error('Error procesando imagen:', err);
       next(new Error('Error al procesar la imagen'));
     }
@@ -146,11 +204,7 @@ function processAndSaveMultiple(subdir) {
         const filename = `${randomUUID()}.jpg`;
         const filepath = path.join(dir, filename);
 
-        await sharp(file.buffer)
-          .rotate()
-          .resize({ width: UPLOAD.RESIZE_WIDTH, withoutEnlargement: true })
-          .jpeg({ quality: UPLOAD.JPEG_QUALITY, progressive: true })
-          .toFile(filepath);
+        await guardarFoto(file.buffer, filepath);
 
         req.processedFiles.push({
           fieldname: file.fieldname,
@@ -163,6 +217,10 @@ function processAndSaveMultiple(subdir) {
 
       next();
     } catch (err) {
+      // Las que ya se guardaron antes de la que falla no se quedan huérfanas
+      for (const f of req.processedFiles || []) deleteFile(f.url);
+      req.processedFiles = [];
+      if (err.fotoRechazada) return next(err);
       logger.error('Error procesando imágenes múltiples:', err);
       next(new Error('Error al procesar las imágenes'));
     }

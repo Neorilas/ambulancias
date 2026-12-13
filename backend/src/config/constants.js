@@ -170,6 +170,17 @@ module.exports = {
     ALLOWED_MIMETYPES: ['image/jpeg', 'image/png', 'image/webp'],
     RESIZE_WIDTH:  1280,  // px - redimensionar si supera
     JPEG_QUALITY:  82,    // % compresión JPEG
+    // Topes de las FOTOS (MAPA_CODIGO.md §2.3, upload.middleware). La app ya
+    // las manda reducidas a 1280 px de ancho; en PRO (13-dic, 4298 fotos) lo
+    // mayor fue 1280×1920, 2,18 Mpx y 735 KB. Con margen para móviles 20:9
+    // (1280×2844, 3,6 Mpx). Lo que pase de aquí no viene de la cámara de la
+    // app y solo serviría para agotar memoria al decodificar.
+    // MAX_SIZE_BYTES de arriba se queda para los PDF de facturas.
+    FOTO_MAX_BYTES:   (parseFloat(process.env.FOTO_MAX_MB) || 3) * 1024 * 1024,
+    FOTO_MAX_LADO:    parseInt(process.env.FOTO_MAX_LADO) || 3200,        // px, el lado mayor
+    FOTO_MAX_PIXELES: (parseFloat(process.env.FOTO_MAX_MPX) || 5) * 1e6, // ancho × alto
+    // Fotos que se decodifican a la vez en todo el proceso; el resto espera turno
+    FOTOS_EN_PARALELO: parseInt(process.env.FOTOS_EN_PARALELO) || 2,
   },
 
   // ---- Paginación por defecto ----

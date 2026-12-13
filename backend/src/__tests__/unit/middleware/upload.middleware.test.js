@@ -6,6 +6,7 @@ const path = require('path');
 // Mock sharp before requiring the module
 jest.mock('sharp', () => {
   const mockSharp = jest.fn(() => ({
+    metadata: jest.fn().mockResolvedValue({ width: 1280, height: 960 }),
     rotate: jest.fn().mockReturnThis(),
     resize: jest.fn().mockReturnThis(),
     jpeg: jest.fn().mockReturnThis(),
@@ -61,6 +62,9 @@ describe('upload.middleware', () => {
     it('calls next(error) when sharp throws', async () => {
       const sharp = require('sharp');
       sharp.mockImplementationOnce(() => ({
+        metadata: jest.fn().mockResolvedValue({ width: 1280, height: 960 }),
+      }));
+      sharp.mockImplementationOnce(() => ({
         rotate: jest.fn().mockReturnThis(),
         resize: jest.fn().mockReturnThis(),
         jpeg: jest.fn().mockReturnThis(),
@@ -104,6 +108,9 @@ describe('upload.middleware', () => {
 
     it('calls next(error) when sharp throws', async () => {
       const sharp = require('sharp');
+      sharp.mockImplementationOnce(() => ({
+        metadata: jest.fn().mockResolvedValue({ width: 1280, height: 960 }),
+      }));
       sharp.mockImplementationOnce(() => ({
         rotate: jest.fn().mockReturnThis(),
         resize: jest.fn().mockReturnThis(),

@@ -142,7 +142,7 @@ services:
 
       # ── Uploads ─────────────────────────────────────────────────────────────
       UPLOADS_DIR: ./uploads
-      MAX_FILE_SIZE_MB: 10
+      MAX_FILE_SIZE_MB: 10           # solo PDF de facturas; las fotos usan FOTO_* (3 MB, 3200 px, 5 Mpx por defecto)
       ALLOWED_IMAGE_TYPES: image/jpeg,image/png,image/webp
 
       # ── Rate Limiting ────────────────────────────────────────────────────────

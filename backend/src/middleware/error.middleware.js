@@ -66,6 +66,12 @@ function errorHandler(err, req, res, _next) {
   }
 
   // Errores de validación de express-validator (lanzados manualmente)
+  // Foto que no es imagen o pasa de los topes (upload.middleware): el mensaje
+  // es para el técnico, también en producción, donde el genérico lo taparía.
+  if (err.fotoRechazada) {
+    return res.status(400).json({ success: false, message: err.message });
+  }
+
   if (err.type === 'validation') {
     return res.status(422).json({
       success: false,
