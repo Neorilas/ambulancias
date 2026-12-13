@@ -323,6 +323,19 @@ async function createUser(req, res, next) {
   }
 }
 
+/**
+ * Cierra todas las sesiones de un usuario, dentro de la transacción de `conn`.
+ * Sin `rotado_a` a propósito: con él, volver a presentar el token se trataría
+ * como un robo (sesiones.service.tratarReuso). El access token ya emitido sigue
+ * valiendo hasta que caduca.
+ */
+async function revocarSesiones(conn, userId) {
+  await conn.execute(
+    'UPDATE refresh_tokens SET revoked = 1, revoked_at = ? WHERE user_id = ? AND revoked = 0',
+    [ahora(), userId]
+  );
+}
+
 // ============================================================
 // PUT /users/:id
 // Administrador: todo | Gestor: sin asignar rol admin
@@ -404,6 +417,12 @@ async function updateUser(req, res, next) {
           `UPDATE users SET ${updates.join(', ')} WHERE id = ?`,
           [...vals, targetId]
         );
+      }
+
+      // Contraseña nueva o baja: fuera todas las sesiones, también si se edita
+      // a sí mismo (§2.4 del mapa). Va detrás del UPDATE de users.
+      if (puedeCamposSensibles && (password !== undefined || (activo !== undefined && !activo))) {
+        await revocarSesiones(conn, targetId);
       }
 
       // Actualizar roles si llegan (solo admin o gestor)
@@ -500,10 +519,7 @@ async function resetPassword(req, res, next) {
     await transaction(async (conn) => {
       await conn.execute('UPDATE users SET password_hash = ? WHERE id = ?', [passwordHash, targetId]);
       // Revocar tokens activos: el usuario tendrá que volver a iniciar sesión
-      await conn.execute(
-        'UPDATE refresh_tokens SET revoked = 1, revoked_at = ? WHERE user_id = ? AND revoked = 0',
-        [ahora(), targetId]
-      );
+      await revocarSesiones(conn, targetId);
     });
 
     logAudit({
@@ -573,10 +589,7 @@ async function deleteUser(req, res, next) {
         [ahora(), ahora(), targetId]
       );
       // Revocar tokens activos
-      await conn.execute(
-        'UPDATE refresh_tokens SET revoked = 1, revoked_at = ? WHERE user_id = ? AND revoked = 0',
-        [ahora(), targetId]
-      );
+      await revocarSesiones(conn, targetId);
     });
 
     logAudit({
