@@ -186,15 +186,15 @@ describe('AsignacionForm — alta dentro de un trabajo', () => {
     asignacionesService.create.mockResolvedValue({});
   });
 
-  it('no ofrece las ambulancias que ya van (salvo la cancelada), pide un conductor y manda trabajo_id', async () => {
+  it('no ofrece las ambulancias que ya van (salvo la cancelada), pide al menos un conductor y manda trabajo_id', async () => {
     const user = userEvent.setup();
     await montar({ trabajo: TRABAJO });
     const opciones = [...vehiculo().querySelectorAll('option')].map(o => o.textContent);
     expect(opciones.some(t => t.includes('Ambulancia Uno'))).toBe(false);
     expect(opciones.some(t => t.includes('Ambulancia Tres'))).toBe(true);
-    expect(screen.getByText('Conductor')).toBeInTheDocument();
+    expect(screen.getByText('Conductores')).toBeInTheDocument();
     guardar('Añadir ambulancia');
-    expect(await screen.findByText('Elige el conductor')).toBeInTheDocument();
+    expect(await screen.findByText('Selecciona al menos un conductor')).toBeInTheDocument();
     await user.selectOptions(vehiculo(), '2');
     elegir(0, 'Ana Ruiz');
     guardar('Añadir ambulancia');
@@ -302,12 +302,13 @@ describe('AsignacionForm — edición', () => {
     expect(screen.getByText(texto)).toBeInTheDocument();
   });
 
-  it('en un trabajo con varios responsables antiguos avisa de que pasan al equipo', async () => {
+  it('en un trabajo con varios conductores los enseña a todos y deja quitar o añadir', async () => {
     await montar({ asignacion: COMPLETA({
       trabajo_id: 40, trabajo_nombre: 'Maratón',
       responsables: [{ id: 61, nombre: 'Ana', apellidos: 'Ruiz' }, { id: 62, nombre: 'Luis', apellidos: 'Gil' }],
     }) });
-    expect(screen.getByTestId('aviso-varios-responsables')).toHaveTextContent('Luis Gil');
+    expect(screen.getAllByLabelText('Quitar')).toHaveLength(2);
+    expect(screen.getByText('+ Añadir otro conductor')).toBeInTheDocument();
     expect(screen.getByText('Trabajo:').parentElement).toHaveTextContent('Maratón');
   });
 

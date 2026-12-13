@@ -2388,8 +2388,7 @@ pendiente_cierre → finalizado`, y el último paso solo lo da el coordinador
 `vehicles.alias` es el titular visible; `matricula` es única.
 
 **`asignacion_usuarios` (v23) es quién va en la asignación**. En una ambulancia
-de trabajo el responsable se llama «Conductor» y es exactamente uno (formato
-nuevo, 2026-12; ver §6.1); sin tabla ni columna nuevas. `user_id` se
+de trabajo los responsables se llaman «Conductores» (1..N, ver §6.1); sin tabla ni columna nuevas. `user_id` se
 conserva como responsable principal (el `orden` 0) y lo mantiene
 `guardarMiembros` en la misma transacción. Se conserva porque el frontend se
 sube a mano y durante un rato un frontend viejo habla con el backend nuevo
@@ -2517,21 +2516,18 @@ nombre crudo para los roles creados a mano. Lo usan `RolBadge` y `UserForm`.
 
 ### 6.1 Quién hace qué en una asignación
 
-> **Conductor (2026-12).** En una ambulancia **de un trabajo** (no solo
-> personal) el «Responsable» se llama **Conductor** y es **uno solo**: es la
-> fila `rol='responsable'` de `asignacion_usuarios` (sin tabla ni columna
-> nueva), así que hereda todo lo de esta tabla. Cierra la ambulancia pero **no
-> el trabajo** (eso es del coordinador, §6.2). Backend:
-> `createAsignacion`/`leerAmbulancias` rechazan con 400 `MSG_UN_CONDUCTOR`
-> si no hay exactamente 1; `updateAsignacion` solo con el formato nuevo
-> (`responsables` en el body) o al cambiar de trabajo. **Trampa:** el formato
-> viejo (`user_id` suelto, PWA sin actualizar) viaja en TODO PUT: validarlo
-> daría 400 al editar notas de una antigua con varios responsables. Las
-> antiguas con varios no se migran: `AsignacionForm` carga el primero como
-> conductor, pasa los demás al Equipo y lo avisa (`aviso-varios-responsables`).
-> Las asignaciones libres y «Solo personal» siguen con Responsables 1..N. El
-> front lo decide con `llevaConductor`/`etiquetaQuienLleva`
-> (`utils/miembrosAsignacion.js`) y `ListaMiembros maximo={1}`.
+> **Conductores (2026-12; de 1 a N desde v12.10.0).** En una ambulancia **de un
+> trabajo** (no solo personal) los «Responsables» se llaman **Conductores** y
+> son **uno o varios**: son las filas `rol='responsable'` de
+> `asignacion_usuarios` (sin tabla ni columna nueva), así que heredan todo lo
+> de esta tabla y **cualquiera de ellos** inicia, sube fotos y finaliza. Cierran
+> la ambulancia pero **no el trabajo** (eso es del coordinador, §6.2). No hay
+> tope en la app salvo el de 20 de los validadores; las libres y «Solo
+> personal» siguen la misma regla y solo cambia el nombre (`llevaConductor`/
+> `etiquetaQuienLleva` de `utils/miembrosAsignacion.js`). **Trampa:** una PWA
+> anterior a v12.10.0 que edite una ambulancia con varios conductores deja al
+> primero y pasa los demás al Equipo (lo avisa en el formulario). Entre v10.3.0
+> y v12.9.x era exactamente uno: ver [BITACORA.md](BITACORA.md) §6.1, 2026-12-13.
 
 | Acción | Responsable | Personal | Gestión (`manage_trabajos`) |
 |---|---|---|---|
@@ -3501,7 +3497,7 @@ salida, fotos, km, revisión y cierre; cada trabajo encadenado es una fila de
   cabecera de «Ambulancias y personal»; `TrabajoEncadenadoForm` recibe el trabajo y precarga una
   fila por ambulancia encadenable (con «Quitar», no la última); `payloadEncadenado` empareja por
   vehículo. **Equipo precargado** (`equipoPrecargado`): el del padre MENOS conductores y personal
-  de TODAS sus ambulancias vivas; el conductor de cada fila entra solo al equipo del hijo (el
+  de TODAS sus ambulancias vivas; los conductores de cada fila entran solos al equipo del hijo (el
   personal no: va solo en su ambulancia). Trampa de tests: la vuelta por defecto se calcula en
   hora española con `toUtcIso`, nunca con `new Date('…T…')` local (la CI va en UTC).
 - **Retrasar la salida y el padre (v12.7.0).** Si el encadenado acaba después de la vuelta
@@ -3561,11 +3557,11 @@ v25» al final de esta sección.
   (`trabajo_usuarios`, campo `usuarios` de la API), vaya o no en una
   ambulancia. Ve la ficha y, de las ambulancias, lo mismo que de las ajenas
   (`mi_rol` del trabajo = `equipo`). El responsable de una ambulancia puede ser
-  de ese equipo o no. **El conductor entra solo** (2026-12): `insertarAsignacion`
-  y `updateAsignacion` lo meten con `conductorAlEquipo`, y `updateTrabajo` lo
+  de ese equipo o no. **Los conductores entran solos** (2026-12): `insertarAsignacion`
+  y `updateAsignacion` los meten a todos con `conductorAlEquipo`, y `updateTrabajo` los
   re-añade (`conductoresDelTrabajo`) tras reescribir el equipo, de modo que
-  quitarlo a mano no funciona (en `TrabajoForm` salen aparte, de solo
-  lectura, `conductores-equipo`). **Al sustituir** el conductor, el anterior
+  quitarlos a mano no funciona (en `TrabajoForm` salen aparte, de solo
+  lectura, `conductores-equipo`). **Al sustituir** a un conductor, el anterior
   se queda en el equipo (no se sabe si estaba antes por su cuenta): gestión lo
   quita a mano. Siempre `INSERT IGNORE ... VALUES` tras un `SELECT` plano y
   nunca `INSERT ... SELECT`: bloquearía filas de `asignaciones_libres` en la
@@ -4209,7 +4205,7 @@ El `personal` de las asignaciones es el EQUIPO de la ambulancia: en BD sigue `pe
 | Cuándo avisa la revisión de una foto | `UMBRALES` en `utils/calidadFoto.js` / `UMBRALES_ENCUADRE` en `utils/encuadreVehiculo.js` → pasar `scripts/calibrar-calidad-foto.mjs` antes y después → tests. Texto y botones del aviso: `RevisionFoto` en `CameraCapture`. Nunca convertirlo en bloqueo (§3.5) |
 | Algo que lea asignaciones con su vehículo (una consulta, un listado, un aviso) | **`LEFT JOIN vehicles`**, nunca INNER: las de solo personal (v43) no tienen vehículo y desaparecerían sin error. Lo vigila `joinsSoloPersonal.test.js`. Para el nombre, `COALESCE(v.alias, v.matricula, 'Solo personal')` o mirar `solo_personal`. Si es algo del vehículo (fotos, km, incidencias, GPS), decidir qué pasa sin él: hoy 400 o se salta (§6.1 «Solo personal») |
 | Un campo de asignación | migración → `services/asignaciones.service` (`getAsignacionCompleta`) y `asignaciones.controller` (create/update; en el `UPDATE`, `COALESCE` impide vaciar el campo — si debe poder vaciarse, va como `notas`, §6.1) → `asignaciones.routes` (validadores) → `AsignacionForm`/`AsignacionDetalle` → tests |
-| Quién va en una asignación (responsables / personal = «Equipo» en pantalla, D8) | migración v23 → `services/asignaciones.service` (`leerMiembros`, `guardarMiembros`, `rolEnAsignacion`, `buscarSolapes`, `conductorAlEquipo`, `conductoresDelTrabajo`, `MSG_UN_CONDUCTOR`) + `asignaciones.controller` (filtro del listado) + `asignaciones.routes` (validadores `responsables`/`personal`, `user_id` opcional por compatibilidad) + `ownership.middleware` + nombres en `vehicles.controller` (ficha e historial), `flota.controller`, `vigilancia.service` y `avisosAsignacion.service` → `AsignacionForm` (`ListaMiembros`, con `maximo={1}` para el conductor), `AsignacionDetalle`, `MisAsignaciones`, `AsignacionList`, `VehicleHistory` + `utils/miembrosAsignacion.js` (`etiquetaQuienLleva`, `unSoloConductor`) → `scripts/seed-local.js` si siembra asignaciones. Reglas en §6.1 |
+| Quién va en una asignación (responsables / personal = «Equipo» en pantalla, D8) | migración v23 → `services/asignaciones.service` (`leerMiembros`, `guardarMiembros`, `rolEnAsignacion`, `buscarSolapes`, `conductorAlEquipo`, `conductoresDelTrabajo`) + `asignaciones.controller` (filtro del listado) + `asignaciones.routes` (validadores `responsables`/`personal`, `user_id` opcional por compatibilidad) + `ownership.middleware` + nombres en `vehicles.controller` (ficha e historial), `flota.controller`, `vigilancia.service` y `avisosAsignacion.service` → `AsignacionForm` (`ListaMiembros`), `AsignacionDetalle`, `MisAsignaciones`, `AsignacionList`, `VehicleHistory` + `utils/miembrosAsignacion.js` (`etiquetaQuienLleva`) → `scripts/seed-local.js` si siembra asignaciones. Reglas en §6.1 |
 | El orden del listado de asignaciones | `ORDEN_LISTADO` en `asignaciones.controller` (es un `ORDER BY` de SQL, **no** un `sort` en el navegador: `AsignacionList` pagina de 20 en 20 y ordenar solo la página que ha llegado daría un orden distinto en cada página). Hoy: cerradas (finalizada/cancelada) al final; las `activa` encabezan las abiertas; el resto por `fecha_inicio` ASC, la más próxima a activarse arriba; entre las cerradas, la que se cerró más tarde primero (`COALESCE(finalizado_at, fecha_fin)` — una cancelada no tiene `finalizado_at`). **El criterio de las `activa` parece redundante y no lo es**: `activarAsignacion` no mira el reloj, así que quien pulsa «Inicio de la asignación» antes de hora deja una `activa` con `fecha_inicio` futura, y sin él el servicio EN CURSO se hunde bajo los que no han empezado. `al.id` cierra el orden para que la paginación no repita ni pierda filas. Quien consume ese orden sin tocarlo: `AsignacionList`, y `MisAsignaciones` y `Dashboard`, que piden 50 y descartan las cerradas en el cliente (por eso mandarlas al final les llena la ventana de filas útiles) |
 | El calendario de «Mis trabajos» (qué sale y en qué días) | `trabajos.controller.miCalendario` (dos consultas: las ambulancias en las que va, con las fechas de ESA ambulancia, y los trabajos en los que está sin ir en ninguna —coordina o equipo del trabajo—, con las del trabajo; `mi_papel` dice cuál) → `trabajos.service.miCalendario` → `utils/calendario.js` → `CalendarioPersonal` → `MisTrabajos`. **Trampas:** (1) el `NOT EXISTS` de la segunda consulta es la condición de la primera **sin las fechas**: si su ambulancia cae en otro mes, ese mes no trabaja en él aunque el trabajo lo pise; tocar una y no la otra duplica o pierde entradas. (2) Lo que acaba justo a medianoche no ocupa el día siguiente: el backend pide `fecha_fin > desde` (no `>=`) y `diasDeEntrada` mira el fin menos 1 ms; un servicio de 19:00 a 01:00 sí sale en los dos días. (3) Es siempre lo SUYO, también para gestión (`propios(uid)` sin mirar `veTodo`): el de todos es `/trabajos/calendario`. (4) Las asignaciones sueltas (sin trabajo) no salen: modelo antiguo, siguen en «Mis asignaciones». (5) El color lo da su ambulancia si va en una (su parte puede estar terminada con el trabajo abierto) y si no el trabajo. (6) Un fallo de carga se pinta como fallo, con «Reintentar» (`error` + `intento` en `CalendarioPersonal`): con la lista vacía decía «Este mes no tienes trabajos» a quien estaba sin cobertura. (7) La API solo acepta `year` 2020-2100 (400 fuera): las flechas se desactivan en `MES_MIN`/`MES_MAX` y `diaInicial` ignora un `?dia=` fuera de rango; si se amplía el validador de la ruta, ampliar las dos constantes. (8) El día dice «N trabajos» con `trabajosDistintos`, no con el número de entradas: quien va en dos ambulancias del mismo trabajo tiene dos entradas y un trabajo |
 | El orden del listado de trabajos | `ORDEN_LISTADO_TRABAJOS` en `trabajos.controller` (`listTrabajos`), el mismo criterio y por lo mismo que `ORDEN_LISTADO` de asignaciones (SQL, porque `TrabajoList` pagina de 15 en 15): cerrados (`finalizado`/`finalizado_anticipado`) al final; los «Sin cerrar» (`SQL_SIN_CERRAR`, §6.2, lleva un `?`) encabezan los abiertos y después los `activo` (un trabajo pasa a activo en cuanto arranca una de sus ambulancias, y eso puede ser antes de su `fecha_inicio`); el resto de abiertos (`programado`, `pendiente_cierre`) por `fecha_inicio` ASC; entre los cerrados, el último cerrado primero (`COALESCE(cerrado_at, fecha_fin)`: los cerrados antes de v33 no tienen `cerrado_at`); `t.id` desempata. Hasta 2026-10-10 era `fecha_inicio DESC` a secas y el usuario pidió «ordenados por fecha»: el más lejano arriba enterraba los de hoy. El calendario (`listTrabajosCalendario`) y `misTrab` tienen su propio orden y no cambian. **Quien más lo consume sin tocarlo:** el panel del `Dashboard` (`list({ limit: 6 })`), que se llamaba «Últimos trabajos» porque con el `DESC` lo eran y desde entonces es «Próximos trabajos» — un consumidor nuevo de este listado tiene que saber que el orden no es cronológico inverso. Test del SQL en `trabajos.controller.test.js` |

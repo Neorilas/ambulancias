@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  etiquetaQuienLleva, llevaConductor, unSoloConductor, miembrosIniciales,
+  etiquetaQuienLleva, llevaConductor, miembrosIniciales,
 } from '../../../utils/miembrosAsignacion.js';
 import { conductoresDelTrabajo, formularioInicial, validarTrabajo, ambulanciaVacia } from '../../../utils/trabajos.js';
 
@@ -15,16 +15,9 @@ describe('conductor de la ambulancia', () => {
     expect(llevaConductor({ trabajo_id: 4, solo_personal: 0 })).toBe(true);
   });
 
-  it('unSoloConductor deja el primero y pasa el resto al equipo sin repetir', () => {
-    expect(unSoloConductor({ responsables: [2, 3, 4], personal: [4, 5] }))
-      .toEqual({ responsables: [2], personal: [3, 4, 5] });
-    expect(unSoloConductor({ responsables: [''], personal: [] })).toEqual({ responsables: [''], personal: [] });
-  });
-
-  it('miembrosIniciales con unConductor', () => {
+  it('miembrosIniciales conserva a todos los conductores', () => {
     const asig = { responsables: [{ id: 2 }, { id: 3 }], personal: [{ id: 5 }] };
     expect(miembrosIniciales(asig)).toEqual({ responsables: [2, 3], personal: [5] });
-    expect(miembrosIniciales(asig, { unConductor: true })).toEqual({ responsables: [2], personal: [3, 5] });
   });
 
   const trabajo = {
@@ -45,14 +38,14 @@ describe('conductor de la ambulancia', () => {
     expect(formularioInicial(trabajo).usuarios).toEqual([30]);
   });
 
-  it('validarTrabajo: dos conductores o ninguno → error', () => {
+  it('validarTrabajo: 1..N conductores; ninguno → error', () => {
     const base = formularioInicial(null);
     const form = (responsables) => ({
       ...base, nombre: 'X', fecha_inicio: '2026-11-01T08:00', fecha_fin: '2026-11-01T20:00',
       coordinadores: ['50'], asignaciones: [{ ...ambulanciaVacia(), vehicle_id: '7', responsables }],
     });
-    expect(validarTrabajo(form([20, 21]), { alta: true }).asignaciones).toMatch(/su conductor/);
-    expect(validarTrabajo(form(['']), { alta: true }).asignaciones).toMatch(/su conductor/);
+    expect(validarTrabajo(form([20, 21]), { alta: true }).asignaciones).toBeUndefined();
+    expect(validarTrabajo(form(['']), { alta: true }).asignaciones).toMatch(/al menos un conductor/);
     expect(validarTrabajo(form([20]), { alta: true }).asignaciones).toBeUndefined();
   });
 });

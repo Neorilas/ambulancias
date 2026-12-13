@@ -26,7 +26,7 @@ import { TRABAJO_TIPOS, TIPO_LABELS } from '../../utils/constants.js';
  * encadenado» de la ficha del trabajo padre.
  *
  * Va precargado con todo igual que el padre: tipo, coordinadores y UNA FILA POR
- * CADA ambulancia encadenable del padre, con su conductor y su equipo (cada
+ * CADA ambulancia encadenable del padre, con sus conductores y su equipo (cada
  * una se puede quitar, menos la última). El equipo del trabajo lleva solo a
  * quien no va en ninguna ambulancia del padre. Cada fila con la MISMA
  * ambulancia es un tramo de su salida (sin fotos entre medias); con otra, una
@@ -289,10 +289,10 @@ export default function TrabajoEncadenadoForm({ trabajo, onSaved, onClose }) {
                 </p>
               </div>
               <div>
-                <label className="label text-xs">Conductor <span className="text-bad-500">*</span></label>
+                <label className="label text-xs">Conductores <span className="text-bad-500">*</span></label>
                 <ListaMiembros users={users} lista={amb.responsables} ocupados={ocupados}
-                  onChange={lista => setAmb(i, 'responsables', lista)} minimo={1} maximo={1}
-                  textoAnadir="Añadir otro responsable" error={!!errors.asignaciones} destacados={delEquipo} />
+                  onChange={lista => setAmb(i, 'responsables', lista)} minimo={1}
+                  textoAnadir="Añadir otro conductor" error={!!errors.asignaciones} destacados={delEquipo} />
                 {errors.asignaciones && <p className="field-error">{errors.asignaciones}</p>}
               </div>
               <div>

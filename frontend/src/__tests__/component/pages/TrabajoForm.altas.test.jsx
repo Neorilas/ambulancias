@@ -122,12 +122,12 @@ describe('TrabajoForm · alta con ambulancias y personal', () => {
 
     await user.click(screen.getByRole('button', { name: '+ Añadir ambulancia' }));
     await user.click(screen.getByRole('button', { name: 'Crear trabajo' }));
-    expect(await screen.findByText('Cada ambulancia necesita el vehículo y su conductor')).toBeInTheDocument();
+    expect(await screen.findByText('Cada ambulancia necesita el vehículo y al menos un conductor')).toBeInTheDocument();
     expect(trabajosService.create).not.toHaveBeenCalled();
 
     // escribir en la ambulancia limpia el error
     await user.type(km(container), '5');
-    expect(screen.queryByText('Cada ambulancia necesita el vehículo y su conductor')).not.toBeInTheDocument();
+    expect(screen.queryByText('Cada ambulancia necesita el vehículo y al menos un conductor')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Quitar' }));
     expect(screen.queryByText('Ambulancia 1')).not.toBeInTheDocument();

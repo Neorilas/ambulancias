@@ -43,6 +43,8 @@ const franja = (estado) => estaCerrado(estado) ? 'stripe-finalizada'
 
 function TarjetaTrabajo({ t, onVer }) {
   const mia = t.mi_asignacion;
+  // «Ana Ruiz, Luis Gil»: una ambulancia puede llevar varios conductores
+  const varios = (mia?.responsables_nombres || '').includes(', ');
   return (
     <div className="card pl-5 space-y-2.5" data-testid="tarjeta-trabajo">
       <span className={franja(t.estado)} />
@@ -73,12 +75,12 @@ function TarjetaTrabajo({ t, onVer }) {
             <p className="text-xs text-neutral-500">
               {mia.solo_personal
                 ? `Vas en el equipo. Lo lleva ${mia.responsables_nombres || 'su responsable'}.`
-                : `Vas en el equipo. Conduce ${mia.responsables_nombres || 'su conductor'}.`}
+                : `Vas en el equipo. ${varios ? 'Conducen' : 'Conduce'} ${mia.responsables_nombres || 'su conductor'}.`}
             </p>
           )}
           {mia.mi_rol === 'responsable' && !mia.solo_personal && !t.soy_coordinador && (
             <p className="text-xs text-neutral-500" data-testid="eres-conductor">
-              Eres el conductor. El trabajo lo cierra el coordinador.
+              {varios ? `Conductores: ${mia.responsables_nombres}.` : 'Eres el conductor.'} El trabajo lo cierra el coordinador.
             </p>
           )}
         </div>

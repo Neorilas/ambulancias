@@ -16,7 +16,7 @@ import {
   diasQueFaltanDelTrabajo, diasFueraDeLasFechas,
 } from '../../utils/jornadas.js';
 import {
-  idsElegidos, miembrosIniciales, unSoloConductor, nombreMiembro, textoSolapes, textoVehiculoOcupado,
+  idsElegidos, miembrosIniciales, textoSolapes, textoVehiculoOcupado,
 } from '../../utils/miembrosAsignacion.js';
 
 // El vehículo se puede tocar mientras la asignación no tenga ni una foto ni
@@ -62,19 +62,12 @@ export default function AsignacionForm({ asignacion, trabajo = null, onSaved, on
     isEdit ? (motivoVehiculoBloqueado(asignacion) || 'Comprobando…') : ''
   );
 
-  // Una ambulancia de un trabajo lleva UN conductor; las libres y los grupos de
-  // solo personal siguen con responsables 1..N
-  const conConductor = !!(trabajo?.id || asignacion?.trabajo_id) && !asignacion?.solo_personal;
-  // Los responsables que tenía antes (las antiguas con varios): al guardar,
-  // el primero queda de conductor y el resto pasa al equipo
-  const [responsablesOriginales, setResponsablesOriginales] = useState(asignacion?.responsables || []);
-
   const [form, setForm] = useState({
     // Solo personal (v43): sin ambulancia. Se elige al crearla dentro de un
     // trabajo y ya no cambia (el backend da 400): para eso se borra y se crea
     solo_personal: !!asignacion?.solo_personal,
     vehicle_id:   asignacion?.vehicle_id   || '',
-    ...miembrosIniciales(asignacion, { unConductor: conConductor }),
+    ...miembrosIniciales(asignacion),
     fecha_inicio: asignacion ? toInputDatetime(asignacion.fecha_inicio) : toInputDatetime(trabajo?.fecha_inicio),
     fecha_fin:    asignacion ? toInputDatetime(asignacion.fecha_fin)    : toInputDatetime(trabajo?.fecha_fin),
     km_inicio:    asignacion?.km_inicio    ?? '',
@@ -114,8 +107,7 @@ export default function AsignacionForm({ asignacion, trabajo = null, onSaved, on
     asignacionesService.get(asignacion.id)
       .then(full => {
         if (!asignacion.responsables) {
-          setForm(f => ({ ...f, ...miembrosIniciales(full, { unConductor: conConductor }) }));
-          setResponsablesOriginales(full.responsables || []);
+          setForm(f => ({ ...f, ...miembrosIniciales(full) }));
         }
         setVehiculoBloqueado(motivoVehiculoBloqueado(full));
         setJornadasActuales(full.jornadas || []);
@@ -186,27 +178,22 @@ export default function AsignacionForm({ asignacion, trabajo = null, onSaved, on
   };
 
   const soloPersonal = form.solo_personal;
-  // Conductor (una sola persona) en una ambulancia de trabajo; responsables en el resto
+  // Conductores en una ambulancia de trabajo; responsables en el resto (1..N los dos)
   const esConductor = enTrabajo && !soloPersonal;
-  const descolgados = isEdit && conConductor ? responsablesOriginales.slice(1) : [];
   // Cómo se nombra en los textos: un grupo de solo personal (v43) no es una ambulancia
   const estaUnidad = soloPersonal ? 'este grupo' : 'esta ambulancia';
   const setSoloPersonal = e => {
     const marcado = e.target.checked;
     setForm(f => ({ ...f, solo_personal: marcado, vehicle_id: marcado ? '' : f.vehicle_id,
-      km_inicio: marcado ? '' : f.km_inicio,
-      // Con ambulancia solo hay un conductor: el resto pasa al equipo
-      ...(!marcado && enTrabajo ? unSoloConductor(f) : {}) }));
+      km_inicio: marcado ? '' : f.km_inicio }));
     setErrors(prev => ({ ...prev, vehicle_id: '' }));
   };
 
   const validate = () => {
     const errs = {};
     if (!soloPersonal && !form.vehicle_id) errs.vehicle_id = 'Selecciona un vehículo';
-    if (esConductor) {
-      if (idsElegidos(form.responsables).length !== 1) errs.responsables = 'Elige el conductor';
-    } else if (!idsElegidos(form.responsables).length) {
-      errs.responsables = 'Selecciona al menos un responsable';
+    if (!idsElegidos(form.responsables).length) {
+      errs.responsables = `Selecciona al menos un ${esConductor ? 'conductor' : 'responsable'}`;
     }
     if (!form.fecha_inicio) errs.fecha_inicio = 'Fecha inicio requerida';
     if (!form.fecha_fin)    errs.fecha_fin    = 'Fecha fin requerida';
@@ -302,7 +289,7 @@ export default function AsignacionForm({ asignacion, trabajo = null, onSaved, on
         )}
         {isEdit && asignacion.estado === 'activa' && !activaSinEmpezar && !soloPersonal && (
           <p className="text-xs text-neutral-600 bg-neutral-50 border border-neutral-200 rounded-lg p-2">
-            Servicio en curso. Puedes cambiar {esConductor ? 'el conductor' : 'responsables'}, equipo, notas,
+            Servicio en curso. Puedes cambiar {esConductor ? 'conductores' : 'responsables'}, equipo, notas,
             la fecha de fin (para alargarlo más días) y su horario por días;
             las fotos ya subidas se quedan en la asignación y el nuevo
             {esConductor ? ' conductor' : ' responsable'} sigue desde donde está. El vehículo solo mientras no
@@ -354,27 +341,18 @@ export default function AsignacionForm({ asignacion, trabajo = null, onSaved, on
         </div>
         )}
 
-        {/* Conductor (uno) en una ambulancia de trabajo; Responsables (1..N) en el resto */}
+        {/* Conductores en una ambulancia de trabajo; Responsables en el resto (1..N) */}
         <div>
           <label className="label">
-            {esConductor ? 'Conductor' : 'Responsables'} <span className="text-bad-500">*</span>
+            {esConductor ? 'Conductores' : 'Responsables'} <span className="text-bad-500">*</span>
           </label>
-          {descolgados.length > 0 && (
-            <p className="text-xs text-warn-700 bg-warn-50 border border-warn-200 rounded-lg p-2 mb-2"
-              data-testid="aviso-varios-responsables">
-              Esta ambulancia tenía varios responsables. Ahora lleva un solo conductor
-              ({nombreMiembro(responsablesOriginales[0])}); {descolgados.map(nombreMiembro).join(', ')} pasan
-              a su equipo al guardar.
-            </p>
-          )}
           <ListaMiembros
             users={users}
             lista={form.responsables}
             ocupados={[...form.responsables, ...form.personal]}
             onChange={setMiembros('responsables')}
             minimo={1}
-            maximo={esConductor ? 1 : Infinity}
-            textoAnadir="Añadir otro responsable"
+            textoAnadir={esConductor ? 'Añadir otro conductor' : 'Añadir otro responsable'}
             error={!!errors.responsables}
             destacados={delEquipo}
           />

@@ -211,9 +211,9 @@ export function validarTrabajo(form, { alta = false } = {}) {
   // D5 es de ambulancias: varios grupos de solo personal (v43) no chocan
   const ids  = ambs.filter(a => !a.solo_personal).map(a => parseInt(a.vehicle_id, 10));
   if (ambs.some(a => !a.solo_personal && !parseInt(a.vehicle_id, 10))) {
-    e.asignaciones = 'Cada ambulancia necesita el vehículo y su conductor';
-  } else if (ambs.some(a => !a.solo_personal && idsElegidos(a.responsables).length !== 1)) {
-    e.asignaciones = 'Cada ambulancia necesita el vehículo y su conductor';
+    e.asignaciones = 'Cada ambulancia necesita el vehículo y al menos un conductor';
+  } else if (ambs.some(a => !a.solo_personal && !idsElegidos(a.responsables).length)) {
+    e.asignaciones = 'Cada ambulancia necesita el vehículo y al menos un conductor';
   } else if (ambs.some(a => a.solo_personal && !idsElegidos(a.responsables).length)) {
     e.asignaciones = 'Cada grupo de personal necesita al menos un responsable';
   } else if (new Set(ids).size !== ids.length) {
@@ -390,7 +390,7 @@ export function asociadosDeFormulario(form) {
 }
 
 /**
- * Conductores del trabajo: el responsable de cada ambulancia viva (no cancelada
+ * Conductores del trabajo: los responsables de cada ambulancia viva (no cancelada
  * ni de solo personal), sin repetir. Mismo criterio que el backend
  * (`conductoresDelTrabajo`): entran solos en el equipo del trabajo.
  */

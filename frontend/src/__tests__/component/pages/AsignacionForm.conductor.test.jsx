@@ -35,9 +35,10 @@ const asig = (extra = {}) => ({
 describe('AsignacionForm · conductor', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('dentro de un trabajo pide «Conductor»; sin trabajo, «Responsables»', () => {
+  it('dentro de un trabajo pide «Conductores»; sin trabajo, «Responsables»', () => {
     const { unmount } = montar({ trabajo: { id: 40, nombre: 'Traslado' } });
-    expect(screen.getByText('Conductor', { selector: 'label' })).toBeInTheDocument();
+    expect(screen.getByText('Conductores', { selector: 'label' })).toBeInTheDocument();
+    expect(screen.getByText('+ Añadir otro conductor')).toBeInTheDocument();
     expect(screen.queryByText('+ Añadir otro responsable')).not.toBeInTheDocument();
     unmount();
     montar({});
@@ -45,14 +46,13 @@ describe('AsignacionForm · conductor', () => {
     expect(screen.getByText('+ Añadir otro responsable')).toBeInTheDocument();
   });
 
-  it('una de trabajo con dos responsables avisa y guarda el primero de conductor y el resto en el equipo', async () => {
+  it('una de trabajo con dos responsables guarda a los dos de conductores', async () => {
     montar({ asignacion: asig({ responsables: [
       { id: 61, nombre: 'Ana', apellidos: 'Ruiz' }, { id: 62, nombre: 'Luis', apellidos: 'Gil' }] }) });
-    expect(screen.getByTestId('aviso-varios-responsables')).toHaveTextContent('Luis Gil');
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(asignacionesService.update).toHaveBeenCalled());
     const payload = asignacionesService.update.mock.calls[0][1];
-    expect(payload.responsables).toEqual([61]);
-    expect(payload.personal).toEqual([62]);
+    expect(payload.responsables).toEqual([61, 62]);
+    expect(payload.personal).toEqual([]);
   });
 });

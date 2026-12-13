@@ -367,7 +367,7 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
           <div>
             <label className="label">Horario por días</label>
             <p className="text-xs text-neutral-500 mb-2">
-              Cada día, el conductor de cada ambulancia pulsa «Inicio de jornada» y «Fin de jornada».
+              Cada día, un conductor de cada ambulancia pulsa «Inicio de jornada» y «Fin de jornada».
               Las fotos de inicio se hacen una vez, el primer día en base, y las de fin al volver el
               último. Todas las ambulancias siguen este horario salvo que se les ponga uno propio.
             </p>
@@ -405,7 +405,7 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
           <label className="label">Equipo del trabajo</label>
           <p className="text-xs text-neutral-500 mb-2">
             La gente asignada al trabajo: ven la ficha y quién va en cada ambulancia.
-            Al elegir el conductor o el equipo de una ambulancia salen los primeros,
+            Al elegir los conductores o el equipo de una ambulancia salen los primeros,
             aunque se puede elegir a cualquiera. Los conductores entran solos.
           </p>
           {isEdit && conductoresDelTrabajo(trabajo).length > 0 && (
@@ -440,8 +440,8 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
             </div>
             <p className="text-xs text-neutral-500 mb-2">
               Las que ya se sepan; si no, se añaden después desde la ficha del trabajo.
-              El conductor inicia, documenta y finaliza su ambulancia y entra solo en el
-              equipo del trabajo; su equipo va con él y la ve, pero no la opera. «Solo
+              Los conductores (uno o varios) inician, documentan y finalizan su ambulancia y
+              entran solos en el equipo del trabajo; su equipo va con ellos y la ve, pero no la opera. «Solo
               personal» es un grupo sin ambulancia, con sus responsables, que también
               puede iniciar y finalizar el coordinador.
             </p>
@@ -472,7 +472,7 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
                     )}
                     <div>
                       <label className="label text-xs">
-                        {amb.solo_personal ? 'Responsables' : 'Conductor'} <span className="text-bad-500">*</span>
+                        {amb.solo_personal ? 'Responsables' : 'Conductores'} <span className="text-bad-500">*</span>
                       </label>
                       <ListaMiembros
                         users={users}
@@ -480,15 +480,14 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
                         ocupados={ocupados}
                         onChange={lista => setAmbulancia(i, 'responsables', lista)}
                         minimo={1}
-                        maximo={amb.solo_personal ? Infinity : 1}
-                        textoAnadir="Añadir otro responsable"
+                        textoAnadir={amb.solo_personal ? 'Añadir otro responsable' : 'Añadir otro conductor'}
                         error={!!errors.asignaciones}
                         destacados={delEquipo}
                       />
                       {!amb.solo_personal && (
                         <p className="text-xs text-neutral-500 mt-1">
-                          Inicia, hace las fotos, las jornadas y finaliza su ambulancia. Entra solo
-                          en el equipo del trabajo. El trabajo lo cierra el coordinador.
+                          Cualquiera de ellos inicia, hace las fotos, las jornadas y finaliza la
+                          ambulancia. Entran solos en el equipo del trabajo. El trabajo lo cierra el coordinador.
                         </p>
                       )}
                     </div>

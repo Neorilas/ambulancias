@@ -768,9 +768,8 @@ function leerAmbulancias(lista, trabajo) {
     const miembros = asignaciones.leerMiembros(amb);
     if (miembros.error) return { error: miembros.error };
     if (!miembros.responsables) {
-      return { error: soloPersonal ? 'Cada ambulancia necesita al menos un responsable' : 'Cada ambulancia necesita su conductor' };
+      return { error: soloPersonal ? 'Cada ambulancia necesita al menos un responsable' : 'Cada ambulancia necesita al menos un conductor' };
     }
-    if (!soloPersonal && miembros.responsables.length !== 1) return { error: asignaciones.MSG_UN_CONDUCTOR };
     const fecha_inicio = amb.fecha_inicio || trabajo.fecha_inicio;
     const fecha_fin    = amb.fecha_fin    || trabajo.fecha_fin;
     if (instanteUtc(fecha_fin) <= instanteUtc(fecha_inicio)) {
