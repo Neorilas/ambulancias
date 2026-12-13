@@ -1,6 +1,7 @@
 'use strict';
 
-const { hashPassword, comparePassword, validatePasswordStrength, generatePassword } = require('../../../utils/password.utils');
+const { hashPassword, comparePassword, validatePasswordStrength, generatePassword, HASH_FICTICIO } = require('../../../utils/password.utils');
+const bcrypt = require('bcryptjs');
 
 describe('password.utils', () => {
   describe('hashPassword', () => {
@@ -8,6 +9,16 @@ describe('password.utils', () => {
       const hash = await hashPassword('TestPass123');
       expect(typeof hash).toBe('string');
       expect(hash.startsWith('$2a$') || hash.startsWith('$2b$')).toBe(true);
+    });
+  });
+
+  describe('HASH_FICTICIO', () => {
+    // Con otra longitud o coste, bcrypt acabaría antes y el tiempo no se igualaría
+    it('tiene la longitud y las rondas de un hash de verdad', async () => {
+      const real = await hashPassword('TestPass123');
+      expect(HASH_FICTICIO).toHaveLength(real.length);
+      expect(bcrypt.getRounds(HASH_FICTICIO)).toBe(bcrypt.getRounds(real));
+      expect(await comparePassword('TestPass123', HASH_FICTICIO)).toBe(false);
     });
   });
 
