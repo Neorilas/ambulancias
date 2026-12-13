@@ -692,14 +692,19 @@ describe('trabajos.controller', () => {
     it.each([
       ['no es lista', 'x', 'debe ser una lista'],
       ['sin vehículo', [{ responsables: [1] }], 'vehicle_id'],
-      ['sin conductor', [{ vehicle_id: 7 }], 'necesita su conductor'],
-      ['dos conductores', [{ vehicle_id: 7, responsables: [2, 3] }], 'un conductor, y solo uno'],
+      ['sin conductor', [{ vehicle_id: 7 }], 'al menos un conductor'],
       ['solo personal sin responsable', [{ solo_personal: true }], 'al menos un responsable'],
       ['persona repetida', [{ vehicle_id: 7, responsables: [2], personal: [2] }], 'dos veces'],
       ['ambulancia repetida (D5)', [{ vehicle_id: 7, responsables: [2] }, { vehicle_id: 7, responsables: [3] }], 'misma ambulancia'],
       ['fechas al revés', [{ vehicle_id: 7, responsables: [2], fecha_inicio: '2026-10-15 21:00:00' }], 'posterior'],
     ])('rechaza: %s', (_n, lista, msg) => {
       expect(leerAmbulancias(lista, TRAB).error).toContain(msg);
+    });
+
+    it('una ambulancia admite varios conductores', () => {
+      const { ambulancias, error } = leerAmbulancias([{ vehicle_id: 7, responsables: [2, 3] }], TRAB);
+      expect(error).toBeUndefined();
+      expect(ambulancias[0].responsables).toEqual([2, 3]);
     });
 
     // Solo personal (v43): sin vehículo ni km; varios grupos no chocan con D5
@@ -987,7 +992,7 @@ describe('trabajos.controller', () => {
       const res = mockRes();
       await createTrabajo(mockReq({ body: body({ asignaciones: [{ vehicle_id: 7 }] }), user: admin }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(res._json.message).toContain('necesita su conductor');
+      expect(res._json.message).toContain('al menos un conductor');
     });
 
     it('404 si una ambulancia no existe', async () => {

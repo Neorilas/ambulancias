@@ -464,6 +464,15 @@ los usuarios que ya estaban borrados antes del fix.
 ## §6.1 Quién hace qué en una asignación
 
 <a id="trabajos-encadenados"></a>
+### 2026-12-13 — De un conductor a 1..N por ambulancia (v12.10.0)
+
+El 2026-12-06 (v10.3.0) se decidió que una ambulancia de trabajo llevara
+exactamente un conductor. El usuario pide que puedan ser de 1 a N: todos los
+que conducen tienen que poder subir las fotos. La tabla siempre admitió
+varios (v23), así que no hay migración: se quita el 400 `MSG_UN_CONDUCTOR`, el
+tope `maximo` de `ListaMiembros` y `unSoloConductor`, que al editar mandaba al
+Equipo a los demás. Al equipo del trabajo entran todos, no solo el primero.
+
 ### 2026-12-07 — Trabajos encadenados: raíz + tramos (v61, v12.0.0)
 
 Varios eventos en una sola salida. Se eligió que cada trabajo encadenado sea una fila de

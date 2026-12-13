@@ -352,14 +352,12 @@ async function insertarAsignacion(conn, datos, creadoPor) {
      solo_personal ? null : (km_inicio || null), notas || null, tramo_de, solo_personal ? 1 : 0, trabajo_id, horario_propio ? 1 : 0]
   );
   await guardarMiembros(conn, result.insertId, responsables, personal);
-  if (trabajo_id && !solo_personal) await conductorAlEquipo(conn, trabajo_id, [responsables[0]]);
+  if (trabajo_id && !solo_personal) await conductorAlEquipo(conn, trabajo_id, responsables);
   return result.insertId;
 }
 
-const MSG_UN_CONDUCTOR = 'Cada ambulancia de un trabajo lleva un conductor, y solo uno';
-
 /**
- * El conductor de una ambulancia entra solo en el equipo del trabajo.
+ * Los conductores (1..N) de una ambulancia entran solos en el equipo del trabajo.
  * `INSERT IGNORE ... VALUES` y nunca `... SELECT`: un SELECT dentro de la
  * transacción bloquearía filas de `asignaciones_libres` y abre interbloqueos
  * con finalizar/activar.
@@ -677,7 +675,6 @@ module.exports = {
   insertarAsignacion,
   conductorAlEquipo,
   conductoresDelTrabajo,
-  MSG_UN_CONDUCTOR,
   leerMiembros,
   usuariosNoValidos,
   guardarMiembros,

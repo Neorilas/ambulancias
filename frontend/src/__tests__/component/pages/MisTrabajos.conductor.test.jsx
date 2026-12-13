@@ -37,6 +37,16 @@ describe('MisTrabajos: conductor', () => {
     expect(await screen.findByTestId('eres-conductor')).toHaveTextContent('Eres el conductor');
   });
 
+  it('con varios conductores los nombra a todos, también al equipo', async () => {
+    const { unmount } = montar({ id: 11, estado: 'activa', mi_rol: 'responsable', vehiculo_alias: 'UVI-1',
+      responsables_nombres: 'Ana Ruiz, Luis Gil' });
+    expect(await screen.findByTestId('eres-conductor')).toHaveTextContent('Conductores: Ana Ruiz, Luis Gil.');
+    unmount();
+    montar({ id: 11, estado: 'activa', mi_rol: 'equipo', vehiculo_alias: 'UVI-1',
+      responsables_nombres: 'Ana Ruiz, Luis Gil' });
+    expect(await screen.findByText(/Conducen Ana Ruiz, Luis Gil/)).toBeInTheDocument();
+  });
+
   it('en solo personal no sale «Eres el conductor»', async () => {
     montar({ id: 11, estado: 'activa', mi_rol: 'responsable', solo_personal: 1 });
     await screen.findByText('Maratón');

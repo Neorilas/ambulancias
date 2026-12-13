@@ -24,11 +24,12 @@ const montar = (trabajo) => render(
 describe('TrabajoForm · conductor de cada ambulancia', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('una ambulancia pide «Conductor» con un solo buscador; solo personal sigue con «Responsables»', async () => {
+  it('una ambulancia pide «Conductores», uno o varios; solo personal sigue con «Responsables»', async () => {
     const user = userEvent.setup();
     montar();
     await user.click(screen.getByRole('button', { name: '+ Añadir ambulancia' }));
-    expect(screen.getByText('Conductor', { selector: 'label' })).toBeInTheDocument();
+    expect(screen.getByText('Conductores', { selector: 'label' })).toBeInTheDocument();
+    expect(screen.getByText('+ Añadir otro conductor')).toBeInTheDocument();
     expect(screen.queryByText('+ Añadir otro responsable')).not.toBeInTheDocument();
 
     await user.click(screen.getByTestId('anadir-solo-personal'));

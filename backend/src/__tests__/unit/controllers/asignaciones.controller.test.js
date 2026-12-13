@@ -3050,12 +3050,12 @@ describe('asignación dentro de un trabajo (v33)', () => {
       return res;
     };
 
-    it('crear con trabajo y dos responsables → 400, sin transacción', async () => {
+    it('crear con trabajo y dos conductores los mete a los dos en el equipo del trabajo', async () => {
       bd();
       const res = mockRes();
       await createAsignacion(mockReq({ body: { ...CUERPO, responsables: [2, 3] }, user: ADMIN }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-      expect(transaction).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(equipoIns()).toEqual(expect.arrayContaining([[40, 2], [40, 3]]));
     });
 
     it('crear con trabajo y un conductor lo mete en el equipo del trabajo', async () => {
@@ -3075,8 +3075,9 @@ describe('asignación dentro de un trabajo (v33)', () => {
       expect(res.status).not.toHaveBeenCalledWith(400);
     });
 
-    it('editar con responsables [2, 3] en una de trabajo → 400', async () => {
-      expect((await editar({ responsables: [2, 3] })).status).toHaveBeenCalledWith(400);
+    it('editar con responsables [2, 3] en una de trabajo → 200 y entran los dos en el equipo', async () => {
+      expect((await editar({ responsables: [2, 3] })).status).toHaveBeenCalledWith(200);
+      expect(equipoIns()).toEqual(expect.arrayContaining([[40, 2], [40, 3]]));
     });
 
     it('editar con responsables [3] → 200 y el conductor entra en el equipo', async () => {
