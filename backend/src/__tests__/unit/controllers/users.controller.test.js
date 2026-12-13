@@ -441,6 +441,78 @@ describe('users.controller', () => {
     });
   });
 
+  // ── updateUser: cierre de sesiones ─────────────────────
+  describe('updateUser: sesiones del usuario', () => {
+    let conn;
+    const admin = { id: 1, roles: ['administrador'], permissions: permisosDe(['administrador']), username: 'admin' };
+    const gestor = { id: 3, roles: ['gestor'], permissions: permisosDe(['gestor']), username: 'gestor1' };
+
+    beforeEach(() => {
+      query.mockReset();
+      transaction.mockReset();
+      conn = { execute: jest.fn().mockResolvedValue([[{ id: 5, nombre: 'tecnico' }]]) };
+      transaction.mockImplementation(async (cb) => cb(conn));
+    });
+
+    const editar = async (body, { user = admin, id = 2, roles = 'tecnico' } = {}) => {
+      // Por contenido y no por orden: el gestor hace consultas de más
+      query.mockImplementation(async (sql) => (
+        /FROM users u/.test(sql) ? [[{ id, username: 'tec', dni: '12345678Z', activo: 1, roles }]] : [[]]
+      ));
+      const res = mockRes();
+      const next = mockNext();
+      await updateUser(mockReq({ params: { id: String(id) }, body, user }), res, next);
+      return { res, next };
+    };
+    const revocaciones = () => conn.execute.mock.calls.filter(([sql]) => /refresh_tokens/.test(sql));
+
+    const esperaRevocadas = (userId) => {
+      expect(revocaciones()).toHaveLength(1);
+      const [sql, vals] = revocaciones()[0];
+      expect(sql).toMatch(/SET revoked = 1, revoked_at = \? WHERE user_id = \? AND revoked = 0/);
+      expect(sql).not.toMatch(/rotado_a/); // no es un robo: no debe saltar el aviso de reuso
+      expect(vals).toEqual([expect.any(Date), userId]);
+    };
+
+    it('las cierra al cambiar la contraseña', async () => {
+      const { res } = await editar({ password: 'Xk9#mQ2$vL7p' });
+      expect(res.status).toHaveBeenCalledWith(200);
+      esperaRevocadas(2);
+    });
+
+    it('las cierra al desactivar', async () => {
+      const { res } = await editar({ activo: false });
+      expect(res.status).toHaveBeenCalledWith(200);
+      esperaRevocadas(2);
+    });
+
+    it('las cierra también si uno se cambia su propia contraseña', async () => {
+      const { res } = await editar({ password: 'Xk9#mQ2$vL7p' }, { id: 1, roles: 'administrador' });
+      expect(res.status).toHaveBeenCalledWith(200);
+      esperaRevocadas(1);
+    });
+
+    it('no las toca si solo cambian nombre, email o roles', async () => {
+      // El formulario manda siempre `activo`: con true no se cierra nada
+      const { res } = await editar({ nombre: 'Ana', email: 'a@a.com', roles: ['tecnico'], activo: true });
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(conn.execute).toHaveBeenCalled();
+      expect(revocaciones()).toHaveLength(0);
+    });
+
+    it('no las toca si quien edita no puede cambiar contraseña ni estado', async () => {
+      const { res } = await editar({ nombre: 'Ana', password: 'Xk9#mQ2$vL7p', activo: false }, { user: gestor });
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(revocaciones()).toHaveLength(0);
+    });
+
+    it('no las toca si la contraseña se rechaza por débil', async () => {
+      const { next } = await editar({ password: '123' });
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ type: 'validation' }));
+      expect(revocaciones()).toHaveLength(0);
+    });
+  });
+
   // ── deleteUser ─────────────────────────────────────────
   describe('deleteUser', () => {
     it('soft deletes user', async () => {

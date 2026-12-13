@@ -17,9 +17,13 @@ const router = express.Router();
 router.post('/login',
   loginLimiter,
   [
-    body('username').trim().notEmpty().withMessage('Username requerido')
+    // isString lo primero y con bail: un array llega a la consulta como lista y
+    // un número u objeto hace lanzar a bcrypt (500 en vez de 422)
+    body('username').isString().withMessage('Username no válido').bail()
+      .trim().notEmpty().withMessage('Username requerido')
       .isLength({ max: 50 }).withMessage('Username demasiado largo'),
-    body('password').notEmpty().withMessage('Password requerido'),
+    body('password').isString().withMessage('Password no válido').bail()
+      .notEmpty().withMessage('Password requerido'),
   ],
   handleValidation,
   ctrl.login
@@ -28,13 +32,22 @@ router.post('/login',
 // POST /auth/refresh
 router.post('/refresh',
   refreshLimiter,
-  [body('refreshToken').notEmpty().withMessage('refreshToken requerido')],
+  [
+    body('refreshToken').isString().withMessage('refreshToken requerido').bail()
+      .notEmpty().withMessage('refreshToken requerido'),
+  ],
   handleValidation,
   ctrl.refresh
 );
 
 // POST /auth/logout
-router.post('/logout', authenticate, ctrl.logout);
+// El refreshToken es opcional: sin él, cerrar sesión responde 200 igualmente
+router.post('/logout',
+  authenticate,
+  [body('refreshToken').optional({ values: 'null' }).isString().withMessage('refreshToken no válido')],
+  handleValidation,
+  ctrl.logout
+);
 
 // GET /auth/me  (requiere autenticación)
 router.get('/me', authenticate, ctrl.me);

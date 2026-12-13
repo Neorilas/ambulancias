@@ -84,24 +84,44 @@ api.interceptors.request.use(
   (err) => Promise.reject(err)
 );
 
+// El servidor acepta cada refresh token una sola vez, y las pestañas comparten
+// localStorage: si dos refrescan a la vez, una recibe 401 con la sesión viva.
+// Antes de cerrarla se espera un momento a que la otra guarde los tokens nuevos.
+export const ESPERA_OTRA_PESTANA_MS = 1000;
+
+/** Access token que ha dejado otra pestaña al renovar, o null si no hay. */
+async function tokenDeOtraPestana(refreshEnviado) {
+  const limite = Date.now() + ESPERA_OTRA_PESTANA_MS;
+  for (;;) {
+    const guardado = getItem('refreshToken');
+    if (!guardado) return null; // han cerrado la sesión: no hay nada que esperar
+    if (guardado !== refreshEnviado) return getItem('accessToken');
+    if (Date.now() >= limite) return null;
+    await new Promise((r) => { setTimeout(r, 100); });
+  }
+}
+
 // ── Refresco de la sesión (uno a la vez) ──────────────────────────────────
 // Las peticiones que piden refresco mientras hay uno en vuelo esperan a ese.
 let refrescoEnCurso = null;
 
 function refrescar() {
   if (!refrescoEnCurso) {
+    const refreshEnviado = getItem('refreshToken');
     refrescoEnCurso = (async () => {
       const { data } = await axios.post(
-        `${API_BASE}/auth/refresh`, { refreshToken: getItem('refreshToken') },
+        `${API_BASE}/auth/refresh`, { refreshToken: refreshEnviado },
         { timeout: REFRESH_TIMEOUT_MS, headers: { [CABECERA_VERSION]: VERSION_APP } },
       );
       const { accessToken, refreshToken: newRefresh } = data.data;
+      // El access primero: otra pestaña da por buenos los dos en cuanto ve
+      // cambiar el refresh (tokenDeOtraPestana).
       setItem('accessToken',  accessToken);
       setItem('refreshToken', newRefresh);
       api.defaults.headers.common.Authorization = `Bearer ${accessToken}`;
       return accessToken;
     })()
-      .catch((refreshErr) => {
+      .catch(async (refreshErr) => {
         // Un 429 en el refresco no significa que la sesión sea inválida: el
         // token sigue siendo bueno y el siguiente intento lo renovará. Cerrar
         // sesión aquí echaba al técnico a la pantalla de login en mitad de un
@@ -114,6 +134,10 @@ function refrescar() {
         // Un 426 (app desactualizada) tampoco: la sesión vale, lo que sobra es
         // la versión; se avisa y la versión nueva sigue con el mismo token.
         const status = refreshErr.response?.status;
+        if (status === 401) {
+          const deOtra = await tokenDeOtraPestana(refreshEnviado);
+          if (deOtra) return deOtra;
+        }
         if (esAppDesactualizada(refreshErr)) avisarAppDesactualizada();
         else if (status >= 400 && status < 500 && status !== 429) clearAuth();
         throw refreshErr;

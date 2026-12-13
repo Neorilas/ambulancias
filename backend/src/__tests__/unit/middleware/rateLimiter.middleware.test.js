@@ -92,4 +92,20 @@ describe('rateLimiter.middleware', () => {
         .toBeGreaterThan(Number(anon.headers['ratelimit-limit']));
     });
   });
+
+  describe.each([['loginLimiter', loginLimiter], ['refreshLimiter', refreshLimiter]])('%s', (_nombre, limiter) => {
+    it('cuenta las IPv6 por /64', async () => {
+      const app = express();
+      app.set('trust proxy', true);
+      app.use(limiter);
+      app.get('/', (_req, res) => res.status(401).json({}));
+      const desde = async (ip) => Number(
+        (await request(app).get('/').set('X-Forwarded-For', ip)).headers['ratelimit-remaining']
+      );
+
+      const primera = await desde('2a02:1:2:3::1');
+      expect(await desde('2a02:1:2:3:ffff::2')).toBe(primera - 1);
+      expect(await desde('2a02:1:2:4::1')).toBe(primera);
+    });
+  });
 });

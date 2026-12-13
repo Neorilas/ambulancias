@@ -170,6 +170,17 @@ module.exports = {
     ALLOWED_MIMETYPES: ['image/jpeg', 'image/png', 'image/webp'],
     RESIZE_WIDTH:  1280,  // px - redimensionar si supera
     JPEG_QUALITY:  82,    // % compresión JPEG
+    // Topes de las FOTOS (MAPA_CODIGO.md §2.3, upload.middleware). La app ya
+    // las manda reducidas a 1280 px de ancho; en PRO (13-dic, 4298 fotos) lo
+    // mayor fue 1280×1920, 2,18 Mpx y 735 KB. Con margen para móviles 20:9
+    // (1280×2844, 3,6 Mpx). Lo que pase de aquí no viene de la cámara de la
+    // app y solo serviría para agotar memoria al decodificar.
+    // MAX_SIZE_BYTES de arriba se queda para los PDF de facturas.
+    FOTO_MAX_BYTES:   (parseFloat(process.env.FOTO_MAX_MB) || 3) * 1024 * 1024,
+    FOTO_MAX_LADO:    parseInt(process.env.FOTO_MAX_LADO) || 3200,        // px, el lado mayor
+    FOTO_MAX_PIXELES: (parseFloat(process.env.FOTO_MAX_MPX) || 5) * 1e6, // ancho × alto
+    // Fotos que se decodifican a la vez en todo el proceso; el resto espera turno
+    FOTOS_EN_PARALELO: parseInt(process.env.FOTOS_EN_PARALELO) || 2,
   },
 
   // ---- Paginación por defecto ----
@@ -179,10 +190,19 @@ module.exports = {
     MAX_LIMIT:     100,
   },
 
-  // ---- Bloqueo de cuenta ----
+  // ---- Bloqueo del login (services/bloqueoLogin.service.js) ----
   LOCKOUT: {
+    // Por usuario + IP
     MAX_ATTEMPTS: parseInt(process.env.ACCOUNT_LOCKOUT_ATTEMPTS) || 5,
     DURATION_MINUTES: parseInt(process.env.ACCOUNT_LOCKOUT_DURATION_MINUTES) || 30,
+    // Fallos de un usuario sumando todas las IP: a partir de aquí se retrasa la
+    // respuesta (no se deniega), doblando cada MAX_ATTEMPTS fallos más.
+    MAX_GLOBAL:       4 * (parseInt(process.env.ACCOUNT_LOCKOUT_ATTEMPTS) || 5),
+    RETRASO_BASE_MS:  1000,
+    RETRASO_MAX_MS:   8000,
+    // Una IP desde la que ese usuario entró bien en estos días no se retrasa.
+    // No más de 30: es lo que conserva el evento de limpieza de login_attempts.
+    IP_CONOCIDA_DIAS: 30,
   },
 
   // ---- Chat (MAPA_CODIGO.md, Chat) ----

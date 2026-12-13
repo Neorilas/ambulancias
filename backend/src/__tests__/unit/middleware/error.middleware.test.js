@@ -39,6 +39,22 @@ describe('error.middleware', () => {
       expect(res.status).toHaveBeenCalledWith(400);
     });
 
+    it('una foto rechazada da 400 con su mensaje también en producción, sin ir a error_logs', () => {
+      const { logError } = require('../../../services/auditoria.service');
+      const original = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        const err = Object.assign(new Error('La foto es demasiado grande.'), { status: 400, fotoRechazada: true });
+        const res = mockRes();
+        errorHandler(err, mockReq(), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(res._json.message).toBe('La foto es demasiado grande.');
+        expect(logError).not.toHaveBeenCalled();
+      } finally {
+        process.env.NODE_ENV = original;
+      }
+    });
+
     it('handles validation errors', () => {
       const err = { type: 'validation', errors: [{ field: 'name' }] };
       const res = mockRes();
