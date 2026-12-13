@@ -144,6 +144,21 @@ module.exports = {
   // (2026-10-14, petición del usuario). Una vez por referencia: la marca es
   // `vehicles.aviso_mantenimiento_km` (v38). services/vigilancia.service.js.
   MANTENIMIENTO_PUSH_KM: 500,
+  // Km al finalizar (hallazgo B2, 2026-12-13): cuánto puede subir `km_fin` sobre
+  // la última lectura conocida. Por encima del aviso se pide confirmación; por
+  // encima del bloqueo se rechaza siempre y se corrige desde la ficha del
+  // vehículo. El salto incluye lo rodado sin asignación desde el último cierre,
+  // no solo el servicio. Medido en PRO el 13-dic. Los reparte el backend en
+  // `km_umbrales`: el frontend no los replica. utils/km.utils.js.
+  KM_SALTO_AVISO: Number(process.env.KM_SALTO_AVISO) > 0
+    ? Number(process.env.KM_SALTO_AVISO)
+    : 1000,
+  KM_SALTO_BLOQUEO: Number(process.env.KM_SALTO_BLOQUEO) > 0
+    ? Number(process.env.KM_SALTO_BLOQUEO)
+    : 5000,
+  // Tope técnico de un cuentakilómetros (7 cifras): muy por debajo del INT
+  // UNSIGNED de la columna, para que una cifra enorme dé 422 y no un 500.
+  KM_MAXIMO: 9999999,
   // Retención: meses desde que una asignación se CIERRA (finalizada/cancelada)
   // o se borra hasta que se purga del servidor con sus fotos. 0 = apagado, y
   // es el valor por defecto a propósito: solo se enciende (en el .env del

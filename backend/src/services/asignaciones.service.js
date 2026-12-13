@@ -10,6 +10,7 @@
 
 const { query } = require('../config/database');
 const { IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN, FOTOS_INICIO_TARDE_MINUTOS, PERMISSIONS } = require('../config/constants');
+const { KM_UMBRALES } = require('../utils/km.utils');
 const { hasPermission } = require('../middleware/roles.middleware');
 const { ahora, diaYHoraEnEspana, instanteUtc } = require('../utils/fecha.utils');
 const coordinadores   = require('./coordinadores.service');
@@ -160,6 +161,7 @@ async function getAsignacionCompleta(id, { sinTramos = false } = {}) {
   if (!rows.length) return null;
 
   const asig = trabajoAparte(rows[0]);
+  asig.km_umbrales = KM_UMBRALES;
   asig.horario_propio = !!Number(asig.horario_propio);
   asig.solo_personal  = !!Number(asig.solo_personal);
   // Todos los coordinadores del trabajo (v35): cualquiera de ellos la ve entera.

@@ -19,6 +19,22 @@ export function parseKm(value) {
   return Number.isInteger(n) && n >= 0 ? n : null;
 }
 
+/**
+ * Cuánto suben los km finales sobre la última lectura: la mayor entre los de
+ * inicio de la asignación y los actuales del vehículo. Los topes llegan de la
+ * API (`km_umbrales`); sin ellos no se avisa aquí y decide el backend
+ * (espejo de `evaluarSaltoKm` en backend/src/utils/km.utils.js).
+ */
+export function saltoKm(kmFin, asignacion) {
+  const referencia = Math.max(asignacion?.km_inicio || 0, asignacion?.vehiculo_km_actual || 0);
+  const { aviso, bloqueo, maximo } = asignacion?.km_umbrales || {};
+  const salto = kmFin != null && referencia ? kmFin - referencia : null;
+  let nivel = 'ok';
+  if ((maximo && kmFin > maximo) || (bloqueo && salto > bloqueo)) nivel = 'bloqueo';
+  else if (aviso && salto > aviso) nivel = 'aviso';
+  return { referencia, salto, nivel };
+}
+
 // «5.650 km» y no «5650 km»: en es-ES, `toLocaleString` no agrupa los números
 // de cuatro cifras (regla de la CLDR), y junto a un «90.000 km» parecía otro
 // formato. Se agrupa a mano, igual en todos los navegadores.

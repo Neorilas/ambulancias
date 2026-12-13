@@ -99,6 +99,10 @@ services:
       # de que nadie ha iniciado la asignacion. Se puede bajar desde el .env
       # del entorno para probarlo sin esperar media hora.
       AVISO_SIN_INICIAR_MINUTOS: ${AVISO_SIN_INICIAR_MINUTOS:-30}
+      # Km que puede subir el contador al finalizar: por encima del aviso se
+      # pide confirmacion, por encima del bloqueo se rechaza.
+      KM_SALTO_AVISO: ${KM_SALTO_AVISO:-1000}
+      KM_SALTO_BLOQUEO: ${KM_SALTO_BLOQUEO:-5000}
       # Meses tras el cierre para purgar una asignacion con sus fotos. 0 =
       # apagado. Se pone en el .env SOLO con el backup a Drive ya
       # funcionando: lo purgado solo queda alli (docs/BACKUPS.md §8).

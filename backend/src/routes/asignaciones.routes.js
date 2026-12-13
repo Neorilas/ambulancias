@@ -15,7 +15,7 @@ const { handleValidation }      = require('../middleware/validate.middleware');
 const { subirImagen, processAndSave } = require('../middleware/upload.middleware');
 const { uploadLimiter }         = require('../middleware/rateLimiter.middleware');
 const { requireAsignacionEvidenciaAccess } = require('../middleware/ownership.middleware');
-const { IMAGEN_TIPOS, PERMISSIONS } = require('../config/constants');
+const { IMAGEN_TIPOS, PERMISSIONS, KM_MAXIMO } = require('../config/constants');
 const { limpiarMilesKm } = require('../utils/km.utils');
 
 const router = express.Router();
@@ -179,7 +179,10 @@ router.post('/:id/jornadas/:jornadaId/fin',
 router.post('/:id/finalizar',
   [
     param('id').isInt({ min: 1 }),
-    body('km_fin').optional({ nullable: true }).customSanitizer(limpiarMilesKm).isInt({ min: 0 }),
+    body('km_fin').optional({ nullable: true }).customSanitizer(limpiarMilesKm).isInt({ min: 0, max: KM_MAXIMO })
+      .withMessage('Los km finales no son válidos'),
+    // «Sí, los km son correctos» ante un salto grande (utils/km.utils)
+    body('km_confirmado').optional({ nullable: true }).isBoolean({ strict: true }),
     // Solo si se finaliza antes de fecha_fin sin haber pulsado «Fin evento/servicio».
     body('motivo_fin').optional({ nullable: true }).isString().isLength({ max: 2000 }),
     // Aquí solo se acota el tamaño: que sea obligatorio lo decide el
