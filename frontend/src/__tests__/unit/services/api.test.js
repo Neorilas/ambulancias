@@ -283,6 +283,25 @@ describe('api service', () => {
       expect(localStorage.getItem(PREFIJO + 'refreshToken')).toBeNull();
     });
 
+    it('si otra pestaña ha renovado a la vez, usa sus tokens en vez de cerrar la sesión', async () => {
+      localStorage.setItem(PREFIJO + 'refreshToken', 'rt-old');
+      localStorage.setItem(PREFIJO + 'accessToken', 'at-old');
+      axios.post.mockImplementationOnce(async () => {
+        // La otra pestaña guarda los suyos un poco DESPUÉS de este 401
+        setTimeout(() => {
+          localStorage.setItem(PREFIJO + 'accessToken', 'at-otra');
+          localStorage.setItem(PREFIJO + 'refreshToken', 'rt-otra');
+        }, 150);
+        throw Object.assign(new Error('revocado'), { response: { status: 401 } });
+      });
+      api.mockResolvedValueOnce({ data: 'ok' });
+
+      const config = { url: '/trabajos', headers: {} };
+      await expect(resRejected({ response: { status: 401 }, config })).resolves.toEqual({ data: 'ok' });
+      expect(config.headers.Authorization).toBe('Bearer at-otra');
+      expect(localStorage.getItem(PREFIJO + 'refreshToken')).toBe('rt-otra');
+    });
+
     it('un 401 de /auth/logout no lanza un refresco (revivía tokens tras cerrar sesión)', async () => {
       axios.post.mockClear();
       localStorage.setItem(PREFIJO + 'refreshToken', 'rt');

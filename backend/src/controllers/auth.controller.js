@@ -208,16 +208,35 @@ async function refresh(req, res, next) {
     // El viejo apunta al nuevo (`rotado_a`): así un reuso posterior se
     // distingue de un logout y se sabe si el nuevo se llegó a usar.
     const userAgent = req.headers?.['user-agent']?.substring(0, 500) || null;
-    await transaction(async (conn) => {
+    const rotado = await transaction(async (conn) => {
+      // Primero la fila del usuario y después sus tokens: el mismo orden que el
+      // reset de contraseña y la baja (users.controller). Así van en fila y no
+      // se cruzan (ni sobrevive un token emitido a la vez, ni hay deadlock).
+      const [[usuario]] = await conn.execute(
+        'SELECT activo, deleted_at FROM users WHERE id = ? FOR UPDATE',
+        [rt.user_id]
+      );
+      if (!usuario?.activo || usuario.deleted_at) return false;
+
+      // Reclamar el viejo ANTES de emitir: la lectura de arriba no bloquea, así
+      // que solo el que cambia `revoked` de 0 a 1 se lleva el token nuevo.
+      const [reclamo] = await conn.execute(
+        'UPDATE refresh_tokens SET revoked = 1, revoked_at = ? WHERE id = ? AND revoked = 0',
+        [ahora(), rt.id]
+      );
+      if (reclamo.affectedRows !== 1) return false;
+
       const [ins] = await conn.execute(
         'INSERT INTO refresh_tokens (user_id, token_hash, expires_at, ip_address, user_agent) VALUES (?, ?, ?, ?, ?)',
         [rt.user_id, newTokenHash, expiresAt, req.ip, userAgent]
       );
-      await conn.execute(
-        'UPDATE refresh_tokens SET revoked = 1, revoked_at = ?, rotado_a = ? WHERE id = ?',
-        [ahora(), ins?.insertId ?? null, rt.id]
-      );
+      await conn.execute('UPDATE refresh_tokens SET rotado_a = ? WHERE id = ?', [ins.insertId, rt.id]);
+      return true;
     });
+    // Otra petición lo ha gastado mientras tanto. Acaba de pasar: está dentro
+    // del margen de reuso, así que es un 401 sin más (ni cierre ni aviso).
+    if (!rotado) return unauthorized(res, 'Refresh token revocado');
+
     await sesiones.marcarUltimoAcceso(rt.user_id);
 
     const accessToken = generateAccessToken({ id: rt.user_id, username: rt.username, roles });

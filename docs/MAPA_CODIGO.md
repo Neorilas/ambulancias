@@ -243,9 +243,24 @@ de los listados, tres parámetros). El estado derivado vive en
 #### Sesiones robadas y último acceso (v57, hardening T4, 2026-12-07)
 
 `services/sesiones.service.js` + `auth.controller.refresh`. Cada refresh rota
-el token: el viejo queda `revoked = 1` con **`rotado_a` = id del nuevo** (la
-transacción inserta primero el nuevo para tener su id). Si alguien vuelve a
-presentar uno **rotado**:
+el token: el viejo queda `revoked = 1` con **`rotado_a` = id del nuevo**.
+
+**Cada token se usa una sola vez** (2026-12-13). Orden dentro de la
+transacción, que no se cambia: `SELECT … FROM users … FOR UPDATE` (y se vuelve
+a mirar `activo`/`deleted_at`) → reclamar el viejo con `UPDATE … WHERE id = ?
+AND revoked = 0` → solo si afecta a 1 fila, insertar el nuevo → `rotado_a`.
+- Quien llega segundo a la vez recibe 401 sin emitir nada y **sin pasar por
+  `tratarReuso`**: la rotación acaba de ocurrir, es el caso «dentro del margen».
+- **Trampa:** la fila leída antes de la transacción no bloquea; su `revoked`
+  solo sirve para el caso normal, lo que decide es el `affectedRows`.
+- **Trampa:** todo flujo que revoque las sesiones de un usuario junto a un
+  cambio en su fila (reset de contraseña, baja) va en transacción y toca
+  **primero `users` y después `refresh_tokens`**. Es lo que lo pone en fila con
+  el refresh: al revés, deadlock; sin tocar `users`, no hay garantía de orden.
+- Dos pestañas comparten los tokens: la que pierde no cierra la sesión (§3.4,
+  `tokenDeOtraPestana`).
+
+Si alguien vuelve a presentar uno **rotado**:
 
 - **Dentro de `MARGEN_REUSO_MS` (2 min)**: 401 como siempre, sin tocar nada.
   Es el reintento del móvil cuya respuesta de refresh se perdió por cobertura
@@ -1844,6 +1859,13 @@ Otras dos reglas de esa parte:
 - **`/auth/logout` está excluido del refresco en 401**, igual que `/login` y
   `/refresh`. Si no lo estuviera, un refresco lanzado por ese 401 podría acabar
   después de los 3 s y volver a escribir tokens con la sesión ya cerrada.
+- **Un 401 en el refresco no cierra la sesión si otra pestaña acaba de
+  renovarla** (`tokenDeOtraPestana`, 2026-12-13). `refrescoEnCurso` es uno por
+  pestaña, pero `localStorage` es común y el servidor acepta cada refresh una
+  sola vez (§2.4): se espera hasta `ESPERA_OTRA_PESTANA_MS` (1 s) a que cambie
+  el refresh guardado y se usan esos tokens. Sin esto, `clearAuth` borraría
+  también los de la pestaña buena. No se usa `navigator.locks` a propósito:
+  una pestaña suspendida con el cerrojo cogido colgaría a las demás.
 - Queda un caso aceptado: si el servidor rota el token pero la respuesta se
   pierde, el móvil se queda con un refresh token que ya no vale. El siguiente
   401 lo intenta de nuevo, el servidor lo rechaza y la app manda al login. No
