@@ -138,37 +138,82 @@ describe('auth.controller', () => {
       expect(transaction).not.toHaveBeenCalled();
     });
 
-    it('al rotar, el viejo apunta al nuevo (rotado_a) y se apunta el último acceso', async () => {
-      query.mockResolvedValueOnce([[{
-        id: 7, user_id: 3, expires_at: new Date(Date.now() + 86400000), revoked: 0,
-        username: 'tec', activo: 1, deleted_at: null, roles: 'tecnico',
-      }]]);
-      const execute = jest.fn()
-        .mockResolvedValueOnce([{ insertId: 8 }])
-        .mockResolvedValueOnce([{ affectedRows: 1 }]);
-      transaction.mockImplementation(async (cb) => cb({ execute }));
+    const filaViva = (extra = {}) => ({
+      id: 7, user_id: 3, expires_at: new Date(Date.now() + 86400000), revoked: 0,
+      username: 'tec', activo: 1, deleted_at: null, roles: 'tecnico', ...extra,
+    });
 
+    /** Conexión con estado: el token 7 solo se puede reclamar una vez. */
+    function conexionFalsa({ usuario = { activo: 1, deleted_at: null }, revocado = false } = {}) {
+      const estado = { revocado, insertados: 0 };
+      const execute = jest.fn(async (sql) => {
+        if (/^SELECT .* FROM users .*FOR UPDATE$/.test(sql)) return [[usuario]];
+        if (/SET revoked = 1.*AND revoked = 0$/.test(sql)) {
+          const affectedRows = estado.revocado ? 0 : 1;
+          estado.revocado = true;
+          return [{ affectedRows }];
+        }
+        if (/^INSERT INTO refresh_tokens/.test(sql)) {
+          estado.insertados += 1;
+          return [{ insertId: 8 }];
+        }
+        return [{ affectedRows: 1 }];
+      });
+      transaction.mockImplementation(async (cb) => cb({ execute }));
+      return { execute, estado };
+    }
+
+    const pedir = async () => {
       const res = mockRes();
-      await refresh(mockReq({ body: { refreshToken: 'valid' }, ip: '1.1.1.1', headers: { 'user-agent': 'movil' } }), res, mockNext());
+      const next = mockNext();
+      await refresh(mockReq({ body: { refreshToken: 'valid' }, ip: '1.1.1.1', headers: { 'user-agent': 'movil' } }), res, next);
+      expect(next).not.toHaveBeenCalled();
+      return res;
+    };
+
+    it('bloquea al usuario, reclama el viejo, emite el nuevo y lo apunta en rotado_a', async () => {
+      query.mockResolvedValueOnce([[filaViva()]]);
+      const { execute } = conexionFalsa();
+
+      const res = await pedir();
       expect(res.status).toHaveBeenCalledWith(200);
-      expect(execute.mock.calls[0][0]).toMatch(/^INSERT INTO refresh_tokens/);
-      expect(execute.mock.calls[0][1]).toContain('movil');
-      expect(execute.mock.calls[1][0]).toContain('rotado_a = ?');
-      expect(execute.mock.calls[1][1]).toEqual([expect.any(Date), 8, 7]);
+      expect(res._json.data.accessToken).toBeDefined();
+      expect(res._json.data.refreshToken).toBeDefined();
+
+      const [bloqueo, reclamo, alta, apunte] = execute.mock.calls;
+      expect(execute).toHaveBeenCalledTimes(4);
+      expect(bloqueo).toEqual([expect.stringContaining('FOR UPDATE'), [3]]);
+      expect(reclamo).toEqual([expect.stringContaining('AND revoked = 0'), [expect.any(Date), 7]]);
+      expect(alta[0]).toMatch(/^INSERT INTO refresh_tokens/);
+      expect(alta[1]).toContain('movil');
+      expect(apunte).toEqual([expect.stringContaining('rotado_a = ?'), [8, 7]]);
       expect(sesiones.marcarUltimoAcceso).toHaveBeenCalledWith(3);
     });
 
-    it('returns new tokens on valid refresh', async () => {
-      query.mockResolvedValueOnce([[{
-        id: 1, user_id: 1, expires_at: new Date(Date.now() + 86400000), revoked: 0,
-        username: 'admin', activo: 1, deleted_at: null, roles: 'administrador',
-      }]]);
-      transaction.mockImplementation(async (cb) => cb({ execute: jest.fn().mockResolvedValue([]) }));
+    it('dos a la vez con el mismo token: uno renueva y el otro da 401 sin emitir ni tratarse como reuso', async () => {
+      // Los dos lo leen vivo antes de que ninguno lo reclame
+      query.mockResolvedValueOnce([[filaViva()]]).mockResolvedValueOnce([[filaViva()]]);
+      const { estado } = conexionFalsa();
 
-      const res = mockRes();
-      await refresh(mockReq({ body: { refreshToken: 'valid' }, ip: '1.1.1.1' }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res._json.data.accessToken).toBeDefined();
+      const respuestas = await Promise.all([pedir(), pedir()]);
+      expect(respuestas.map((r) => r.status.mock.calls[0][0]).sort()).toEqual([200, 401]);
+      expect(estado.insertados).toBe(1);
+      expect(sesiones.tratarReuso).not.toHaveBeenCalled();
+      expect(sesiones.marcarUltimoAcceso).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['sus sesiones se han revocado (reset de contraseña)', { revocado: true }],
+      ['la cuenta se ha desactivado', { usuario: { activo: 0, deleted_at: null } }],
+      ['la cuenta se ha borrado', { usuario: { activo: 1, deleted_at: new Date() } }],
+    ])('si entre la lectura y la rotación %s, 401 sin emitir nada', async (_caso, opciones) => {
+      query.mockResolvedValueOnce([[filaViva()]]);
+      const { estado } = conexionFalsa(opciones);
+
+      const res = await pedir();
+      expect(res.status).toHaveBeenCalledWith(401);
+      expect(estado.insertados).toBe(0);
+      expect(sesiones.marcarUltimoAcceso).not.toHaveBeenCalled();
     });
   });
 
