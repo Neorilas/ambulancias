@@ -75,7 +75,7 @@ function mockAsignacionCompleta({ miembros, evidencias, incidencias, revisionesR
   const base = {
     id: 1, vehicle_id: 1, user_id: 2, estado: 'activa',
     fecha_inicio: new Date(INSTANTE_MOCK), fecha_fin: new Date(INSTANTE_MOCK + 86400000),
-    km_inicio: 10000, km_fin: null,
+    km_inicio: 50000, km_fin: null,
     matricula: 'ABC1234', vehiculo_alias: 'AMB-1',
     responsable_nombre: 'Tec User', responsable_username: 'tec',
     creado_por_nombre: 'Admin U',
@@ -1888,6 +1888,60 @@ describe('asignaciones.controller', () => {
       }), res, mockNext());
       expect(res.status).toHaveBeenCalledWith(400);
       expect(res.json.mock.calls[0][0].message).toMatch(/km actuales del vehículo/);
+    });
+
+    // Hallazgo B2 (13-dic): una cifra de más dejaba el contador disparado
+    describe('salto de km al finalizar', () => {
+      const cerrar = async (km_fin, extra = {}, asig = {}) => {
+        mockAsignacionCompleta({
+          estado: 'activa', vehicle_id: 7, km_inicio: null, vehiculo_km_actual: 41900,
+          fecha_fin: new Date(Date.now() - 3600000), ...asig,
+        });
+        query.mockResolvedValueOnce([progresoCompletoRows()]);
+        mockProductosRevision();
+        query.mockResolvedValueOnce([[]]); // cadena de encadenados
+        query.mockResolvedValueOnce([]);   // UPDATE asignaciones_libres
+        query.mockResolvedValueOnce([]);   // UPDATE vehicles
+        mockGuardarRevision();
+        mockAsignacionCompleta({ estado: 'finalizada' });
+        const res = mockRes();
+        await finalizarAsignacion(mockReq({
+          params: { id: '1' },
+          body: { revision_material: REV_OK, km_fin, comprobaciones_fin: COMP_OK, material_usado: 'Sin gasto de material', ...extra },
+          user: { id: 2, roles: ['tecnico'], permissions: [] },
+        }), res, mockNext());
+        return res;
+      };
+      const escribe = () => query.mock.calls.some(([sql]) => /UPDATE (asignaciones_libres|vehicles)/.test(sql));
+
+      it('un cero de más se rechaza, también confirmado y sin escribir nada', async () => {
+        const res = await cerrar(419000, { km_confirmado: true });
+        expect(res.status).toHaveBeenCalledWith(400);
+        const cuerpo = res.json.mock.calls[0][0];
+        expect(cuerpo.errors[0].field).toBe('km_fin');
+        expect(cuerpo.message).toMatch(/377\.100 km más.*ficha del vehículo/);
+        expect(escribe()).toBe(false);
+      });
+
+      it('un salto grande pero posible pide confirmación', async () => {
+        const res = await cerrar(43900);
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(res.json.mock.calls[0][0].errors).toEqual([
+          { field: 'km_confirmado', msg: 'Has puesto 43.900 km: son 2.000 km más que la última lectura (41.900 km).' },
+        ]);
+        expect(escribe()).toBe(false);
+      });
+
+      it('confirmado, se cierra; y un salto normal no pregunta', async () => {
+        expect((await cerrar(43900, { km_confirmado: true })).status).toHaveBeenCalledWith(200);
+        query.mockReset();
+        expect((await cerrar(42900)).status).toHaveBeenCalledWith(200);
+      });
+
+      it('manda la lectura mayor: km de inicio o km actuales del vehículo', async () => {
+        const res = await cerrar(52000, {}, { km_inicio: 51500 });
+        expect(res.status).toHaveBeenCalledWith(200);
+      });
     });
 
     it('permite finalizar con km_fin igual al km actual del vehículo', async () => {

@@ -2487,9 +2487,6 @@ La v40 borró las vistas, `access_admin` y `test_rol_api`, y pasó `app_features
   (editados a mano) y `vehicle_revisiones` (1 fila en PRO).
 - `DATETIME DEFAULT CURRENT_TIMESTAMP` en tablas viejas: un `INSERT` a mano
   desde el contenedor (Europe/Madrid) escribe hora local, el fallo de la v16.
-- Ningún tope razonable para `km_fin` al cerrar: un km tecleado de más se
-  queda guardado, y el `kilometros_actuales` del vehículo queda por debajo del
-  `km_fin` de esa asignación.
 - Texto con doble codificación («GestiÃ³n») en filas cargadas a mano o
   pegadas desde fuera: se arregla con
   `CONVERT(CAST(CONVERT(col USING latin1) AS BINARY) USING utf8mb4)` sobre las
@@ -3239,6 +3236,24 @@ para que bajarlo sea una decisión y no un despiste. El guard
 sigue ahí como red de seguridad para la carrera entre la validación y el
 `UPDATE`, no como la regla en sí — ver el comentario en
 `asignaciones.controller.finalizarAsignacion`.
+
+**Ni se dispara (v12.10.2, hallazgo B2 del 13-dic).** Unos km de más dejan el
+contador tan alto que los cierres siguientes, con la cifra buena, ya no caben por la
+regla de arriba; y hay quien sale del paso sumando uno. `evaluarSaltoKm`
+(`utils/km.utils.js`) mide `km_fin` contra la última lectura: la **mayor** entre
+`km_inicio` (casi siempre vacío) y `vehiculo_km_actual`, el mismo mínimo de antes.
+- Más de `KM_SALTO_AVISO` (1.000): 400 con `errors[0].field = 'km_confirmado'`; se
+  acepta reenviando `km_confirmado: true`, y la auditoría guarda `salto_km_confirmado`.
+- Más de `KM_SALTO_BLOQUEO` (5.000): 400 siempre, confirmado o no. Si el dato es
+  bueno, antes se corrigen los km en la ficha del vehículo.
+- Más de `KM_MAXIMO` (7 cifras): 422 en el validador, para que no llegue a la columna.
+- Umbrales medidos en PRO el 13-dic; los dos primeros, ajustables por entorno. Es un
+  salto, **no el recorrido del servicio**: incluye lo rodado sin asignación.
+- Con el vehículo a 0 km (valor por defecto) no hay con qué comparar: solo el máximo.
+- El front no replica los números: le llegan en `km_umbrales` (ficha **y** listado, que
+  la portada abre el cierre con la fila). Pregunta en el paso de km (`saltoKm`), y si el
+  contador cambió con el asistente abierto, al recibir el 400. Lo confirmado es **esa
+  cifra**: si se cambia, vuelve a preguntar.
 
 En `VehicleHistory`, `guardar()` devuelve el sentinel `PENDIENTE_CONFIRMACION_KM` (no `false`) al esperar la confirmación del km; no leer `edicion.confirmKm` tras el `await`, es la foto del render anterior. → [Bitácora](BITACORA.md#trampa-de-react-en-vehiclehistory-km)
 
@@ -4324,6 +4339,7 @@ El `personal` de las asignaciones es el EQUIPO de la ambulancia: en BD sigue `pe
 | Cuándo una foto de inicio cuenta como «subida tarde» | `FOTOS_INICIO_TARDE_MINUTOS` en backend `config/constants.js` (sin espejo en el frontend: le llega `umbral_min`). Lógica en `asignaciones.controller` (`marcarFotosInicioTarde` para la ficha **y** la subconsulta de `listAsignaciones`, con el mismo corte) → `AsignacionDetalle` (aviso + marca por miniatura) y `AsignacionList` (badge), solo para gestión. §6.1 |
 | Qué vale como motivo de fin anticipado | `errorMotivo` en backend `utils/motivo.utils.js` **y** su espejo `frontend/src/utils/motivo.js`. Lo usan `registrarFinServicio`, `finalizarAsignacion` y las pantallas `AsignacionDetalle` y `FinalizacionAsignacion`. Si solo cambia uno, la pantalla deja pasar y la API da 400 (o al revés). Los mensajes no explican la regla de la letra repetida, a propósito (§6.1) (lo vigila `scripts/espejos.test.mjs`) |
 | Cuánto antes se puede pulsar «Inicio de la asignación» | `INICIO_ANTICIPADO_MAX_MINUTOS` en backend `config/constants.js` **y** su espejo en `frontend/utils/constants.js` (§6.1). Si solo cambia uno, la pantalla y la API discrepan (lo vigila `scripts/espejos.test.mjs`) |
+| Los topes de km al finalizar (aviso, bloqueo, máximo) | `KM_SALTO_AVISO`/`KM_SALTO_BLOQUEO`/`KM_MAXIMO` en backend `config/constants.js` (los dos primeros, también en `docker-compose.yml` y `.env.example`). El front los recibe en `km_umbrales` (§6.1) |
 | El margen antes de avisar de una asignación sin iniciar | `AVISO_SIN_INICIAR_MINUTOS` en `config/constants.js` (leíble por entorno) + `docker-compose.yml` + `.env.example`. La lógica no cambia: solo el corte. Vale a la vez para el push y para la alarma sonora de la app |
 | La alarma sonora (sirena, cadencia, quién la oye) | Con jornadas por día (v39) suenan también las jornadas sin iniciar: `vigilancia.revisarJornadasSinIniciar` + la segunda consulta de `listarAlarmasSinIniciar`, y `claveAlarma`/`tagAviso` con `jornada_id`. `components/common/AlarmaSinIniciar.jsx` (sonido, sondeo, UI) + `utils/alarmaSinIniciar.js` («Enterado») + `vigilancia.listarAlarmasSinIniciar` (qué suena) + ruta `GET /asignaciones/alarmas` (quién) + el `postMessage` de `sw.js`. §2.5 |
 | Un aviso push (texto, tag, a quién) | `services/avisosAsignacion.service.js` (texto y tag) + `services/push.service.js` (destinatarios y envío) + `frontend/src/sw.js` (cómo se pinta). Si el aviso va a técnicos: `notificarUsuarios` y url `urlParaMiembros` (la del trabajo, o `/mis-asignaciones` sin él), nunca `/asignaciones`. Una consulta nueva que alimente un aviso necesita `trabajo_id` y `trabajo_nombre` (como el cron y `vigilancia`), o el aviso pierde el enlace al trabajo | El push «asignación finalizada» lleva `eventosIncompletos` (título «…con eventos sin marcar»), mismo tag.

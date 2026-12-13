@@ -27,6 +27,7 @@ const { normalizarComprobaciones } = require('../services/comprobacionesFin.serv
 const encadenados                = require('../services/encadenados.service');
 // Lo que se descubre dentro de la transacción, con las filas bloqueadas: se deshace y se contesta
 const { FichajeRechazado }      = require('../utils/fichajeRechazado');
+const { evaluarSaltoKm, KM_UMBRALES } = require('../utils/km.utils');
 const { huboGastoMaterial }     = require('../utils/gastoMaterial');
 const { firmarUrl }             = require('../utils/firmaUploads.utils');
 const { marcarFinEventoEnBase, esDeRevision, veRevisionFinEvento, SQL_REVISAR_FIN_EVENTO, paramsRevisarFinEvento } = require('../services/revisionFinEvento.service');
@@ -202,6 +203,9 @@ async function listAsignaciones(req, res, next) {
       [req.user.id, FOTOS_INICIO_TARDE_MINUTOS,
        ...(revision ? paramsRevisarFinEvento(req.user.id) : []), ...params, limit, offset]
     );
+
+    // La portada abre el cierre con la fila del listado, sin pedir la ficha
+    for (const fila of rows) fila.km_umbrales = KM_UMBRALES;
 
     return paginated(res, { data: rows, total, page, limit });
   } catch (err) {
@@ -1377,6 +1381,27 @@ async function finalizarAsignacion(req, res, next) {
       );
     }
 
+    // Ni dispararse: una cifra de más o los km de otra ambulancia dejaban el
+    // contador tan alto que los cierres siguientes ya no cabían (regla de
+    // arriba). Un salto raro pero posible se confirma; uno imposible, no.
+    const salto = evaluarSaltoKm(km_fin, asig);
+    if (salto.nivel === 'bloqueo') {
+      return error(
+        res,
+        `${salto.texto} Revisa el cuentakilómetros. Si el dato es correcto, la oficina tiene que corregir antes los km en la ficha del vehículo.`,
+        400, [{ field: 'km_fin', msg: salto.texto }]
+      );
+    }
+    if (salto.nivel === 'aviso' && req.body.km_confirmado !== true) {
+      // La coletilla es para una app vieja, que no sabe preguntar; la nueva
+      // reconoce `km_confirmado` y enseña el `msg` con su botón.
+      return error(
+        res,
+        `${salto.texto} Revisa el cuentakilómetros. Si el dato es correcto, cierra y vuelve a abrir la app para poder confirmarlo.`,
+        400, [{ field: 'km_confirmado', msg: salto.texto }]
+      );
+    }
+
     // Validar que todas las evidencias (inicio y fin) están subidas (solo
     // personal no lleva: su progreso sale completo)
     const progreso = await getProgreso(asig.id, asig.solo_personal);
@@ -1600,7 +1625,7 @@ async function finalizarAsignacion(req, res, next) {
       userInfo: req.user.username,
       action:   'finalize_asignacion',
       entityType: 'asignacion', entityId: asig.id,
-      details:  { vehiculo: asig.matricula, km_fin: km_fin ?? null, anticipada: esAnticipada, motivo_fin: pideMotivo ? motivo : undefined, material_usado: material,
+      details:  { vehiculo: asig.matricula, km_fin: km_fin ?? null, salto_km_confirmado: salto.nivel === 'aviso' ? salto.salto : undefined, anticipada: esAnticipada, motivo_fin: pideMotivo ? motivo : undefined, material_usado: material,
         eventos_incompletos: eventosIncompletos.length ? eventosIncompletos : undefined,
         material_items: materialItems.length ? materialItems : undefined,
         revision_material: revisionAudit,

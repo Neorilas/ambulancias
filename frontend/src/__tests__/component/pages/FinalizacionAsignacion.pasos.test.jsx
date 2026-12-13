@@ -112,6 +112,83 @@ describe('FinalizacionAsignacion — pasos y bloqueos', () => {
     expect(screen.getByText(/No puede ser menor/)).toBeInTheDocument();
   });
 
+  // Hallazgo B2 (13-dic): una cifra de más dejaba el contador disparado
+  describe('salto de km', () => {
+    const CON_TOPES = { ...PASADA, km_umbrales: { aviso: 1000, bloqueo: 5000, maximo: 9999999 } };
+    const error400 = (field, msg) => ({ response: { status: 400, data: { message: 'x', errors: [{ field, msg }] } } });
+
+    it('por encima del bloqueo no deja seguir', () => {
+      montar(CON_TOPES);
+      sinMaterial(); fotosExterior(); km('10000');
+      expect(screen.getByTestId('km-excesivos')).toHaveTextContent('Son 9.000 km más que la última lectura (1.000 km)');
+      expect(screen.getByRole('button', { name: /Siguiente/ })).toBeDisabled();
+    });
+
+    it('sin lectura previa solo frena la cifra imposible', () => {
+      montar({ ...CON_TOPES, km_inicio: null });
+      sinMaterial(); fotosExterior();
+      fireEvent.click(screen.getByText('Cuentakilómetros').closest('div').querySelector('.cursor-pointer'));
+      pulsar('completar cámara');
+      const campo = screen.getByPlaceholderText('Introduce los km actuales');
+      fireEvent.change(campo, { target: { value: '99999999' } });
+      expect(screen.getByTestId('km-excesivos')).toHaveTextContent('no es un kilometraje válido');
+      fireEvent.change(campo, { target: { value: '120000' } });
+      expect(screen.getByRole('button', { name: /Siguiente/ })).toBeEnabled();
+    });
+
+    it('por encima del aviso pregunta: «Revisar» se queda, «Sí» sigue y lo manda confirmado', async () => {
+      montar(CON_TOPES);
+      sinMaterial(); fotosExterior(); km('3000');
+      expect(screen.getByText(/son 2\.000 km más que la última lectura/)).toBeInTheDocument();
+      pulsar('Revisar');
+      expect(screen.getByRole('heading', { name: 'Kilometraje' })).toBeInTheDocument();
+      pulsar(/Siguiente/);
+      pulsar('Sí, es correcto');
+      comprobar(); sinIncidencias();
+      expect(screen.getByTestId('resumen-recorrido')).toHaveTextContent('+2.000 km');
+      pulsar('Finalizar asignación');
+      await waitFor(() => expect(asignacionesService.finalizar).toHaveBeenCalledWith(5,
+        expect.objectContaining({ km_fin: 3000, km_confirmado: true })));
+    });
+
+    it('si se cambia la cifra confirmada, vuelve a preguntar', () => {
+      montar(CON_TOPES);
+      sinMaterial(); fotosExterior(); km('3000');
+      pulsar('Sí, es correcto');
+      pulsar(/Atrás/);
+      pulsar(/Siguiente/); // la misma cifra no pregunta dos veces
+      expect(screen.queryByText('¿Son correctos los km?')).not.toBeInTheDocument();
+      pulsar(/Atrás/);
+      fireEvent.change(screen.getByPlaceholderText('Mín. 1000'), { target: { value: '4000' } });
+      pulsar(/Siguiente/);
+      expect(screen.getByText('¿Son correctos los km?')).toBeInTheDocument();
+    });
+
+    it('un recorrido normal ni pregunta ni manda la confirmación', async () => {
+      montar(CON_TOPES);
+      sinMaterial(); fotosExterior(); km('1200'); comprobar(); sinIncidencias();
+      expect(screen.getByTestId('resumen-recorrido')).toHaveTextContent('+200 km');
+      pulsar('Finalizar asignación');
+      await waitFor(() => expect(asignacionesService.finalizar).toHaveBeenCalled());
+      expect(asignacionesService.finalizar.mock.calls[0][1]).not.toHaveProperty('km_confirmado');
+    });
+
+    it('si lo pide el backend al enviar, confirma y reenvía sin repetir fotos', async () => {
+      asignacionesService.finalizar.mockReset()
+        .mockRejectedValueOnce(error400('km_confirmado', 'Has puesto 3.000 km: son 2.000 km más.'))
+        .mockResolvedValueOnce({});
+      montar(); // sin umbrales: el asistente no avisa por su cuenta
+      sinMaterial(); fotosExterior(); km('3000'); comprobar(); sinIncidencias();
+      pulsar('Finalizar asignación');
+      await screen.findByText(/son 2\.000 km más/);
+      const subidas = asignacionesService.uploadEvidencia.mock.calls.length;
+      pulsar('Sí, es correcto');
+      await waitFor(() => expect(asignacionesService.finalizar).toHaveBeenCalledTimes(2));
+      expect(asignacionesService.finalizar.mock.calls[1][1]).toMatchObject({ km_fin: 3000, km_confirmado: true });
+      expect(asignacionesService.uploadEvidencia).toHaveBeenCalledTimes(subidas);
+    });
+  });
+
   it('resumen: vehículo, km, fotos y material; «← Atrás» vuelve a incidencias', () => {
     montar();
     sinMaterial();

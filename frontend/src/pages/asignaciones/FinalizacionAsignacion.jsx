@@ -4,7 +4,8 @@ import { trabajosService } from '../../services/trabajos.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import CameraCapture from '../../components/camera/CameraCapture.jsx';
 import { formatDateTime } from '../../utils/dateUtils.js';
-import { parseKm } from '../../utils/kmUtils.js';
+import { parseKm, formatKm, saltoKm } from '../../utils/kmUtils.js';
+import ConfirmDialog from '../../components/common/ConfirmDialog.jsx';
 import { errorMotivo } from '../../utils/motivo.js';
 import { finEventoPrevisto } from '../../utils/trabajos.js';
 import MaterialGastado from '../../components/asignaciones/MaterialGastado.jsx';
@@ -91,6 +92,10 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
   const [step,   setStep]   = useState(0);
   const [fotos,  setFotos]  = useState({});   // { tipoKey: File } (fin)
   const [kmFin,  setKmFin]  = useState('');
+  // Salto de km grande (B2): la cifra que el usuario ha dado por buena —si la
+  // cambia, se vuelve a preguntar— y el aviso abierto ({ texto, alEnviar }).
+  const [kmConfirmado, setKmConfirmado] = useState(null);
+  const [avisoKm, setAvisoKm] = useState(null);
   const [motivo, setMotivo] = useState('');
   // Aviso del motivo: solo tras intentar seguir, nunca mientras se escribe.
   const [avisoMotivo, setAvisoMotivo] = useState(null);
@@ -234,7 +239,8 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
   }
 
   // ── Envío final ─────────────────────────────────────────────
-  const handleFinalizar = async () => {
+  const handleFinalizar = async (kmOk = kmConfirmado) => {
+    const km = parseKm(kmFin);
     setUploading(true);
     // Cuenta local para el mensaje de error: el estado `subidas` no se ve
     // actualizado dentro de esta misma ejecución.
@@ -277,7 +283,8 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
         setIncidenciaHecha(true);
       }
       await asignacionesService.finalizar(asignacion.id, {
-        km_fin:     sinAmbulancia ? null : parseKm(kmFin),
+        km_fin:     sinAmbulancia ? null : km,
+        ...(!sinAmbulancia && kmOk != null && kmOk === km ? { km_confirmado: true } : {}),
         motivo_fin: pideMotivo ? motivo.trim() : null,
         ...cuerpoMaterial(material),
         ...(conRevision ? { revision_material: cuerpoRevision(revision, productosRev) } : {}),
@@ -288,7 +295,12 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
       if (trabajo) { setPorCerrar(trabajo); return; }
       onDone?.();
     } catch (err) {
-      if (!pideMotivo && err.response?.data?.errors?.some(e => e.field === 'motivo_fin')) {
+      const pideKm = err.response?.data?.errors?.find(e => e.field === 'km_confirmado');
+      if (pideKm) {
+        // El contador ha cambiado con el asistente abierto: el backend ve un
+        // salto que el paso de km no vio. Se confirma aquí y se reenvía.
+        setAvisoKm({ texto: pideKm.msg, alEnviar: true });
+      } else if (!pideMotivo && err.response?.data?.errors?.some(e => e.field === 'motivo_fin')) {
         // El reloj del servidor dice que aún es antes de la hora prevista. Se
         // añade el paso del motivo justo antes de «Confirmar», así que `step`
         // (que apuntaba a «Confirmar») pasa a apuntar a él. Las fotos ya
@@ -355,6 +367,25 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
       />
     );
   }
+
+  const dialogoKm = (
+    <ConfirmDialog
+      isOpen={!!avisoKm}
+      onClose={() => setAvisoKm(null)}
+      onConfirm={() => {
+        const km = parseKm(kmFin);
+        const { alEnviar } = avisoKm;
+        setKmConfirmado(km);
+        setAvisoKm(null);
+        if (alEnviar) handleFinalizar(km);
+        else setStep(step + 1);
+      }}
+      title="¿Son correctos los km?"
+      message={avisoKm ? `${avisoKm.texto} Compruébalo en el cuentakilómetros: ¿seguro que es correcto?` : ''}
+      confirmText="Sí, es correcto"
+      cancelText="Revisar"
+    />
+  );
 
   // ── Cabecera con progreso ───────────────────────────────────
   const Header = () => (
@@ -447,9 +478,19 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
     const kmMinimo = Math.max(asignacion.km_inicio || 0, asignacion.vehiculo_km_actual || 0);
     const kmFinParsed = parseKm(kmFin);
     const kmPorDebajoDelMinimo = kmFinParsed != null && kmFinParsed < kmMinimo;
-    const puedeSeguir = !!file && kmFinParsed != null && !kmPorDebajoDelMinimo;
+    const { salto, nivel } = saltoKm(kmFinParsed, asignacion);
+    const kmExcesivos = nivel === 'bloqueo';
+    const puedeSeguir = !!file && kmFinParsed != null && !kmPorDebajoDelMinimo && !kmExcesivos;
+    const seguir = () => {
+      if (nivel === 'aviso' && kmConfirmado !== kmFinParsed) {
+        setAvisoKm({ texto: `Has puesto ${formatKm(kmFinParsed)}: son ${formatKm(salto)} más que la última lectura (${formatKm(kmMinimo)}).` });
+      } else {
+        setStep(step + 1);
+      }
+    };
     return (
       <div className="space-y-6">
+        {dialogoKm}
         <Header />
         <div>
           <p className="text-xs font-medium text-neutral-600 mb-1">{ckm.label}</p>
@@ -474,7 +515,7 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
         <div>
           <label className="label">Kilómetros finales <span className="text-bad-500">*</span></label>
           <input
-            type="number" min={kmMinimo || 0} className={`input ${kmPorDebajoDelMinimo ? 'input-error' : ''}`}
+            type="number" min={kmMinimo || 0} className={`input ${kmPorDebajoDelMinimo || kmExcesivos ? 'input-error' : ''}`}
             placeholder={kmMinimo ? `Mín. ${kmMinimo}` : 'Introduce los km actuales'}
             value={kmFin} onChange={e => setKmFin(e.target.value)}
           />
@@ -482,13 +523,19 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
             <p className="field-error">
               No puede ser menor que los km actuales del vehículo ({kmMinimo.toLocaleString()} km)
             </p>
+          ) : kmExcesivos ? (
+            <p className="field-error" data-testid="km-excesivos">
+              {kmMinimo > 0
+                ? `Son ${formatKm(salto)} más que la última lectura (${formatKm(kmMinimo)}). Revisa el cuentakilómetros. Si el dato es correcto, avisa a la oficina para que corrija los km en la ficha del vehículo.`
+                : 'Esa cifra no es un kilometraje válido. Revisa el cuentakilómetros.'}
+            </p>
           ) : asignacion.km_inicio != null && (
             <p className="text-xs text-neutral-400 mt-1">Km inicio: {asignacion.km_inicio.toLocaleString()} km</p>
           )}
         </div>
         <div className="flex gap-3">
           <button onClick={() => setStep(step - 1)} className="btn-secondary flex-1">← Atrás</button>
-          <button onClick={() => setStep(step + 1)} disabled={!puedeSeguir} className="btn-primary flex-1">Siguiente →</button>
+          <button onClick={seguir} disabled={!puedeSeguir} className="btn-primary flex-1">Siguiente →</button>
         </div>
       </div>
     );
@@ -666,8 +713,10 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
   }
 
   // ── Sección: confirmar ──────────────────────────────────────
+  const recorrido = saltoKm(parseKm(kmFin), asignacion);
   return (
     <div className="space-y-6">
+      {dialogoKm}
       <Header />
       <div className="card bg-neutral-50 space-y-3 text-sm">
         {sinAmbulancia ? (
@@ -684,6 +733,14 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
           <span className="text-neutral-500">Km finales</span>
           <span className="font-medium">{parseKm(kmFin) != null ? `${parseKm(kmFin).toLocaleString()} km` : '—'}</span>
         </div>
+        {recorrido.salto != null && (
+          <div className="flex justify-between">
+            <span className="text-neutral-500">Desde la última lectura</span>
+            <span className={`font-medium ${recorrido.nivel === 'ok' ? '' : 'text-warn-600'}`} data-testid="resumen-recorrido">
+              +{formatKm(recorrido.salto)}
+            </span>
+          </div>
+        )}
         <div className="flex justify-between">
           <span className="text-neutral-500">Fotos</span>
           <span className="font-medium data text-ok-600">
@@ -726,7 +783,7 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
       </div>
       <div className="flex gap-3">
         <button onClick={() => setStep(step - 1)} className="btn-secondary flex-1" disabled={uploading}>← Atrás</button>
-        <button onClick={handleFinalizar} className="btn-primary flex-1" disabled={uploading || !materialListo || !revisionOk || (!sinAmbulancia && !comprobacionesListas(comprobaciones))}>
+        <button onClick={() => handleFinalizar()} className="btn-primary flex-1" disabled={uploading || !materialListo || !revisionOk || (!sinAmbulancia && !comprobacionesListas(comprobaciones))}>
           {uploading ? 'Enviando…' : 'Finalizar asignación'}
         </button>
       </div>
