@@ -30,6 +30,14 @@ async function comparePassword(plainPassword, hash) {
   return bcrypt.compare(plainPassword, hash);
 }
 
+/**
+ * Hash con el formato y el coste de los de verdad, para comparar cuando no hay
+ * usuario y que el login tarde lo mismo. El coste sale de ROUNDS: si cambian
+ * las rondas, este cambia con ellas. No corresponde a ninguna contraseña
+ * conocida, y quien lo use descarta el resultado.
+ */
+const HASH_FICTICIO = `$2a$${String(ROUNDS).padStart(2, '0')}$abcdefghijklmnopqrstuu${'x'.repeat(30)}u`;
+
 const LONGITUD_MINIMA = 10;
 
 /**
@@ -93,4 +101,4 @@ function generatePassword() {
   return pw.split('').sort(() => crypto.randomInt(3) - 1).join('');
 }
 
-module.exports = { hashPassword, comparePassword, validatePasswordStrength, generatePassword };
+module.exports = { hashPassword, comparePassword, HASH_FICTICIO, validatePasswordStrength, generatePassword };

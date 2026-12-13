@@ -7,6 +7,7 @@
 
 const rateLimit = require('express-rate-limit');
 const { verifyAccessToken } = require('../utils/jwt.utils');
+const { normalizarIp } = require('../utils/ip.utils');
 const logger = require('../utils/logger.utils');
 
 /**
@@ -42,18 +43,6 @@ function calcularClaveCliente(req) {
     }
   }
   return `ip:${normalizarIp(req.ip)}`;
-}
-
-/**
- * Agrupa las IPv6 por su prefijo /64: un móvil rota su dirección temporal
- * (privacy extensions) varias veces al día y sin esto cada rotación estrenaría
- * cupo, dejando el límite en papel mojado para IPv6.
- */
-function normalizarIp(ip) {
-  if (!ip) return 'desconocida';
-  const limpia = ip.replace(/^::ffff:/, '');
-  if (!limpia.includes(':')) return limpia;
-  return limpia.split(':').slice(0, 4).join(':') + '::/64';
 }
 
 function esAutenticado(req) {
@@ -107,11 +96,12 @@ const apiLimiter = rateLimit({
 
 /**
  * Rate limiter estricto para el endpoint de login
- * 5 intentos por ventana de 15 minutos por IP
+ * 5 intentos por ventana de 15 minutos por IP (/64 en IPv6)
  */
 const loginLimiter = rateLimit({
   windowMs:   parseInt(process.env.LOGIN_RATE_LIMIT_WINDOW_MS) || 15 * 60 * 1000,
   max:        parseInt(process.env.LOGIN_RATE_LIMIT_MAX) || 5,
+  keyGenerator: (req) => normalizarIp(req.ip),
   standardHeaders: true,
   legacyHeaders:   false,
   skipSuccessfulRequests: true, // No contar los logins exitosos
@@ -136,6 +126,7 @@ const loginLimiter = rateLimit({
 const refreshLimiter = rateLimit({
   windowMs: 5 * 60 * 1000, // 5 min
   max:      20,
+  keyGenerator: (req) => normalizarIp(req.ip),
   standardHeaders: true,
   legacyHeaders:   false,
   message: { success: false, message: 'Demasiadas solicitudes de refresco de token.' },

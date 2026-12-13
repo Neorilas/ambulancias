@@ -6,7 +6,7 @@
 'use strict';
 
 const { query, transaction }          = require('../config/database');
-const { comparePassword }            = require('../utils/password.utils');
+const { comparePassword, HASH_FICTICIO } = require('../utils/password.utils');
 const {
   generateAccessToken,
   generateRefreshToken,
@@ -19,6 +19,7 @@ const logger                          = require('../utils/logger.utils');
 const { ahora }                       = require('../utils/fecha.utils');
 const { permisosDeUsuario }           = require('../services/permisos.service');
 const sesiones                        = require('../services/sesiones.service');
+const { registrarIntento, evaluarIntento } = require('../services/bloqueoLogin.service');
 
 // ============================================================
 // Helpers internos
@@ -33,23 +34,7 @@ async function getUserPermissions(userId) {
   }
 }
 
-async function recordLoginAttempt(username, ip, userAgent, success) {
-  await query(
-    'INSERT INTO login_attempts (username, ip_address, success, user_agent) VALUES (?, ?, ?, ?)',
-    [username, ip, success ? 1 : 0, userAgent?.substring(0, 500) || null]
-  );
-}
-
-async function isAccountLocked(username) {
-  const windowStart = new Date(Date.now() - LOCKOUT.DURATION_MINUTES * 60 * 1000);
-  const [rows] = await query(
-    `SELECT COUNT(*) AS attempts
-     FROM login_attempts
-     WHERE username = ? AND success = 0 AND attempted_at >= ?`,
-    [username, windowStart.toISOString().slice(0, 19).replace('T', ' ')]
-  );
-  return rows[0].attempts >= LOCKOUT.MAX_ATTEMPTS;
-}
+const esperar = (ms) => new Promise(resolve => { setTimeout(resolve, ms); });
 
 // ============================================================
 // POST /auth/login
@@ -60,16 +45,17 @@ async function login(req, res, next) {
   const userAgent = req.headers['user-agent'];
 
   try {
-    // Verificar bloqueo de cuenta por intentos fallidos
-    const locked = await isAccountLocked(username);
-    if (locked) {
-      await recordLoginAttempt(username, ip, userAgent, false);
+    // Demasiados fallos de este usuario desde esta IP. El intento NO se apunta:
+    // si contara, reintentar alargaría el bloqueo sin fin.
+    const { bloqueado, retrasoMs } = await evaluarIntento(username, ip);
+    if (bloqueado) {
       return error(res,
-        `Cuenta bloqueada temporalmente por exceso de intentos fallidos. ` +
+        `Demasiados intentos fallidos con este usuario desde esta conexión. ` +
         `Intenta de nuevo en ${LOCKOUT.DURATION_MINUTES} minutos.`,
         429
       );
     }
+    if (retrasoMs) await esperar(retrasoMs);
 
     // Buscar usuario
     const [rows] = await query(
@@ -83,29 +69,17 @@ async function login(req, res, next) {
       [username]
     );
 
-    // Usuario no existe → mismo mensaje genérico (no revelar si existe o no)
-    if (!rows.length) {
-      await recordLoginAttempt(username, ip, userAgent, false);
+    // No existe, eliminado o inactivo → mismo mensaje y mismo trabajo que una
+    // contraseña mala: se compara siempre, contra un hash ficticio si hace falta.
+    const user        = rows[0];
+    const puedeEntrar = Boolean(user && user.activo && !user.deleted_at);
+    const coincide    = await comparePassword(password, puedeEntrar ? user.password_hash : HASH_FICTICIO);
+    if (!puedeEntrar || !coincide) {
+      await registrarIntento(username, ip, userAgent, false);
       return unauthorized(res, 'Credenciales incorrectas');
     }
 
-    const user = rows[0];
-
-    // Cuenta eliminada o inactiva
-    if (user.deleted_at || !user.activo) {
-      await recordLoginAttempt(username, ip, userAgent, false);
-      return unauthorized(res, 'Credenciales incorrectas');
-    }
-
-    // Verificar contraseña
-    const valid = await comparePassword(password, user.password_hash);
-    if (!valid) {
-      await recordLoginAttempt(username, ip, userAgent, false);
-      return unauthorized(res, 'Credenciales incorrectas');
-    }
-
-    // Login correcto → limpiar intentos fallidos recientes
-    await recordLoginAttempt(username, ip, userAgent, true);
+    await registrarIntento(username, ip, userAgent, true);
 
     const roles       = user.roles ? user.roles.split(',') : [];
     const permissions = await getUserPermissions(user.id);

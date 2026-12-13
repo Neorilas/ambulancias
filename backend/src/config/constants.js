@@ -190,10 +190,19 @@ module.exports = {
     MAX_LIMIT:     100,
   },
 
-  // ---- Bloqueo de cuenta ----
+  // ---- Bloqueo del login (services/bloqueoLogin.service.js) ----
   LOCKOUT: {
+    // Por usuario + IP
     MAX_ATTEMPTS: parseInt(process.env.ACCOUNT_LOCKOUT_ATTEMPTS) || 5,
     DURATION_MINUTES: parseInt(process.env.ACCOUNT_LOCKOUT_DURATION_MINUTES) || 30,
+    // Fallos de un usuario sumando todas las IP: a partir de aquí se retrasa la
+    // respuesta (no se deniega), doblando cada MAX_ATTEMPTS fallos más.
+    MAX_GLOBAL:       4 * (parseInt(process.env.ACCOUNT_LOCKOUT_ATTEMPTS) || 5),
+    RETRASO_BASE_MS:  1000,
+    RETRASO_MAX_MS:   8000,
+    // Una IP desde la que ese usuario entró bien en estos días no se retrasa.
+    // No más de 30: es lo que conserva el evento de limpieza de login_attempts.
+    IP_CONOCIDA_DIAS: 30,
   },
 
   // ---- Chat (MAPA_CODIGO.md, Chat) ----
