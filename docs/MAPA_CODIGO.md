@@ -3570,7 +3570,8 @@ salida, fotos, km, revisión y cierre; cada trabajo encadenado es una fila de
   las raíces `FOR UPDATE` en orden de id antes de insertar nada (409 si alguna dejó de estar
   abierta); cada vuelta se mueve con `GREATEST` y su auditoría. `avisos_alta[i]` lleva
   `tramo_de` y `avisos_encadenado` de SU raíz. Front: un solo «+ Trabajo encadenado» en la
-  cabecera de «Ambulancias y personal»; `TrabajoEncadenadoForm` recibe el trabajo y precarga una
+  cabecera de «Ambulancias y personal», con el mismo `btn-secondary` que «+ Añadir ambulancia o
+  personal» (v12.10.3: en `btn-ghost` parecía un título, no un botón); `TrabajoEncadenadoForm` recibe el trabajo y precarga una
   fila por ambulancia encadenable (con «Quitar», no la última); `payloadEncadenado` empareja por
   vehículo. **Equipo precargado** (`equipoPrecargado`): el del padre MENOS conductores y personal
   de TODAS sus ambulancias vivas; los conductores de cada fila entran solos al equipo del hijo (el

@@ -476,7 +476,7 @@ export default function TrabajoDetail() {
           {gestion && !cerrado && (
             <div className="flex flex-wrap items-center gap-2">
               {ambulancias.some(puedeEncadenar) && (
-                <button type="button" onClick={() => setEncadenando(true)} className="btn-ghost text-xs px-2 py-1"
+                <button type="button" onClick={() => setEncadenando(true)} className="btn-secondary text-xs px-2 py-1"
                   data-testid="encadenar-trabajo">
                   + Trabajo encadenado
                 </button>
