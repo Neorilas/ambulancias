@@ -104,7 +104,7 @@ function trabajoAparte(fila) {
   const {
     trabajo_identificador, trabajo_nombre, trabajo_descripcion, trabajo_ubicacion, trabajo_ubicacion_url,
     trabajo_tipo, trabajo_estado, trabajo_fecha_inicio, trabajo_fecha_fin, trabajo_evento_inicio, trabajo_evento_fin,
-    trabajo_coordinador_id,
+    trabajo_coordinador_id, trabajo_coordinador_como_conductor,
     trabajo_coordinador_nombre, trabajo_coordinador_apellidos, ...asig
   } = fila;
   asig.trabajo = asig.trabajo_id ? {
@@ -120,6 +120,8 @@ function trabajoAparte(fila) {
     fecha_fin:     trabajo_fecha_fin,
     evento_inicio: trabajo_evento_inicio ?? null,
     evento_fin:    trabajo_evento_fin ?? null,
+    // v65: solo el rótulo («Conductor» en vez de «Coordinador»)
+    coordinador_como_conductor: !!Number(trabajo_coordinador_como_conductor),
     coordinador:   trabajo_coordinador_id
       ? { id: trabajo_coordinador_id, nombre: trabajo_coordinador_nombre, apellidos: trabajo_coordinador_apellidos }
       : null,
@@ -143,6 +145,7 @@ async function getAsignacionCompleta(id, { sinTramos = false } = {}) {
             t.fecha_inicio AS trabajo_fecha_inicio, t.fecha_fin AS trabajo_fecha_fin,
             t.evento_inicio AS trabajo_evento_inicio, t.evento_fin AS trabajo_evento_fin,
             t.coordinador_user_id AS trabajo_coordinador_id,
+            t.coordinador_como_conductor AS trabajo_coordinador_como_conductor,
             co.nombre AS trabajo_coordinador_nombre, co.apellidos AS trabajo_coordinador_apellidos,
             (SELECT COUNT(*) FROM asignacion_revisiones_material rm
               WHERE rm.asignacion_id = al.id) AS num_revisiones_material,

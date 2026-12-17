@@ -8,7 +8,7 @@ import { usersService } from '../../services/users.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import {
   formularioInicial, ambulanciaVacia, validarTrabajo, payloadTrabajo, asociadosDeFormulario,
-  coordinadoresDe,
+  coordinadoresDe, coordinaComoConductor, palabraCoordinador,
 } from '../../utils/trabajos.js';
 import {
   payloadEncadenado, padreSinEvento, ambulanciasEncadenables, equipoPrecargado,
@@ -51,6 +51,8 @@ export default function TrabajoEncadenadoForm({ trabajo, onSaved, onClose }) {
       ...base,
       tipo: trabajo.tipo || base.tipo,
       coordinadores: coordinadoresDe(trabajo).length ? coordinadoresDe(trabajo).map(c => c.id) : [''],
+      // v65: hereda del anterior cómo se llama a su coordinador
+      coordinador_como_conductor: coordinaComoConductor(trabajo),
       usuarios: equipoPrecargado(trabajo),
       asignaciones: origen.map(a => ({
         ...ambulanciaVacia(),
@@ -248,10 +250,16 @@ export default function TrabajoEncadenadoForm({ trabajo, onSaved, onClose }) {
         )}
 
         <div>
-          <label className="label">Coordinadores <span className="text-bad-500">*</span></label>
+          <label className="flex items-center gap-2 mb-2 cursor-pointer text-sm text-neutral-700"
+            data-testid="coordinador-como-conductor">
+            <input type="checkbox" checked={!!form.coordinador_como_conductor}
+              onChange={e => setForm(f => ({ ...f, coordinador_como_conductor: e.target.checked }))} />
+            Llamarlo «Conductor» en vez de «Coordinador»
+          </label>
+          <label className="label">{palabraCoordinador(form, { plural: true, mayuscula: true })} <span className="text-bad-500">*</span></label>
           <ListaMiembros users={users} lista={form.coordinadores} ocupados={form.coordinadores}
             onChange={lista => { setForm(f => ({ ...f, coordinadores: lista })); setErrors(er => ({ ...er, coordinadores: '' })); }}
-            minimo={1} textoAnadir="Añadir otro coordinador" error={!!errors.coordinadores} />
+            minimo={1} textoAnadir={`Añadir otro ${palabraCoordinador(form)}`} error={!!errors.coordinadores} />
           {errors.coordinadores && <p className="field-error">{errors.coordinadores}</p>}
         </div>
 

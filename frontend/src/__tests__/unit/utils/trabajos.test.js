@@ -5,6 +5,7 @@ import {
   asociadosDeTrabajo, asociadosDeFormulario, coordinadoresDe, esCoordinadorDe,
   ambulanciasDeFila, esPrevisto, faltaParaProgramado,
   pideEvento, textoEvento, finEventoPrevisto, sinCerrar,
+  coordinaComoConductor, palabraCoordinador,
 } from '../../../utils/trabajos.js';
 
 // Un alta completa: el trabajo, su coordinador y una ambulancia
@@ -30,7 +31,7 @@ describe('utils/trabajos', () => {
     it('el alta arranca sin ambulancias ni equipo: las dos cosas son opcionales (2026-10-10)', () => {
       expect(formularioInicial(null)).toEqual({
         nombre: '', descripcion: '', ubicacion: '', ubicacion_url: '', tipo: 'traslado',
-        fecha_inicio: '', fecha_fin: '', evento_desde: '', evento_hasta: '', coordinadores: [''],
+        fecha_inicio: '', fecha_fin: '', evento_desde: '', evento_hasta: '', coordinadores: [''], coordinador_como_conductor: false,
         usuarios: [], horario: [], asignaciones: [], previsto: false,
       });
     });
@@ -454,5 +455,30 @@ describe('trabajos encadenados (v61): un tramo', () => {
     expect(textoEstadoAmbulancia(T())).toBe('Sin iniciar');
     expect(textoEstadoAmbulancia(T({ llegada_servicio_at: 'x' }))).toBe('En el evento/servicio');
     expect(textoEstadoAmbulancia(T({ llegada_servicio_at: 'x', fin_servicio_at: 'y' }))).toBe('Evento terminado · cierra con la salida');
+  });
+});
+
+describe('«Conductor» en vez de «Coordinador» (v65)', () => {
+  it('lee la casilla de la API (0/1) y del formulario (booleano)', () => {
+    expect(coordinaComoConductor({ coordinador_como_conductor: 1 })).toBe(true);
+    expect(coordinaComoConductor({ coordinador_como_conductor: true })).toBe(true);
+    expect(coordinaComoConductor({ coordinador_como_conductor: 0 })).toBe(false);
+    expect(coordinaComoConductor(null)).toBe(false);
+  });
+
+  it('da la palabra según el trabajo', () => {
+    expect(palabraCoordinador({})).toBe('coordinador');
+    expect(palabraCoordinador({ coordinador_como_conductor: 1 })).toBe('conductor');
+    expect(palabraCoordinador({ coordinador_como_conductor: 1 }, { plural: true, mayuscula: true })).toBe('Conductores');
+    expect(palabraCoordinador({}, { plural: true, mayuscula: true })).toBe('Coordinadores');
+  });
+
+  it('el formulario la carga del trabajo y el payload la manda siempre, alta y edición', () => {
+    const form = formularioInicial({ coordinador_como_conductor: 1 });
+    expect(form.coordinador_como_conductor).toBe(true);
+    expect(formularioInicial(null).coordinador_como_conductor).toBe(false);
+    const f = { ...formularioInicial(null), nombre: 'X', coordinador_como_conductor: true };
+    expect(payloadTrabajo(f).coordinador_como_conductor).toBe(true);
+    expect(payloadTrabajo({ ...f, coordinador_como_conductor: false }, { alta: true }).coordinador_como_conductor).toBe(false);
   });
 });

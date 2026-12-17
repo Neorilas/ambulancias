@@ -57,6 +57,8 @@ export function formularioInicial(trabajo) {
     // 1..N coordinadores (v35), el principal primero; sin ninguno (el alta),
     // una fila vacía para elegirlo
     coordinadores: coordinadoresDe(trabajo).length ? coordinadoresDe(trabajo).map(c => c.id) : [''],
+    // v65: llamar «Conductor» al coordinador (solo el rótulo)
+    coordinador_como_conductor: coordinaComoConductor(trabajo),
     // Los conductores entran solos al equipo: no son filas editables
     usuarios:     (trabajo?.usuarios || []).map(u => u.user_id)
                     .filter(id => !conductoresDelTrabajo(trabajo).some(c => c.id === id)),
@@ -252,6 +254,7 @@ export function payloadTrabajo(form, { alta = false } = {}) {
     ...eventoAPayload(form),
     usuarios:     idsElegidos(form.usuarios),
     horario:      horarioAPayload(form.horario),
+    coordinador_como_conductor: !!form.coordinador_como_conductor,
   };
   const coordinadores = idsElegidos(form.coordinadores);
   if (coordinadores.length) datos.coordinadores = coordinadores;
@@ -351,6 +354,23 @@ export function textoEstadoAmbulancia(a) {
 export function coordinadoresDe(trabajo) {
   if (trabajo?.coordinadores) return trabajo.coordinadores;
   return trabajo?.coordinador ? [trabajo.coordinador] : [];
+}
+
+/**
+ * v65: el trabajo llama «Conductor» a su coordinador. Es SOLO la palabra: el
+ * papel, los permisos y la tabla son los del coordinador (cierra el trabajo).
+ * Vale para el trabajo de la API (0/1 o booleano) y para el formulario.
+ */
+export function coordinaComoConductor(trabajo) {
+  const v = trabajo?.coordinador_como_conductor;
+  return v === true || Number(v) === 1;
+}
+
+/** «coordinador» o «conductor» según el trabajo; `plural`, `mayuscula`. */
+export function palabraCoordinador(trabajo, { plural = false, mayuscula = false } = {}) {
+  let p = coordinaComoConductor(trabajo) ? 'conductor' : 'coordinador';
+  if (plural) p += 'es';
+  return mayuscula ? p[0].toUpperCase() + p.slice(1) : p;
 }
 
 /** ¿Es este usuario uno de los coordinadores del trabajo? */

@@ -25,6 +25,9 @@ const validarCamposTrabajo = [
   body('ubicacion').optional({ nullable: true }).isString().isLength({ max: 255 })
     .withMessage('La ubicación no puede pasar de 255 caracteres'),
   // Vacío (o solo espacios) o null lo borra; si trae algo, solo un enlace de Google Maps (v34)
+  // v65: solo el rótulo; el coordinador se enseña como «Conductor»
+  body('coordinador_como_conductor').optional().isBoolean({ strict: true })
+    .withMessage('coordinador_como_conductor debe ser true o false'),
   body('ubicacion_url').optional({ nullable: true })
     .custom(v => (typeof v === 'string' && v.trim() === '') || esEnlaceGoogleMaps(v))
     .withMessage('El enlace de la ubicación tiene que ser de Google Maps (el de «Compartir»)'),

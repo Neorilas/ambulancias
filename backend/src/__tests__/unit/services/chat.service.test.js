@@ -306,6 +306,14 @@ describe('chat.service', () => {
       expect(await chat.participantes(SINROL, 6)).toBeNull();
     });
 
+    it('trabajo con la casilla «Conductor» (v65): el coordinador sale como Conductor', async () => {
+      conMiembros({ conv: convTrabajo, trabajo: trabajo() }, [
+        { id: 10, nombre: 'Ana', apellidos: 'Ruiz', coordinador: 2, ambulancia: null },
+      ]);
+      const p = await chat.participantes(TECNICO, 5);
+      expect(p[0].detalle).toBe('Conductor');
+    });
+
     it('trabajo: una fila por persona con Coordinador y ambulancias, y «Administración» al final', async () => {
       conMiembros({ conv: convTrabajo, trabajo: trabajo() }, [
         { id: 10, nombre: 'Ana', apellidos: 'Ruiz', coordinador: 0, ambulancia: 'SVB-1' },

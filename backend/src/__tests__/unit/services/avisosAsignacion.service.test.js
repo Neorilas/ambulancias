@@ -456,6 +456,16 @@ describe('avisosAsignacion.service', () => {
       expect(aviso.cuerpo).toContain('08:00');
     });
 
+    it('con la casilla «Conductor» (v65) dice conductor, mismo tag', async () => {
+      await avisos.avisarCoordinadorTrabajo(
+        { id: 40, nombre: 'Maratón', coordinador_como_conductor: 1 }, [50], { asignadoPor: 9 });
+      const [, aviso] = push.notificarUsuarios.mock.calls[0];
+      expect(aviso.titulo).toBe('Maratón · eres conductor');
+      expect(aviso.cuerpo).toContain('Te han puesto de conductor del trabajo');
+      expect(aviso.cuerpo).not.toContain('coordinador');
+      expect(aviso.tag).toBe('trab-40-coordinador');
+    });
+
     it('a varios de una vez (v35), sin repetir y sin quien los pone', async () => {
       await avisos.avisarCoordinadorTrabajo({ id: 40, nombre: 'Maratón' }, [50, '51', 50, 9], { asignadoPor: 9 });
       expect(push.notificarUsuarios).toHaveBeenCalledTimes(1);

@@ -460,9 +460,12 @@ function avisarCoordinadorTrabajo(trabajo, coordinadores, { asignadoPor = null }
       .filter(id => Number.isInteger(id) && id > 0 && id !== Number(asignadoPor));
     if (!avisar.length) return Promise.resolve(null);
     const inicio = trabajo?.fecha_inicio ? diaYHoraEnEspana(instanteUtc(trabajo.fecha_inicio)) : null;
+    const papel = Number(trabajo?.coordinador_como_conductor) === 1 || trabajo?.coordinador_como_conductor === true
+      ? 'conductor' : 'coordinador';
     return disparar(push.notificarUsuarios(avisar, {
-      titulo: `${trabajo.nombre} · eres coordinador`,
-      cuerpo: 'Te han puesto de coordinador del trabajo: ves todas sus ambulancias y lo cierras cuando terminen.'
+      // v65: el mismo papel, con la palabra «conductor» si el trabajo lo pide
+      titulo: `${trabajo.nombre} · eres ${papel}`,
+      cuerpo: `Te han puesto de ${papel} del trabajo: ves todas sus ambulancias y lo cierras cuando terminen.`
             + (inicio ? ` Empieza el ${inicio}.` : ''),
       url:    `/trabajos/${trabajo.id}`,
       tag:    `trab-${trabajo.id}-coordinador`,
