@@ -452,8 +452,10 @@ async function participantes(user, conversacionId) {
   const [rows] = await query(
     `SELECT u.id, u.nombre, u.apellidos, m.coordinador, m.ambulancia
        FROM (
-         SELECT tco.user_id, 1 AS coordinador, NULL AS ambulancia
-           FROM trabajo_coordinadores tco WHERE tco.trabajo_id = ?
+         -- 2 = coordinador que se enseña como «Conductor» (v65)
+         SELECT tco.user_id, IF(tt.coordinador_como_conductor = 1, 2, 1) AS coordinador, NULL AS ambulancia
+           FROM trabajo_coordinadores tco JOIN trabajos tt ON tt.id = tco.trabajo_id
+          WHERE tco.trabajo_id = ?
          UNION ALL
          SELECT aup.user_id, 0, COALESCE(v.alias, v.matricula)
            FROM asignaciones_libres alp
@@ -471,13 +473,13 @@ async function participantes(user, conversacionId) {
   // Una fila por persona: «Coordinador» delante y luego sus ambulancias.
   const porId = new Map();
   for (const r of rows) {
-    if (!porId.has(r.id)) porId.set(r.id, { r, coordinador: false, ambulancias: new Set() });
+    if (!porId.has(r.id)) porId.set(r.id, { r, coordinador: null, ambulancias: new Set() });
     const p = porId.get(r.id);
-    if (Number(r.coordinador) === 1) p.coordinador = true;
+    if (Number(r.coordinador) >= 1) p.coordinador = Number(r.coordinador) === 2 ? 'Conductor' : 'Coordinador';
     if (r.ambulancia) p.ambulancias.add(r.ambulancia);
   }
   const personas = [...porId.values()].map(({ r, coordinador, ambulancias }) => {
-    const detalle = [coordinador ? 'Coordinador' : null, ...ambulancias].filter(Boolean).join(' · ');
+    const detalle = [coordinador, ...ambulancias].filter(Boolean).join(' · ');
     return persona(r.id, nombreCompleto(r), detalle);
   });
   return [...personas, ADMINISTRACION];

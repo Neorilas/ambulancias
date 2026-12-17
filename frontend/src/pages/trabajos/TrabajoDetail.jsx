@@ -17,7 +17,7 @@ import PasosAsignacion from '../../components/common/PasosAsignacion.jsx';
 import { horarioDesdeApi, etiquetaDia, textoTramos } from '../../utils/jornadas.js';
 import {
   estaCerrado, misAmbulancias, siguientePaso, textoEstadoAmbulancia, nombresDe, coordinadoresDe,
-  faltaParaProgramado, textoEvento,
+  faltaParaProgramado, textoEvento, coordinaComoConductor, palabraCoordinador,
 } from '../../utils/trabajos.js';
 import { etiquetaQuienLleva } from '../../utils/miembrosAsignacion.js';
 import TrabajoForm from './TrabajoForm.jsx';
@@ -232,6 +232,9 @@ export default function TrabajoDetail() {
   const mias         = misAmbulancias(trabajo);
   const coordinan    = coordinadoresDe(trabajo);
   const coordinador  = nombresDe(coordinan);
+  // v65: «Conductor» en vez de «Coordinador», solo la palabra
+  const comoConductor = coordinaComoConductor(trabajo);
+  const palabra      = palabraCoordinador(trabajo);
   const equipo       = trabajo.usuarios || [];
   // En el equipo del trabajo pero en ninguna ambulancia (todavía, o nunca)
   const soloEquipo   = trabajo.mi_rol === 'equipo' && !mias.length;
@@ -337,10 +340,10 @@ export default function TrabajoDetail() {
         <div className="card bg-bad-50 border-bad-200 text-sm text-bad-700" data-testid="trabajo-previsto">
           <p className="font-semibold">Trabajo previsto</p>
           <p className="mt-0.5">
-            Le falta {falta.map(f => (f === 'coordinador' ? 'el coordinador' : 'al menos una ambulancia')).join(' y ')}.
+            Le falta {falta.map(f => (f === 'coordinador' ? `el ${palabra}` : 'al menos una ambulancia')).join(' y ')}.
             Pasa a programado solo, en cuanto {falta.length > 1 ? 'los tenga' : 'lo tenga'}
             {gestion
-              ? `: ${[falta.includes('coordinador') && 'el coordinador se pone con «Editar»',
+              ? `: ${[falta.includes('coordinador') && `el ${palabra} se pone con «Editar»`,
                       falta.includes('ambulancia') && 'las ambulancias se añaden abajo'].filter(Boolean).join(' y ')}.`
               : '.'}
           </p>
@@ -372,7 +375,7 @@ export default function TrabajoDetail() {
           ) : (
             <p className="text-sm text-warn-700">
               Falta que lo cierre {coordinan.length > 1
-                ? `uno de sus coordinadores (${coordinador})` : coordinador || 'el coordinador'}.
+                ? `uno de sus ${palabraCoordinador(trabajo, { plural: true })} (${coordinador})` : coordinador || `el ${palabra}`}.
             </p>
           )}
         </div>
@@ -438,7 +441,9 @@ export default function TrabajoDetail() {
             <p className="font-medium">{duration(trabajo.fecha_inicio, trabajo.fecha_fin)}</p>
           </div>
           <div>
-            <p className="text-neutral-500 text-xs">{coordinan.length > 1 ? 'Coordinan' : 'Coordina'}</p>
+            <p className="text-neutral-500 text-xs">{comoConductor
+              ? (coordinan.length > 1 ? 'Conductores' : 'Conductor')
+              : (coordinan.length > 1 ? 'Coordinan' : 'Coordina')}</p>
             <p className="font-medium">{coordinador || '—'}</p>
           </div>
           {/* Horario por días (v39): cada día se ficha con «Inicio/Fin de jornada» */}

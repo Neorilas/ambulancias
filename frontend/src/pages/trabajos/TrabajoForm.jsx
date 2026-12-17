@@ -11,6 +11,7 @@ import { useNotification } from '../../context/NotificationContext.jsx';
 import {
   formularioInicial, ambulanciaVacia, validarTrabajo, payloadTrabajo, asociadosDeFormulario,
   ambulanciasQueAcabanConElTrabajo, pideEvento, conductoresDelTrabajo, nombresDe,
+  palabraCoordinador,
 } from '../../utils/trabajos.js';
 import { textoSolapes, textoVehiculoOcupado } from '../../utils/miembrosAsignacion.js';
 import { inicioYaPasado, AVISO_INICIO_PASADO, AVISO_INICIO_PASADO_PERSONAL, toInputDatetime } from '../../utils/dateUtils.js';
@@ -379,8 +380,15 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
         {/* Coordinadores (D1: cualquier usuario activo; no hace falta que vaya).
             Uno o varios (v35), todos con las mismas funciones */}
         <div>
+          {/* v65: misma función, otra palabra («Conductor») para quien la lleve */}
+          <label className="flex items-center gap-2 mb-2 cursor-pointer text-sm text-neutral-700"
+            data-testid="coordinador-como-conductor">
+            <input type="checkbox" checked={!!form.coordinador_como_conductor}
+              onChange={e => setForm(f => ({ ...f, coordinador_como_conductor: e.target.checked }))} />
+            Llamarlo «Conductor» en vez de «Coordinador»
+          </label>
           <label className="label">
-            Coordinadores {form.previsto
+            {palabraCoordinador(form, { plural: true, mayuscula: true })} {form.previsto
               ? <span className="text-neutral-400 font-normal">(cuando se sepa)</span>
               : <span className="text-bad-500">*</span>}
           </label>
@@ -390,12 +398,13 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
             ocupados={form.coordinadores}
             onChange={setCoordinadores}
             minimo={1}
-            textoAnadir="Añadir otro coordinador"
+            textoAnadir={`Añadir otro ${palabraCoordinador(form)}`}
             error={!!errors.coordinadores}
           />
           <p className="text-xs text-neutral-500 mt-1">
             Ven todas las ambulancias del trabajo y cualquiera de ellos lo cierra cuando
             todas han terminado. No hace falta que vayan en ninguna.
+            {form.coordinador_como_conductor && ' En la app se les llama «Conductor».'}
           </p>
           {errors.coordinadores && <p className="field-error">{errors.coordinadores}</p>}
         </div>
@@ -487,7 +496,7 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
                       {!amb.solo_personal && (
                         <p className="text-xs text-neutral-500 mt-1">
                           Cualquiera de ellos inicia, hace las fotos, las jornadas y finaliza la
-                          ambulancia. Entran solos en el equipo del trabajo. El trabajo lo cierra el coordinador.
+                          ambulancia. Entran solos en el equipo del trabajo. El trabajo lo cierra el {palabraCoordinador(form)}.
                         </p>
                       )}
                     </div>

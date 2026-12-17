@@ -90,7 +90,9 @@ export function textoPapel(e) {
   switch (e.mi_papel) {
     case 'responsable':    return `Conduces ${e.vehiculo}`;
     case 'equipo':         return `Vas en el equipo de ${e.vehiculo}`;
-    case 'coordinador':    return 'Coordinas este trabajo';
+    // v65: el trabajo puede llamar «Conductor» a su coordinador
+    case 'coordinador':    return Number(e.coordinador_como_conductor) || e.coordinador_como_conductor === true
+      ? 'Eres el conductor de este trabajo' : 'Coordinas este trabajo';
     case 'equipo_trabajo': return 'Estás en el equipo del trabajo';
     default:               return 'Vas en este trabajo';
   }

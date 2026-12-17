@@ -108,6 +108,7 @@ describe('calendario', () => {
       expect(textoPapel({ mi_papel: 'responsable', vehiculo: 'UVI-1' })).toBe('Conduces UVI-1');
       expect(textoPapel({ mi_papel: 'equipo', vehiculo: 'SVB-2' })).toBe('Vas en el equipo de SVB-2');
       expect(textoPapel({ mi_papel: 'coordinador' })).toBe('Coordinas este trabajo');
+      expect(textoPapel({ mi_papel: 'coordinador', coordinador_como_conductor: true })).toBe('Eres el conductor de este trabajo');
       expect(textoPapel({ mi_papel: 'equipo_trabajo' })).toBe('Estás en el equipo del trabajo');
       expect(textoPapel({ mi_papel: 'otro' })).toBe('Vas en este trabajo');
     });

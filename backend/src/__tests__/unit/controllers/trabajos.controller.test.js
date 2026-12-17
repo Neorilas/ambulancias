@@ -933,6 +933,20 @@ describe('trabajos.controller', () => {
         await createTrabajo(mockReq({ body: body({ asignaciones: undefined }), user: admin }), mockRes(), mockNext());
         expect(ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos')).params[12]).toBe('programado');
       });
+
+      it('guarda la casilla «Conductor» (v65): 1 marcada, 0 si no viene', async () => {
+        bd(reglasOk());
+        let { ejecutadas } = conexion({ insertId: 10 });
+        await createTrabajo(mockReq({ body: body({ asignaciones: undefined, coordinador_como_conductor: true }), user: admin }), mockRes(), mockNext());
+        let ins = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
+        expect(ins.sql).toContain('coordinador_como_conductor');
+        expect(ins.params.at(-1)).toBe(1);
+        bd(reglasOk());
+        ({ ejecutadas } = conexion({ insertId: 11 }));
+        await createTrabajo(mockReq({ body: body({ asignaciones: undefined }), user: admin }), mockRes(), mockNext());
+        ins = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
+        expect(ins.params.at(-1)).toBe(0);
+      });
     });
 
     it('sin ambulancias y con su equipo: se crea, y al equipo le llega «nuevo trabajo»', async () => {
@@ -1429,7 +1443,7 @@ describe('trabajos.controller', () => {
       expect(res.status).toHaveBeenCalledWith(201);
       const insTrab = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
       expect(insTrab.params.slice(8, 10)).toEqual(['2026-10-15 12:30:00', '2026-10-15 13:30:00']);
-      expect(insTrab.params[insTrab.params.length - 1]).toBe(10);
+      expect(insTrab.params[insTrab.params.length - 2]).toBe(10);
       const insAsig = ejecutadas.find(e => e.sql.includes('INSERT INTO asignaciones_libres'));
       expect(insAsig.sql).toContain('tramo_de');
       expect(insAsig.params[7]).toBe(RAIZ_ID);
@@ -1523,7 +1537,7 @@ describe('trabajos.controller', () => {
       const insAsig = ejecutadas.find(e => e.sql.includes('INSERT INTO asignaciones_libres'));
       expect(insAsig.params[7]).toBeNull();
       expect(ejecutadas.some(e => e.sql.includes('SELECT id, estado, fecha_fin FROM asignaciones_libres WHERE id = ?'))).toBe(false);
-      expect(ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos')).params.slice(-1)).toEqual([10]);
+      expect(ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos')).params.slice(-2)).toEqual([10, 0]);
     });
 
     describe('varias ambulancias (encadenar_a por asignación)', () => {

@@ -6,7 +6,7 @@ import { EstadoBadge } from '../components/common/StatusBadge.jsx';
 import { PageLoading } from '../components/common/LoadingSpinner.jsx';
 import CalendarioPersonal from '../components/calendar/CalendarioPersonal.jsx';
 import { formatDateTime, formatDateTimeShort, diaEnEspana } from '../utils/dateUtils.js';
-import { textoEstadoAmbulancia, estaCerrado, textoEvento } from '../utils/trabajos.js';
+import { textoEstadoAmbulancia, estaCerrado, textoEvento, coordinaComoConductor } from '../utils/trabajos.js';
 import { diaInicial } from '../utils/calendario.js';
 import { getItem, setItem } from '../utils/sessionStorage.js';
 
@@ -80,13 +80,13 @@ function TarjetaTrabajo({ t, onVer }) {
           )}
           {mia.mi_rol === 'responsable' && !mia.solo_personal && !t.soy_coordinador && (
             <p className="text-xs text-neutral-500" data-testid="eres-conductor">
-              {varios ? `Conductores: ${mia.responsables_nombres}.` : 'Eres el conductor.'} El trabajo lo cierra el coordinador.
+              {varios ? `Conductores: ${mia.responsables_nombres}.` : 'Eres el conductor.'} El trabajo lo cierra {coordinaComoConductor(t) ? 'el conductor del trabajo' : 'el coordinador'}.
             </p>
           )}
         </div>
       ) : t.soy_coordinador ? (
         <p className="text-sm text-neutral-600">
-          Coordinas este trabajo{t.estado === 'pendiente_cierre' ? ': todas han terminado, falta que lo cierres' : ''}.
+          {coordinaComoConductor(t) ? 'Eres el conductor de este trabajo' : 'Coordinas este trabajo'}{t.estado === 'pendiente_cierre' ? ': todas han terminado, falta que lo cierres' : ''}.
         </p>
       ) : t.en_equipo ? (
         // En el equipo del trabajo, todavía (o nunca) en una ambulancia

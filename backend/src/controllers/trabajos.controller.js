@@ -692,7 +692,7 @@ async function miCalendario(req, res, next) {
     // aunque el trabajo sí lo pise.
     const [sinAmbulancia] = await query(
       `SELECT t.id AS trabajo_id, t.identificador, t.nombre, t.ubicacion, t.ubicacion_url, t.estado AS trabajo_estado,
-              t.fecha_inicio, t.fecha_fin,
+              t.fecha_inicio, t.fecha_fin, t.coordinador_como_conductor,
               ${ES_COORDINADOR} AS soy_coordinador
        FROM trabajos t
        WHERE t.deleted_at IS NULL
@@ -710,8 +710,9 @@ async function miCalendario(req, res, next) {
         ...a,
         mi_papel: rol === 'responsable' ? 'responsable' : 'equipo',
       })),
-      ...sinAmbulancia.map(({ soy_coordinador, ...t }) => ({
+      ...sinAmbulancia.map(({ soy_coordinador, coordinador_como_conductor, ...t }) => ({
         ...t,
+        coordinador_como_conductor: !!Number(coordinador_como_conductor),
         asignacion_id: null, asignacion_estado: null, vehiculo: null,
         mi_papel: soy_coordinador ? 'coordinador' : 'equipo_trabajo',
       })),
@@ -1053,14 +1054,14 @@ async function createTrabajo(req, res, next) {
       const [result] = await conn.execute(
         `INSERT INTO trabajos (identificador, nombre, descripcion, ubicacion, ubicacion_url, tipo,
                                fecha_inicio, fecha_fin, evento_inicio, evento_fin,
-                               coordinador_user_id, created_by, estado, trabajo_padre_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                               coordinador_user_id, created_by, estado, trabajo_padre_id, coordinador_como_conductor)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [identificador, nombre, textoOpcional(req.body.descripcion) ?? null,
          textoOpcional(req.body.ubicacion) ?? null, textoOpcional(req.body.ubicacion_url) ?? null,
          tipo, fecha_inicio, fecha_fin, eventoFinal?.inicio ?? null, eventoFinal?.fin ?? null,
          coordIds[0] ?? null, req.user.id,
          previsto ? TRABAJO_ESTADOS.PREVISTO : TRABAJO_ESTADOS.PROGRAMADO,
-         enc.padreId ?? null]
+         enc.padreId ?? null, req.body.coordinador_como_conductor === true ? 1 : 0]
       );
       const nuevoId = result.insertId;
       if (coordIds.length) await coordinadores.guardarCoordinadores(conn, nuevoId, coordIds);
@@ -1365,6 +1366,9 @@ async function updateTrabajo(req, res, next) {
       if (ubicacion    !== undefined) { updates.push('ubicacion = ?');    vals.push(ubicacion); }
       if (ubicacionUrl !== undefined) { updates.push('ubicacion_url = ?'); vals.push(ubicacionUrl); }
       if (tipo         !== undefined) { updates.push('tipo = ?');         vals.push(tipo); }
+      if (typeof req.body.coordinador_como_conductor === 'boolean') {
+        updates.push('coordinador_como_conductor = ?'); vals.push(req.body.coordinador_como_conductor ? 1 : 0);
+      }
       if (fecha_inicio !== undefined) { updates.push('fecha_inicio = ?'); vals.push(fecha_inicio); }
       if (fecha_fin    !== undefined) { updates.push('fecha_fin = ?');    vals.push(fecha_fin); }
       if (evento       !== undefined) {
@@ -1740,6 +1744,7 @@ async function misTrab(req, res, next) {
     const [rows] = await query(
       `SELECT t.id, t.identificador, t.nombre, t.tipo, t.estado, t.ubicacion, t.ubicacion_url,
               t.fecha_inicio, t.fecha_fin, t.evento_inicio, t.evento_fin, t.coordinador_user_id,
+              t.coordinador_como_conductor,
               ${ES_COORDINADOR} AS soy_coordinador,
               EXISTS (SELECT 1 FROM trabajo_usuarios te
                        WHERE te.trabajo_id = t.id AND te.user_id = ?) AS en_equipo,
@@ -1798,6 +1803,7 @@ async function misTrab(req, res, next) {
     const data = rows.map(r => ({
       ...r,
       soy_coordinador: !!r.soy_coordinador,
+      coordinador_como_conductor: !!Number(r.coordinador_como_conductor),
       en_equipo: !!r.en_equipo,
       mi_asignacion: porTrabajo.get(r.id) || null,
     }));

@@ -25,7 +25,7 @@ import FinalizacionAsignacion from './FinalizacionAsignacion.jsx';
 import AsignacionForm from './AsignacionForm.jsx';
 import { rolEnAsignacion, nombreMiembro, etiquetaQuienLleva } from '../../utils/miembrosAsignacion.js';
 import { errorMotivo } from '../../utils/motivo.js';
-import { coordinadoresDe, esCoordinadorDe, nombresDe, finEventoPrevisto, textoEvento } from '../../utils/trabajos.js';
+import { coordinadoresDe, esCoordinadorDe, nombresDe, finEventoPrevisto, textoEvento, coordinaComoConductor } from '../../utils/trabajos.js';
 import { usePanelEnUrl } from '../../hooks/useNavegacion.js';
 import useAhora from '../../hooks/useAhora.js';
 import {
@@ -692,7 +692,7 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
             )}
             {soloCoordina && !finalizada && (
               <div className="card bg-neutral-50 border-neutral-200 text-sm text-neutral-600">
-                Coordinas este trabajo: ves la ambulancia, pero la operan sus responsables.
+                {coordinaComoConductor(asig.trabajo) ? 'Eres el conductor de este trabajo' : 'Coordinas este trabajo'}: ves la ambulancia, pero la operan sus responsables.
               </div>
             )}
 
@@ -932,7 +932,9 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
                 )}
                 {coordinadoresDe(asig.trabajo).length > 0 && (
                   <p className="text-xs text-neutral-500">
-                    {coordinadoresDe(asig.trabajo).length > 1 ? 'Coordinan' : 'Coordina'}{' '}
+                    {coordinaComoConductor(asig.trabajo)
+                      ? (coordinadoresDe(asig.trabajo).length > 1 ? 'Conductores del trabajo:' : 'Conductor del trabajo:')
+                      : (coordinadoresDe(asig.trabajo).length > 1 ? 'Coordinan' : 'Coordina')}{' '}
                     {nombresDe(coordinadoresDe(asig.trabajo))}
                   </p>
                 )}

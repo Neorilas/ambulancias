@@ -2334,6 +2334,19 @@ const TODAS_LAS_MIGRACIONES = [
       }
     },
   },
+  // «Conductor» en vez de «Coordinador» (§6.2): solo cambia la palabra que se
+  // enseña; el papel, los permisos y la tabla son los del coordinador (v35).
+  {
+    version: 65,
+    name: 'v65_coordinador_como_conductor',
+    description: 'Trabajos: casilla para llamar «Conductor» al coordinador',
+    async run() {
+      await ensureColumn('trabajos', 'coordinador_como_conductor',
+        `ALTER TABLE trabajos
+           ADD COLUMN coordinador_como_conductor TINYINT(1) NOT NULL DEFAULT 0
+             COMMENT 'Solo el rótulo: el coordinador se llama Conductor (v65)' AFTER coordinador_user_id`);
+    },
+  },
 ];
 
 // Las ubicaciones de la v64, en el orden en que se crean (y se enseñan).
