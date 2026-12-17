@@ -220,7 +220,7 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
               <span className="font-medium text-neutral-900">Trabajo previsto</span>
               <span className="block text-xs text-neutral-500 mt-0.5">
                 Entra con tiempo y aún no se sabe qué ambulancias ni quién lo coordina. Se puede
-                crear sin ellos; pasa a programado solo en cuanto tenga coordinador y al menos
+                crear sin ellos; pasa a programado solo en cuanto tenga {palabraCoordinador(form)} y al menos
                 una ambulancia.
               </span>
             </span>
@@ -228,7 +228,7 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
         ) : form.previsto && (
           <div className="rounded-lg border border-bad-200 bg-bad-50 px-3 py-2.5 text-xs text-bad-700"
             data-testid="aviso-previsto">
-            Trabajo previsto: pasa a programado en cuanto tenga coordinador y al menos una
+            Trabajo previsto: pasa a programado en cuanto tenga {palabraCoordinador(form)} y al menos una
             ambulancia. Las ambulancias se añaden desde la ficha del trabajo.
           </div>
         )}
@@ -452,7 +452,7 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
               Los conductores (uno o varios) inician, documentan y finalizan su ambulancia y
               entran solos en el equipo del trabajo; su equipo va con ellos y la ve, pero no la opera. «Solo
               personal» es un grupo sin ambulancia, con sus responsables, que también
-              puede iniciar y finalizar el coordinador.
+              puede iniciar y finalizar el {palabraCoordinador(form)}.
             </p>
             {errors.asignaciones && <p className="field-error mb-2">{errors.asignaciones}</p>}
             <div className="space-y-3">

@@ -665,7 +665,7 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
               <div className="card bg-neutral-50 border-neutral-200 text-sm text-neutral-600">
                 {sinAmbulancia ? (
                   <>Vas en el <strong>equipo</strong> de este grupo. Lo inician y lo finalizan
-                  sus responsables o el coordinador del trabajo.</>
+                  sus responsables o el {coordinaComoConductor(asig.trabajo) ? 'conductor' : 'coordinador'} del trabajo.</>
                 ) : (
                   <>Vas en el <strong>equipo</strong> de esta ambulancia. Solo los
                   responsables pueden iniciarla, documentar el vehículo y finalizarla.</>
