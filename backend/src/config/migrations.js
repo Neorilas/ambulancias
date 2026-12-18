@@ -26,6 +26,7 @@ const { instanteEnEspana, ahora: ahoraUtc } = require('../utils/fecha.utils');
 const { esValVir } = require('../services/medicacion.service');
 const { DOTACION_MINIMA_UVI_2026 } = require('./medicacionMinima');
 const { SQL_FIJAR_PROXIMO_MANTENIMIENTO } = require('../utils/mantenimiento.utils');
+const { TALLAS_ROPA, TIPOS_MOV_ROPA } = require('./constants');
 
 // ============================================================
 // Helpers idempotentes
@@ -2345,6 +2346,49 @@ const TODAS_LAS_MIGRACIONES = [
         `ALTER TABLE trabajos
            ADD COLUMN coordinador_como_conductor TINYINT(1) NOT NULL DEFAULT 0
              COMMENT 'Solo el rótulo: el coordinador se llama Conductor (v65)' AFTER coordinador_user_id`);
+    },
+  },
+  // Ropa del almacén (§2.14): catálogo de prendas y movimientos por talla. El
+  // stock es la suma de `cantidad` (con signo) por (prenda, talla).
+  {
+    version: 66,
+    name: 'v66_ropa',
+    description: 'Almacén: ropa por prenda y talla (catálogo y movimientos)',
+    async run() {
+      const tallas = TALLAS_ROPA.map(t => `'${t}'`).join(',');
+      const tipos = TIPOS_MOV_ROPA.map(t => `'${t}'`).join(',');
+      await query(`
+        CREATE TABLE IF NOT EXISTS ropa_prendas (
+          id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          nombre      VARCHAR(100) NOT NULL,
+          activo      TINYINT(1)   NOT NULL DEFAULT 1 COMMENT '0 = retirada; conserva su historial',
+          created_at  DATETIME     NOT NULL COMMENT 'UTC',
+          updated_at  DATETIME     NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (id),
+          INDEX idx_ropa_prenda_nombre (nombre)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+      await query(`
+        CREATE TABLE IF NOT EXISTS ropa_movimientos (
+          id          INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          prenda_id   INT UNSIGNED NOT NULL,
+          talla       ENUM(${tallas}) NOT NULL,
+          tipo        ENUM(${tipos}) NOT NULL,
+          cantidad    INT          NOT NULL COMMENT 'Con signo: + entra, - sale',
+          empleado_id INT UNSIGNED NULL DEFAULT NULL COMMENT 'entrega/devolución: el empleado (users)',
+          destino     VARCHAR(150) NULL DEFAULT NULL COMMENT 'entrega/devolución: otro sitio (texto libre); excluye empleado_id',
+          notas       VARCHAR(255) NULL DEFAULT NULL,
+          user_id     INT UNSIGNED NULL DEFAULT NULL COMMENT 'quién lo apuntó',
+          fecha       DATETIME     NOT NULL COMMENT 'UTC',
+          created_at  DATETIME     NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (id),
+          INDEX idx_ropa_mov_stock (prenda_id, talla),
+          INDEX idx_ropa_mov_empleado (empleado_id, fecha),
+          INDEX idx_ropa_mov_tipo_fecha (tipo, fecha),
+          INDEX idx_ropa_mov_fecha (fecha),
+          CONSTRAINT fk_ropa_mov_prenda   FOREIGN KEY (prenda_id)   REFERENCES ropa_prendas (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_ropa_mov_empleado FOREIGN KEY (empleado_id) REFERENCES users (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_ropa_mov_usuario  FOREIGN KEY (user_id)     REFERENCES users (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
     },
   },
 ];

@@ -143,4 +143,42 @@ export const almacenService = {
     return pedir(api.get('/almacen/medicacion/movimientos', { params: sinVacios(params) }),
       'No se pudo cargar el historial de medicación');
   },
+
+  // ── Ropa (MAPA_CODIGO.md §2.14) ───────────────────────────────────────────
+  // Con `pedir`, no `escribir`: la ropa no toca el contador de medicación del menú.
+  /** { tallas, prendas } */
+  ropaPrendas() {
+    return pedir(api.get('/almacen/ropa/prendas'), 'No se pudo cargar la ropa').then(d => d.data);
+  },
+  crearPrenda(datos) {
+    return pedir(api.post('/almacen/ropa/prendas', datos), 'No se pudo guardar la prenda')
+      .then(d => ({ ...d.data, message: d.message }));
+  },
+  guardarPrenda(id, datos) {
+    return pedir(api.put(`/almacen/ropa/prendas/${id}`, datos), 'No se pudo guardar la prenda')
+      .then(d => ({ ...d.data, message: d.message }));
+  },
+  /** Entrada, entrega o devolución → { id, prenda, message }. */
+  ropaMovimiento(datos) {
+    return pedir(api.post('/almacen/ropa/movimientos', datos), 'No se pudo apuntar el movimiento')
+      .then(d => ({ ...d.data, message: d.message }));
+  },
+  /** { prenda, ajustes, message } */
+  ropaRecuento(prendaId, { tallas, notas }) {
+    return pedir(api.post(`/almacen/ropa/prendas/${prendaId}/recuento`, { tallas, notas }), 'No se pudo apuntar el recuento')
+      .then(d => ({ ...d.data, message: d.message }));
+  },
+  /** { data, pagination }. Filtros: tipo, empleado, prenda_id, page, limit. */
+  ropaMovimientos(params = {}) {
+    return pedir(api.get('/almacen/ropa/movimientos', { params: sinVacios(params) }),
+      'No se pudo cargar el historial de ropa');
+  },
+  ropaEmpleados() {
+    return pedir(api.get('/almacen/ropa/empleados'), 'No se pudo cargar la lista de empleados').then(d => d.data);
+  },
+  /** Por prenda y talla: entregado, devuelto y neto de un empleado (id u 'otros'). */
+  ropaEntregado(empleado) {
+    return pedir(api.get('/almacen/ropa/entregado', { params: { empleado } }), 'No se pudo cargar lo entregado')
+      .then(d => d.data);
+  },
 };

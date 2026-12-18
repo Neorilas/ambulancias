@@ -134,6 +134,10 @@ const ACTION_LABEL = {
   medicacion_descarte_cerrado: 'Cerró un descarte de medicación sin reponer',
   medicacion_descarte_reabierto: 'Deshizo el cierre de un descarte de medicación',
   medicacion_sembrar:         'Cargó la lista mínima de medicación',
+  // Ropa del almacén (v66, mapa §2.14)
+  create_prenda_ropa:         'Añadió una prenda de ropa al almacén',
+  update_prenda_ropa:         'Cambió o retiró una prenda de ropa',
+  recuento_ropa:              'Apuntó un recuento de ropa',
   // La hace el buzón de facturas@ (user_info «sistema (buzón de facturas)»).
   import_factura:      'Llegó una factura por correo',
 };

@@ -224,6 +224,11 @@ export const TIPO_MOV_MEDICACION_LABELS = {
   cambio_fecha:       'Cambio de fecha',
 };
 
+// ── Ropa (MAPA_CODIGO.md §2.14). Espejo de backend/src/config/constants.js ──
+export const TALLAS_ROPA = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'];
+export const TIPOS_MOV_ROPA = ['entrada', 'entrega', 'devolucion', 'ajuste'];
+export const TIPO_MOV_ROPA_LABELS = { entrada: 'Entrada', entrega: 'Entrega', devolucion: 'Devolución', ajuste: 'Recuento' };
+
 export const ASIGNACION_ESTADO_COLORS = {
   programada: 'badge-yellow',
   activa:     'badge-blue',

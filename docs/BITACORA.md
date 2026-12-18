@@ -703,3 +703,15 @@ Antes, **2026-09-20** (mapa de flota con Cartrack: §2.6, las tres
 trampas que destapó la sonda de fase 0, y el flag `menu_flota` que lo abre a
 los administradores — el primero que hace de control de acceso también en el
 backend).
+
+### 2026-12-18 — Ropa en el Almacén (v66, v13.0.0)
+
+Pestaña Ropa en `/almacen`; funcionamiento actual: mapa §2.14. Decisiones del
+usuario: tallas fijas de la XS a la 4XL; entrega al empleado por defecto, con
+opción de destino de texto libre; mismo público que el resto del almacén;
+devoluciones con tope por empleado (lo entregado menos lo devuelto) y empleado
+de baja admitido solo al devolver.
+
+Descartado: reutilizar `material_productos` (sus lotes y tipos no encajan y
+arrastra el import del AppSheet) y una tabla de lotes por talla (no hay
+caducidad: la clave del stock es prenda + talla).

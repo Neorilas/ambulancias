@@ -7,6 +7,7 @@ vi.mock('../../../services/almacen.service.js', () => ({
     medicacionUbicaciones: vi.fn(),
     productos: vi.fn(), producto: vi.fn(), crearProducto: vi.fn(), guardarProducto: vi.fn(),
     movimiento: vi.fn(), recuento: vi.fn(), recuentoProducto: vi.fn(), corregirCaducidad: vi.fn(), movimientos: vi.fn(),
+    ropaPrendas: vi.fn(), ropaEmpleados: vi.fn(), ropaMovimientos: vi.fn(), ropaEntregado: vi.fn(),
   },
 }));
 vi.mock('../../../services/vehicles.service.js', () => ({
@@ -56,6 +57,8 @@ describe('Almacén', () => {
     almacenService.productos.mockResolvedValue(PRODUCTOS);
     almacenService.producto.mockResolvedValue(FICHA);
     almacenService.movimientos.mockResolvedValue({ data: [], pagination: { total: 0, page: 1, totalPages: 0 } });
+    almacenService.ropaPrendas.mockResolvedValue({ tallas: [], prendas: [] });
+    almacenService.ropaEmpleados.mockResolvedValue([]);
     vehiclesService.list.mockResolvedValue({ data: [{ id: 7, alias: 'UVI-03', matricula: '1234ABC' }] });
   });
 
@@ -70,6 +73,13 @@ describe('Almacén', () => {
 
     fireEvent.click(screen.getByLabelText('Ver retirados'));
     expect(await screen.findByText('Viejo')).toBeInTheDocument();
+  });
+
+  it('la pestaña Ropa monta la ropa y no ofrece «Nuevo producto»', async () => {
+    montar('/almacen?vista=ropa');
+    expect(await screen.findByRole('button', { name: 'Nueva prenda' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Nuevo producto' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Aún no hay prendas')).toBeInTheDocument();
   });
 
   it('filtra por aviso con su contador', async () => {
