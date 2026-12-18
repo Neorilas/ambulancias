@@ -13,6 +13,7 @@
 const express = require('express');
 const ctrl    = require('../controllers/almacen.controller');
 const med     = require('../controllers/medicacion.controller');
+const ropa    = require('../controllers/ropa.controller');
 const { authenticate } = require('../middleware/auth.middleware');
 const { ocultarSinPermiso } = require('../middleware/roles.middleware');
 const { PERMISSIONS } = require('../config/constants');
@@ -56,5 +57,15 @@ router.get('/medicacion/caducidades', med.listCaducidades);
 router.get('/medicacion/pendientes', med.listPendientes);
 router.get('/medicacion/avisos', med.getAvisos);
 router.get('/medicacion/movimientos', med.listMovimientos);
+
+// Ropa (MAPA_CODIGO.md §2.14): mismo permiso y mismo 404
+router.get('/ropa/prendas', ropa.listPrendas);
+router.post('/ropa/prendas', ropa.createPrenda);
+router.put('/ropa/prendas/:id', ropa.updatePrenda);
+router.post('/ropa/prendas/:id/recuento', ropa.recuentoPrenda);
+router.get('/ropa/movimientos', ropa.listMovimientos);
+router.post('/ropa/movimientos', ropa.createMovimiento);
+router.get('/ropa/empleados', ropa.listEmpleados);
+router.get('/ropa/entregado', ropa.entregado);
 
 module.exports = router;

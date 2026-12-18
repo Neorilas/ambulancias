@@ -92,6 +92,12 @@ describe('constantes', () => {
     assert.deepEqual(Object.keys(fC.TIPO_MOV_MEDICACION_LABELS), bC.TIPOS_MOV_MEDICACION);
   });
 
+  test('ropa: tallas y tipos de movimiento, con su texto en pantalla', () => {
+    assert.deepEqual(fC.TALLAS_ROPA, bC.TALLAS_ROPA);
+    assert.deepEqual(fC.TIPOS_MOV_ROPA, bC.TIPOS_MOV_ROPA);
+    assert.deepEqual(Object.keys(fC.TIPO_MOV_ROPA_LABELS), bC.TIPOS_MOV_ROPA);
+  });
+
   test('estados del mapa de flota', () => assert.deepEqual(fC.FLOTA_ESTADOS, bFlo.ESTADOS));
 });
 

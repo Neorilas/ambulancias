@@ -50,6 +50,11 @@ module.exports = {
   // devuelve (`dias_aviso`) y el frontend no lo replica.
   MEDICACION_DIAS_AVISO: 30,
 
+  // ---- Ropa del almacén (MAPA_CODIGO.md §2.14) ----
+  // En este orden se pintan; es también el del ENUM de ropa_movimientos.talla (v66).
+  TALLAS_ROPA: ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'],
+  TIPOS_MOV_ROPA: ['entrada', 'entrega', 'devolucion', 'ajuste'],
+
   // ---- Tipos de imágenes de vehículo ----
   // ENUM completo de la columna `vehicle_images.tipo_imagen` (incluye 'niveles_liquidos' histórico)
   IMAGEN_TIPOS: [

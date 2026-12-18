@@ -70,11 +70,11 @@ beforeEach(() => {
 });
 
 describe('Almacén: medicación', () => {
-  it('las cinco pestañas, con contador rojo en Caducidades (caducados) y Reponer (pendientes)', async () => {
+  it('las seis pestañas, con contador rojo en Caducidades (caducados) y Reponer (pendientes)', async () => {
     montar();
     await screen.findByText('Guedel 3');
     const pestanas = Array.from(document.querySelectorAll('.tabs button')).map(b => b.textContent);
-    expect(pestanas).toEqual(['Stock', 'Caducidades (3)', 'Reponer (3)', 'Historial medicación', 'Movimientos']);
+    expect(pestanas).toEqual(['Stock', 'Caducidades (3)', 'Reponer (3)', 'Historial medicación', 'Movimientos', 'Ropa']);
     // el contador va en rojo
     expect(document.querySelectorAll('.tabs span.text-bad-600')).toHaveLength(2);
   });

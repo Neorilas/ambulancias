@@ -2,8 +2,8 @@
  * pages/almacen/Almacen.jsx
  *
  * Inventario del almacén de material (sustituye al AppSheet «AmbulanciaDB»,
- * MAPA_CODIGO.md §2.10) y control de la medicación de las ambulancias y de
- * Enfermería (§2.13). Cinco vistas:
+ * MAPA_CODIGO.md §2.10), control de la medicación de las ambulancias y de
+ * Enfermería (§2.13) y ropa por talla (§2.14). Seis vistas:
  *   - Stock: con el selector de ubicación en «Almacén» (el catálogo con lo que
  *     queda de cada producto, el mínimo y la caducidad más próxima; desde cada
  *     fila se apunta una entrada o una salida; el nombre abre la ficha con sus
@@ -14,6 +14,8 @@
  *   - Historial medicación: descartes, reposiciones, usos, traslados…
  *   - Movimientos: el historial del material, filtrable por tipo y, en las
  *     salidas, por destino (ambulancia, enfermería u otro sitio con texto).
+ *   - Ropa: existencias por prenda y talla, entregas a empleados y su
+ *     historial (components/almacen/RopaAlmacen.jsx).
  *
  * Solo admin y superadmin, y oculta para el resto como Facturas: lo decide el
  * backend por rol (routes/almacen.routes.js). Va en su propio chunk (lazy en App.jsx) fuera del precache
@@ -42,6 +44,7 @@ import MedicacionUbicacion from '../../components/almacen/MedicacionUbicacion.js
 import CaducidadesMedicacion from '../../components/almacen/CaducidadesMedicacion.jsx';
 import ReponerMedicacion from '../../components/almacen/ReponerMedicacion.jsx';
 import HistorialMedicacion from '../../components/almacen/HistorialMedicacion.jsx';
+import RopaAlmacen from '../../components/almacen/RopaAlmacen.jsx';
 import { etiquetaUbicacion, ordenarUbicaciones } from '../../utils/medicacion.js';
 import { useBuscadorEnUrl, useEstadoEnUrl, usePanelEnUrl, paginaDeUrl } from '../../hooks/useNavegacion.js';
 import { formatDateTime, formatFechaSola } from '../../utils/dateUtils.js';
@@ -56,6 +59,7 @@ const VISTAS = [
   { key: 'reponer',       label: 'Reponer' },
   { key: 'historial-med', label: 'Historial medicación' },
   { key: 'movimientos',   label: 'Movimientos' },
+  { key: 'ropa',          label: 'Ropa' },
 ];
 // Valor del selector de ubicación que abre «Añadir vehículo…»
 const ANADIR_VEHICULO = '__anadir';
@@ -445,7 +449,9 @@ export default function Almacen() {
         </div>
       )}
 
-      {vista === 'caducidades' ? (
+      {vista === 'ropa' ? (
+        <RopaAlmacen />
+      ) : vista === 'caducidades' ? (
         <CaducidadesMedicacion ubicaciones={ubicaciones} onCambio={refrescarMedicacion} />
       ) : vista === 'reponer' ? (
         <ReponerMedicacion ubicaciones={ubicaciones} hoy={medicacion?.hoy} onCambio={refrescarMedicacion} />
