@@ -77,8 +77,12 @@ async function bloquearLoteMed(conn, loteId) {
     [loteId]
   );
   if (!lotes[0]) return null;
+  // FOR SHARE: lectura actual, no la foto de REPEATABLE READ. Con dos lotes
+  // en la misma transacción (gasto v67), la foto se fija en el primer SUM y el
+  // segundo no vería el `uso` que otra transacción confirmó mientras se esperaba
+  // el bloqueo del lote: el stock podría quedar negativo.
   const [suma] = await conn.query(
-    'SELECT COALESCE(SUM(cantidad), 0) AS stock FROM medicacion_movimientos WHERE lote_id = ?',
+    'SELECT COALESCE(SUM(cantidad), 0) AS stock FROM medicacion_movimientos WHERE lote_id = ? FOR SHARE',
     [loteId]
   );
   return { ...lotes[0], stock: Number(suma[0].stock) };

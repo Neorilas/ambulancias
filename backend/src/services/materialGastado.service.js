@@ -13,6 +13,11 @@
  *     de la asignación, el historial del vehículo y la auditoría lo siguen
  *     enseñando sin cambiar nada.
  *
+ * Desde la v67 (2026-12-19) la app ya no elige material del catálogo: el
+ * material va en texto libre por tandas (gastoServicio.service) y el
+ * buscador y su `GET /asignaciones/catalogo-material` se retiraron. Esto se
+ * queda para una PWA anterior que aún mande `material_items`.
+ *
  * NO toca el stock del almacén (decisión del usuario, 2026-11-19): ese
  * material ya salió del almacén cuando se cargó la ambulancia; restarlo otra
  * vez lo contaría dos veces.
@@ -74,12 +79,4 @@ function textoMaterial(items, productos, libre) {
   return lineas.join('\n');
 }
 
-/** Catálogo para el buscador del cierre: solo id, nombre y presentación de los activos. */
-async function catalogo() {
-  const [rows] = await query(
-    `SELECT id, nombre, presentacion FROM material_productos WHERE activo = 1 ORDER BY nombre`
-  );
-  return rows;
-}
-
-module.exports = { normalizarItems, cargarProductos, textoMaterial, lineaProducto, catalogo, MAX_PRODUCTOS, MAX_CANTIDAD };
+module.exports = { normalizarItems, cargarProductos, textoMaterial, lineaProducto, MAX_PRODUCTOS, MAX_CANTIDAD };

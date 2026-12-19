@@ -150,7 +150,9 @@ async function getAsignacionCompleta(id, { sinTramos = false } = {}) {
             (SELECT COUNT(*) FROM asignacion_revisiones_material rm
               WHERE rm.asignacion_id = al.id) AS num_revisiones_material,
             (SELECT COUNT(*) FROM asignaciones_libres tr
-              WHERE tr.tramo_de = al.id AND tr.deleted_at IS NULL AND tr.estado <> 'cancelada') AS num_tramos
+              WHERE tr.tramo_de = al.id AND tr.deleted_at IS NULL AND tr.estado <> 'cancelada') AS num_tramos,
+            -- Gasto por tandas (v67): el cierre las lee solo si hay alguna
+            (SELECT COUNT(*) FROM asignacion_gasto_tandas gt WHERE gt.asignacion_id = al.id) AS num_tandas_gasto
      FROM asignaciones_libres al
      -- LEFT: una asignación de solo personal (v43) no tiene vehículo
      LEFT JOIN vehicles v ON al.vehicle_id = v.id
@@ -166,6 +168,7 @@ async function getAsignacionCompleta(id, { sinTramos = false } = {}) {
   const asig = trabajoAparte(rows[0]);
   asig.km_umbrales = KM_UMBRALES;
   asig.horario_propio = !!Number(asig.horario_propio);
+  asig.num_tandas_gasto = Number(asig.num_tandas_gasto) || 0;
   asig.solo_personal  = !!Number(asig.solo_personal);
   // Todos los coordinadores del trabajo (v35): cualquiera de ellos la ve entera.
   // Y sus jornadas por día (v39), que solo existen dentro de un trabajo. Las

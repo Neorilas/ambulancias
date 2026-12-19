@@ -29,7 +29,7 @@ jest.mock('../../../services/avisosAsignacion.service', () => ({
 
 const {
   listAsignaciones, listAlarmas, getAsignacion, createAsignacion, updateAsignacion,
-  catalogoMaterial, deleteAsignacion, activarAsignacion, registrarLlegada, registrarFinServicio, finalizarAsignacion, uploadEvidencia,
+  deleteAsignacion, activarAsignacion, registrarLlegada, registrarFinServicio, finalizarAsignacion, uploadEvidencia,
   crearIncidenciaDesdeAsignacion,
   registrarRevisionInicio, productosRevision,
 } = require('../../../controllers/asignaciones.controller');
@@ -119,21 +119,6 @@ describe('asignaciones.controller', () => {
   });
 
   // ── listAsignaciones ───────────────────────────────────
-  // v45: el buscador del cierre. Sin stock: solo id, nombre y presentación.
-  describe('catalogoMaterial', () => {
-    it('devuelve los productos activos sin stock ni lotes', async () => {
-      query.mockResolvedValueOnce([[{ id: 3, nombre: 'Mascarilla FFP2', presentacion: 'Unidad' }]]);
-      const res = mockRes();
-      await catalogoMaterial(mockReq({ user: { id: 2, roles: ['tecnico'] } }), res, mockNext());
-
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res._json.data).toEqual([{ id: 3, nombre: 'Mascarilla FFP2', presentacion: 'Unidad' }]);
-      const [sql] = query.mock.calls[0];
-      expect(sql).toMatch(/SELECT id, nombre, presentacion FROM material_productos WHERE activo = 1/);
-      expect(sql).not.toMatch(/stock|lote|movimiento/i);
-    });
-  });
-
   describe('listAlarmas', () => {
     it('devuelve las alarmas sin incluir las del propio usuario', async () => {
       query.mockResolvedValueOnce([[{ id: 5, vehiculo_alias: 'AMB-1' }]]);
@@ -1546,6 +1531,87 @@ describe('asignaciones.controller', () => {
       // v48: «No» no deja nada pendiente de reponer
       const upd = query.mock.calls.find(([sql]) => sql.includes('UPDATE asignaciones_libres SET'));
       expect(upd[1][3]).toBe(0);
+    });
+
+    // v67: gasto por tandas durante el servicio. El texto del cierre se monta
+    // con las tandas, leídas con la asignación ya bloqueada.
+    describe('con gasto apuntado durante el servicio (v67)', () => {
+      const cuerpo = (extra = {}) => ({ revision_material: REV_OK, km_fin: 50100, comprobaciones_fin: COMP_OK, ...extra });
+      const tec = { id: 2, roles: ['tecnico'], permissions: [] };
+
+      it.each([
+        ['una app vieja (sin gasto_revisado)', {}, 400, /actualizarla/],
+        ['sin marcar la casilla', { gasto_revisado: false }, 409, /He revisado/],
+      ])('con tandas y %s, no cierra', async (_n, extra, status, msg) => {
+        mockAsignacionCompleta({ estado: 'activa', fecha_fin: new Date(Date.now() - 3600000), num_tandas_gasto: 2 });
+        const res = mockRes();
+        await finalizarAsignacion(mockReq({ params: { id: '1' }, body: cuerpo(extra), user: tec }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(status);
+        expect(res.json.mock.calls[0][0].message).toMatch(msg);
+      });
+
+      it('monta material_usado con las tandas y, con medicación, siempre hay gasto', async () => {
+        mockAsignacionCompleta({ estado: 'activa', fecha_fin: new Date(Date.now() - 3600000), num_tandas_gasto: 2 });
+        query.mockResolvedValueOnce([progresoCompletoRows()]);
+        mockProductosRevision();
+        query.mockResolvedValueOnce([[]]); // bloqueo de la cadena de encadenados (v61)
+        query.mockResolvedValueOnce([[{ id: 10, material: 'Se hace limpieza' }, { id: 11, material: null }]]); // tandas
+        query.mockResolvedValueOnce([[{ id: 1, tanda_id: 11, lote_id: 30, nombre: 'ADRENALINA', caducidad: '2027-03-31', cantidad: 1 }]]);
+        query.mockResolvedValueOnce([]); // UPDATE asignación
+        query.mockResolvedValueOnce([]); // UPDATE km del vehículo
+        mockGuardarRevision();
+        mockAsignacionCompleta({ estado: 'finalizada' });
+
+        const res = mockRes();
+        await finalizarAsignacion(mockReq({
+          params: { id: '1' }, body: cuerpo({ gasto_revisado: true, material_usado: 'lo que diga la app' }), user: tec,
+        }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(200);
+        const tandas = query.mock.calls.find(([sql]) => sql.includes('FROM asignacion_gasto_tandas g\n'));
+        expect(tandas[0]).toContain('FOR SHARE');
+        const upd = query.mock.calls.find(([sql]) => sql.includes('UPDATE asignaciones_libres SET'));
+        expect(upd[1][2]).toBe('Se hace limpieza\nMedicación:\n1 × ADRENALINA (cad. 03/2027)');
+        expect(upd[1][3]).toBe(1);
+        expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
+          action: 'finalize_asignacion', details: expect.objectContaining({ gasto_tandas: 2 }),
+        }));
+      });
+
+      it('si alguien apuntó una tanda justo antes del «No», 409 y no cierra', async () => {
+        mockAsignacionCompleta({ estado: 'activa', fecha_fin: new Date(Date.now() - 3600000) });
+        query.mockResolvedValueOnce([progresoCompletoRows()]);
+        mockProductosRevision();
+        query.mockResolvedValueOnce([[]]); // bloqueo de la cadena
+        query.mockResolvedValueOnce([[{ id: 12, material: 'gasas' }]]);
+        query.mockResolvedValueOnce([[]]);
+
+        const res = mockRes();
+        await finalizarAsignacion(mockReq({
+          params: { id: '1' }, body: cuerpo({ gasto_revisado: false, material_usado: 'Sin gasto de material' }), user: tec,
+        }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(409);
+        expect(query.mock.calls.some(([sql]) => sql.includes('UPDATE asignaciones_libres SET'))).toBe(false);
+      });
+
+      it('la app nueva sin tandas: el «No» de siempre', async () => {
+        mockAsignacionCompleta({ estado: 'activa', fecha_fin: new Date(Date.now() - 3600000) });
+        query.mockResolvedValueOnce([progresoCompletoRows()]);
+        mockProductosRevision();
+        query.mockResolvedValueOnce([[]]); // bloqueo de la cadena
+        query.mockResolvedValueOnce([[]]); // sin tandas
+        query.mockResolvedValueOnce([]); // UPDATE asignación
+        query.mockResolvedValueOnce([]); // UPDATE km
+        mockGuardarRevision();
+        mockAsignacionCompleta({ estado: 'finalizada' });
+
+        const res = mockRes();
+        await finalizarAsignacion(mockReq({
+          params: { id: '1' }, body: cuerpo({ gasto_revisado: false, material_usado: 'Sin gasto de material' }), user: tec,
+        }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(200);
+        const upd = query.mock.calls.find(([sql]) => sql.includes('UPDATE asignaciones_libres SET'));
+        expect(upd[1].slice(2, 4)).toEqual(['Sin gasto de material', 0]);
+      });
     });
 
     // v62: comprobaciones al dejar la ambulancia. Se guardan en el UPDATE del

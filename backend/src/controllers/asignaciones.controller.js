@@ -22,6 +22,7 @@ const vigilancia                 = require('../services/vigilancia.service');
 const estadoTrabajo              = require('../services/estadoTrabajo.service');
 const jornadasSrv                = require('../services/jornadas.service');
 const materialGastado            = require('../services/materialGastado.service');
+const gastoServicio              = require('../services/gastoServicio.service');
 const revisionMaterial           = require('../services/revisionMaterial.service');
 const { normalizarComprobaciones } = require('../services/comprobacionesFin.service');
 const encadenados                = require('../services/encadenados.service');
@@ -1352,7 +1353,21 @@ async function finalizarAsignacion(req, res, next) {
       }
       material = materialGastado.textoMaterial(materialItems, productos, libre);
     }
-    if (!material) {
+    // Gasto por tandas durante el servicio (v67, §2.10): si hay tandas, el
+    // texto se monta con ellas dentro de la transacción y lo que llegue en
+    // `material_usado` no cuenta. La app nueva manda siempre
+    // `gasto_revisado`; una vieja, no: si hay tandas, se le pide actualizar.
+    const conTandas = Number(asig.num_tandas_gasto) > 0;
+    const leeTandas = conTandas || req.body.gasto_revisado !== undefined;
+    if (conTandas && req.body.gasto_revisado === undefined) {
+      return error(res, 'Hay material apuntado durante el servicio: revísalo en el paso «Material utilizado». Si no te aparece, cierra y vuelve a abrir la app para actualizarla', 400);
+    }
+    // La app nueva lo manda en falso si no vio tandas (cargaba, o «No»):
+    // 409 y el asistente vuelve al paso del material, ya con ellas
+    if (conTandas && req.body.gasto_revisado !== true) {
+      return error(res, 'Hay material gastado apuntado durante el servicio: revísalo y marca «He revisado…» antes de finalizar', 409);
+    }
+    if (!material && !conTandas) {
       return error(
         res,
         'material_usado es obligatorio: indica el material utilizado o escribe "Sin gasto de material"',
@@ -1456,6 +1471,8 @@ async function finalizarAsignacion(req, res, next) {
     // congelada aunque la ambulancia lleve meses saliendo. Y el estado del
     // trabajo, también: la última en cerrar lo deja pendiente de cierre.
     const cierreAt = ahora();
+    let nMedicacion = 0;
+    let nTandas = 0;
     let sincronizado = null;
     let tramosVivos = [];
     let eventosIncompletos = [];
@@ -1491,6 +1508,22 @@ async function finalizarAsignacion(req, res, next) {
               [cadena.find(f => f.id === asig.id), ...tramosVivos].filter(Boolean));
           }
         }
+        // Las tandas, con la asignación ya bloqueada (arriba, en las dos
+        // ramas): un «Guardar» del equipo a la vez espera a este cierre y
+        // luego lo ve cerrado; uno que llegó antes sale aquí.
+        if (leeTandas) {
+          const tandas = await gastoServicio.leerGasto(asig.id, conn, { bloquear: true });
+          if (tandas.length && req.body.gasto_revisado !== true) {
+            throw new FichajeRechazado(409, 'Alguien de la ambulancia acaba de apuntar material gastado: revísalo antes de finalizar');
+          }
+          if (tandas.length) {
+            material = gastoServicio.textoGasto(tandas) || gastoServicio.SIN_GASTO;
+            nMedicacion = gastoServicio.totalMedicacion(tandas).length;
+            nTandas = tandas.length;
+          } else if (!material) {
+            throw new FichajeRechazado(400, 'material_usado es obligatorio: indica el material utilizado o escribe "Sin gasto de material"');
+          }
+        }
         // `estado` en el WHERE: dos «Finalizar» a la vez (doble toque, o
         // responsable y gestión) ya no cierran, avisan y auditan dos veces
         const [resFin] = await conn.execute(
@@ -1508,7 +1541,7 @@ async function finalizarAsignacion(req, res, next) {
           // que dejó «Fin evento/servicio». `gasto_material` (v48) es lo que
           // pone el cierre en la pantalla «Reposición» (§2.11).
           [km_fin ?? null, pideMotivo ? motivo : null, material,
-            huboGastoMaterial(material, materialItems.length) ? 1 : 0,
+            huboGastoMaterial(material, materialItems.length + nMedicacion) ? 1 : 0,
             comprobaciones ? JSON.stringify(comprobaciones) : null,
             req.user.id, cierreAt, asig.id]
         );
@@ -1628,6 +1661,7 @@ async function finalizarAsignacion(req, res, next) {
       details:  { vehiculo: asig.matricula, km_fin: km_fin ?? null, salto_km_confirmado: salto.nivel === 'aviso' ? salto.salto : undefined, anticipada: esAnticipada, motivo_fin: pideMotivo ? motivo : undefined, material_usado: material,
         eventos_incompletos: eventosIncompletos.length ? eventosIncompletos : undefined,
         material_items: materialItems.length ? materialItems : undefined,
+        gasto_tandas: nTandas || undefined,
         revision_material: revisionAudit,
         comprobaciones_fin: comprobaciones || undefined },
       ip: req.ip,
@@ -1841,21 +1875,6 @@ async function crearIncidenciaDesdeAsignacion(req, res, next) {
   }
 }
 
-// ============================================================
-// GET /asignaciones/catalogo-material
-// ============================================================
-// El buscador de «Material utilizado» del cierre (v45). Para cualquier
-// sesión, a propósito: solo id, nombre y presentación de los productos
-// activos, sin stock, lotes ni movimientos. El almacén en sí sigue oculto
-// salvo para administración (almacen.routes, MAPA_CODIGO.md §2.10).
-async function catalogoMaterial(req, res, next) {
-  try {
-    return success(res, await materialGastado.catalogo());
-  } catch (err) {
-    next(err);
-  }
-}
-
 // GET /asignaciones/revision-material/productos — la lista de equipos a
 // revisar (v50): id y nombre de los activos. Cualquier sesión: es lo que ve
 // el técnico en el asistente.
@@ -1932,7 +1951,6 @@ async function registrarRevisionInicio(req, res, next) {
 }
 
 module.exports = {
-  catalogoMaterial,
   productosRevision,
   registrarRevisionInicio,
   listAsignaciones,

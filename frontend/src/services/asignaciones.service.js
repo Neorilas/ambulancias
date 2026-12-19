@@ -9,9 +9,23 @@ export const asignacionesService = {
   alarmas() {
     return api.get('/asignaciones/alarmas').then(r => r.data.data);
   },
-  /** Productos activos del almacén (id, nombre, presentación) para el cierre (v45). */
-  catalogoMaterial() {
-    return api.get('/asignaciones/catalogo-material').then(r => r.data.data);
+  /**
+   * Gasto por tandas durante el servicio (v67): { tandas, total_medicacion,
+   * abierta, puede_apuntar, finalizado_at, finalizado_por }. Las tandas se
+   * MANDAN por la cola del móvil (utils/colaGasto.js), no desde aquí.
+   */
+  gasto(id) {
+    return api.get(`/asignaciones/${id}/gasto`).then(r => r.data.data);
+  },
+  /** Lotes con existencias de la ambulancia, sin caducados: { ubicacion, motivo, lotes, hoy }. */
+  medicacionDisponible(id) {
+    return api.get(`/asignaciones/${id}/medicacion-disponible`).then(r => r.data.data);
+  },
+  corregirTandaGasto(id, tandaId, material) {
+    return api.put(`/asignaciones/${id}/gasto/tandas/${tandaId}`, { material }).then(r => r.data.data);
+  },
+  quitarMedicacionGasto(id, lineaId) {
+    return api.delete(`/asignaciones/${id}/gasto/medicacion/${lineaId}`).then(r => r.data.data);
   },
   /** Lista de equipos a revisar al iniciar y al finalizar (v50): [{ id, nombre }]. */
   productosRevision() {

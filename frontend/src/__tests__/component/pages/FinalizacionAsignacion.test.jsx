@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 vi.mock('../../../services/asignaciones.service.js', () => ({
   asignacionesService: {
-    uploadEvidencia: vi.fn(), finalizar: vi.fn(), catalogoMaterial: vi.fn(() => Promise.resolve([])),
+    uploadEvidencia: vi.fn(), finalizar: vi.fn(), gasto: vi.fn(() => Promise.resolve({ tandas: [], abierta: true, puede_apuntar: true })),
+    medicacionDisponible: vi.fn(() => Promise.resolve({ lotes: [], motivo: 'sin_cargar' })),
     productosRevision: vi.fn(() => Promise.resolve([{ id: 1, nombre: 'Pulsi' }, { id: 2, nombre: 'DESA' }])),
   },
 }));
@@ -289,79 +290,68 @@ describe('FinalizacionAsignacion — solo personal (v43)', () => {
   });
 });
 
-// ── v45: material del almacén ───────────────────────────────
-describe('FinalizacionAsignacion — material del almacén (v45)', () => {
-  const CATALOGO = [
-    { id: 1, nombre: 'Mascarilla FFP2', presentacion: 'Unidad' },
-    { id: 2, nombre: 'Mascarilla laríngea 4', presentacion: 'Unidad' },
-    { id: 3, nombre: 'Guantes nitrilo M', presentacion: 'Caja' },
-  ];
+// ── v67: material apuntado durante el servicio, por tandas ──
+describe('FinalizacionAsignacion — material apuntado durante el servicio (v67)', () => {
   const SOLO_PERSONAL = {
     ...ASIGNACION, solo_personal: true, vehiculo_alias: null, km_inicio: null, motivo_fin: 'x',
     progreso: { inicio: { completo: true, completado: 0, total: 0 } },
   };
+  const TANDAS = [
+    { id: 10, usuario: 'Ana Gómez', apuntado_at: '2026-12-19T09:15:00Z', momento: 'servicio',
+      material: '4 pares de guantes M', medicacion: [
+        { id: 1, lote_id: 30, nombre: 'ADRENALINA', caducidad: '2027-03-31', cantidad: 1, quitada_at: null }] },
+  ];
   const pintar = () => render(
     <NotificationProvider>
       <FinalizacionAsignacion asignacion={SOLO_PERSONAL} onDone={() => {}} onCancel={() => {}} />
+      <Avisos />
     </NotificationProvider>
   );
   beforeEach(() => {
     vi.clearAllMocks();
-    asignacionesService.catalogoMaterial.mockResolvedValue(CATALOGO);
     asignacionesService.finalizar.mockResolvedValue({});
+    asignacionesService.gasto.mockResolvedValue({ tandas: TANDAS, abierta: true, puede_apuntar: true });
   });
+  afterEach(() => asignacionesService.gasto.mockResolvedValue({ tandas: [], abierta: true, puede_apuntar: true }));
 
-  it('busca sin tildes, elige con cantidad y manda los productos con el texto libre', async () => {
+  it('enseña lo apuntado, pide la casilla y manda gasto_revisado sin texto', async () => {
     pintar();
-    fireEvent.click(screen.getByRole('button', { name: 'Sí' }));
+    expect(await screen.findByText('4 pares de guantes M')).toBeInTheDocument();
+    expect(screen.getByText(/ADRENALINA/)).toBeInTheDocument();
     const siguiente = screen.getByRole('button', { name: /Siguiente/ });
-    expect(siguiente).toBeDisabled();   // «Sí» sin nada no vale
-
-    const buscador = screen.getByLabelText('Busca el producto');
-    fireEvent.change(buscador, { target: { value: 'laringea' } });
-    fireEvent.click(await screen.findByRole('button', { name: /Mascarilla laríngea 4/ }));
-    expect(buscador).toHaveValue('');
-
-    fireEvent.change(buscador, { target: { value: 'guan' } });
-    fireEvent.click(screen.getByRole('button', { name: /Guantes nitrilo M/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Uno más de Guantes nitrilo M' }));
-    expect(screen.getByLabelText('Cantidad de Guantes nitrilo M')).toHaveTextContent('2');
-
-    fireEvent.click(screen.getByRole('button', { name: 'No lo encuentro' }));
-    fireEvent.change(screen.getByLabelText('Lo que no está en la lista'), { target: { value: '1 manta térmica' } });
-
+    expect(siguiente).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /He revisado el material/ }));
     fireEvent.click(siguiente);
     expect(screen.getByTestId('resumen-material').textContent)
-      .toBe('1 × Mascarilla laríngea 4\n2 × Guantes nitrilo M (Caja)\n1 manta térmica');
+      .toBe('4 pares de guantes M\nMedicación:\n1 × ADRENALINA (cad. 03/2027)');
     fireEvent.click(screen.getByRole('button', { name: 'Finalizar asignación' }));
-
-    await waitFor(() => expect(asignacionesService.finalizar).toHaveBeenCalledWith(5, expect.objectContaining({
-      material_usado: '1 manta térmica',
-      material_items: [{ producto_id: 2, cantidad: 1 }, { producto_id: 3, cantidad: 2 }],
-    })));
+    await waitFor(() => expect(asignacionesService.finalizar).toHaveBeenCalled());
+    const cuerpo = asignacionesService.finalizar.mock.calls[0][1];
+    expect(cuerpo.gasto_revisado).toBe(true);
+    expect(cuerpo).not.toHaveProperty('material_usado');
   });
 
-  it('con cantidad 1, el botón de la izquierda quita la ficha', async () => {
+  it('sin tandas, «No» manda el texto de siempre con gasto_revisado en falso', async () => {
+    asignacionesService.gasto.mockResolvedValue({ tandas: [], abierta: true, puede_apuntar: true });
     pintar();
-    fireEvent.click(screen.getByRole('button', { name: 'Sí' }));
-    fireEvent.change(screen.getByLabelText('Busca el producto'), { target: { value: 'ffp2' } });
-    fireEvent.click(await screen.findByRole('button', { name: /Mascarilla FFP2/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Quitar Mascarilla FFP2' }));
-    expect(screen.queryByLabelText('Cantidad de Mascarilla FFP2')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Siguiente/ })).toBeDisabled();
-  });
-
-  it('si la lista del almacén no carga, se escribe a mano', async () => {
-    asignacionesService.catalogoMaterial.mockRejectedValue(new Error('sin red'));
-    pintar();
-    fireEvent.click(screen.getByRole('button', { name: 'Sí' }));
-    expect(await screen.findByText(/No se ha podido cargar la lista del almacén/)).toBeInTheDocument();
-    expect(screen.queryByLabelText('Busca el producto')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Material utilizado'), { target: { value: '2 vendas' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'No' }));
     fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Finalizar asignación' }));
     await waitFor(() => expect(asignacionesService.finalizar).toHaveBeenCalledWith(5, expect.objectContaining({
-      material_usado: '2 vendas', material_items: [] })));
+      gasto_revisado: false, material_usado: 'Sin gasto de material' })));
+  });
+
+  it('si al finalizar resulta que alguien apuntó material, vuelve al paso y lo recarga', async () => {
+    asignacionesService.gasto.mockResolvedValueOnce({ tandas: [], abierta: true, puede_apuntar: true });
+    asignacionesService.finalizar.mockRejectedValueOnce({ response: { status: 409, data: {
+      message: 'Hay material gastado apuntado durante el servicio: revísalo y marca «He revisado…» antes de finalizar' } } });
+    pintar();
+    fireEvent.click(await screen.findByRole('button', { name: 'No' }));
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Finalizar asignación' }));
+    expect(await screen.findByText(/Hay material gastado apuntado/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Material utilizado' })).toBeInTheDocument();
+    expect(await screen.findByText('4 pares de guantes M')).toBeInTheDocument();
   });
 });
 

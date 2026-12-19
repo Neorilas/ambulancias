@@ -103,6 +103,24 @@ describe('Navbar', () => {
     expect(await screen.findByText('pantalla login')).toBeInTheDocument();
   });
 
+  it('con material sin enviar avisa antes de cerrar sesión; «Esperar» no sale', async () => {
+    const { encolar, contarPendientes } = await import('../../../utils/colaGasto.js');
+    useAuth.mockReturnValue(usuario(['tecnico'], { id: 77 }));
+    encolar(77, { asignacion_id: 5, material: 'gasas' });
+    montar();
+    await userEvent.click(screen.getByText('AP'));
+    await userEvent.click(screen.getByText('Cerrar sesión'));
+    expect(screen.getByText('Hay material sin enviar')).toBeInTheDocument();
+    expect(screen.getByText(/Tienes una tanda de material gastado guardada en el móvil/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Esperar' }));
+    expect(logout).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByText('AP'));
+    await userEvent.click(screen.getByText('Cerrar sesión'));
+    await userEvent.click(screen.getByRole('button', { name: 'Cerrar sesión igual' }));
+    expect(logout).toHaveBeenCalled();
+    expect(contarPendientes(77)).toBe(0);
+  });
+
   it('el botón hamburguesa llama a onMenuToggle', async () => {
     useAuth.mockReturnValue(usuario(['tecnico']));
     const toggle = montar();

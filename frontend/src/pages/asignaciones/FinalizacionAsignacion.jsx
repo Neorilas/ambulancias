@@ -8,8 +8,9 @@ import { parseKm, formatKm, saltoKm } from '../../utils/kmUtils.js';
 import ConfirmDialog from '../../components/common/ConfirmDialog.jsx';
 import { errorMotivo } from '../../utils/motivo.js';
 import { finEventoPrevisto } from '../../utils/trabajos.js';
-import MaterialGastado from '../../components/asignaciones/MaterialGastado.jsx';
-import { MATERIAL_VACIO, materialCompleto, textoMaterial, cuerpoMaterial } from '../../utils/materialGastado.js';
+import PasoMaterialCierre, { gastoCierreListo } from '../../components/asignaciones/PasoMaterialCierre.jsx';
+import useGastoAsignacion from '../../hooks/useGastoAsignacion.js';
+import { SIN_GASTO, textoGasto, cuerpoGastoCierre } from '../../utils/gastoServicio.js';
 import RevisionMaterial from '../../components/asignaciones/RevisionMaterial.jsx';
 import ComprobacionesFin from '../../components/asignaciones/ComprobacionesFin.jsx';
 import { COMPROBACIONES_VACIAS, comprobacionesListas, cuerpoComprobaciones } from '../../utils/comprobacionesFin.js';
@@ -42,8 +43,9 @@ async function trabajoQuePuedoCerrar(trabajoId) {
  * Wizard de CIERRE de servicio — coherente con el de inicio.
  *
  * Secciones (SECCIONES, extensible igual que en InicioAsignacion):
- *   1. material — material gastado en el servicio (obligatorio): «No», o
- *                 productos del almacén con cantidad y/o texto libre (v45)
+ *   1. material — material gastado en el servicio (obligatorio): revisar lo
+ *                 apuntado por tandas durante el servicio y añadir más (v67,
+ *                 PasoMaterialCierre); sin nada apuntado, «No» o «Sí»
  *   2. revision — revisión de material (v50): casillas de lo que queda en la
  *                 ambulancia, nota si falta algo. Solo si la asignación la
  *                 exige (con ambulancia, no «Logística nave»). Va dentro del
@@ -99,18 +101,14 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
   const [motivo, setMotivo] = useState('');
   // Aviso del motivo: solo tras intentar seguir, nunca mientras se escribe.
   const [avisoMotivo, setAvisoMotivo] = useState(null);
-  // Material gastado (v45): ver MaterialGastado.jsx. El catálogo se pide al
-  // abrir, para que al tocar «Sí» ya esté.
-  const [material, setMaterial] = useState(MATERIAL_VACIO);
-  const [catalogo, setCatalogo] = useState({ estado: 'cargando', productos: [] });
-  useEffect(() => {
-    let vivo = true;
-    asignacionesService.catalogoMaterial()
-      .then(productos => { if (vivo) setCatalogo({ estado: 'ok', productos: productos || [] }); })
-      .catch(() => { if (vivo) setCatalogo({ estado: 'error', productos: [] }); });
-    return () => { vivo = false; };
-  }, []);
-  const materialListo = materialCompleto(material);
+  // Material gastado (v67): las tandas apuntadas durante el servicio, leídas
+  // al abrir (y con la medicación de la ambulancia, para «Añadir más»). Aquí
+  // y no en el paso: el resumen de «Confirmar» también las necesita.
+  const gasto = useGastoAsignacion(asignacion?.id, { conMedicacion: true });
+  const [gastoCierre, setGastoCierre] = useState({ revisado: false, sinGasto: null });
+  const materialListo = gastoCierreListo(gasto, gastoCierre);
+  const hayTandas = gasto.tandas.length > 0;
+  const resumenMaterial = hayTandas ? (textoGasto(gasto.tandas) || SIN_GASTO) : (gastoCierre.sinGasto === 'no' ? SIN_GASTO : '');
   // Revisión de material (v50)
   const conRevision = !!asignacion?.revision_material?.exigida;
   const [revision, setRevision] = useState(revisionVacia);
@@ -286,7 +284,7 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
         km_fin:     sinAmbulancia ? null : km,
         ...(!sinAmbulancia && kmOk != null && kmOk === km ? { km_confirmado: true } : {}),
         motivo_fin: pideMotivo ? motivo.trim() : null,
-        ...cuerpoMaterial(material),
+        ...cuerpoGastoCierre({ hayTandas, revisado: gastoCierre.revisado, sinGasto: gastoCierre.sinGasto === 'no' }),
         ...(conRevision ? { revision_material: cuerpoRevision(revision, productosRev) } : {}),
         ...(sinAmbulancia ? {} : { comprobaciones_fin: cuerpoComprobaciones(comprobaciones) }),
       });
@@ -307,6 +305,13 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
         // subidas no se repiten (`subidas`).
         setPideMotivo(true);
         notify.error(err.response.data.message);
+      } else if (err.response?.status === 409 && /material gastado/.test(err.response?.data?.message || '')) {
+        // Alguien de la ambulancia apuntó una tanda con el asistente abierto:
+        // se vuelve al paso del material para revisarla
+        notify.error(err.response.data.message);
+        setGastoCierre({ revisado: false, sinGasto: null });
+        gasto.cargar();
+        setStep(0);
       } else if (esFalloDeRed(err)) {
         notify.error(mensajeFalloSubida({ subidas: enServidor, total: totalFotos, boton: 'Finalizar asignación' }), DURACION_AVISO_FALLO_SUBIDA_MS);
       } else {
@@ -692,7 +697,7 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
   // ── Sección: material utilizado ─────────────────────────────
   // Obligatoria siempre, también cuando no se gastó nada: «No» guarda «Sin
   // gasto de material», que dice que se revisó; un campo en blanco no dice
-  // nada. Con «Sí», productos del almacén y, si alguno no está, texto libre.
+  // nada. Desde la v67, arriba lo apuntado durante el servicio por tandas.
   if (seccion.tipo === 'material') {
     return (
       <div className="space-y-6">
@@ -703,7 +708,8 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
             Incluye lo gastado en {asignacion.tramos.map(t => t.identificador).filter(Boolean).join(', ')}.
           </p>
         )}
-        <MaterialGastado valor={material} onChange={setMaterial} catalogo={catalogo} />
+        <PasoMaterialCierre g={gasto} valor={gastoCierre} onChange={setGastoCierre}
+          ambulancia={sinAmbulancia ? null : asignacion?.vehiculo_alias} />
         <div className="flex gap-3">
           <BotonVolver />
           <button onClick={() => setStep(step + 1)} disabled={!materialListo} className="btn-primary flex-1">Siguiente →</button>
@@ -778,7 +784,7 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
         )}
         <div>
           <span className="text-neutral-500 block mb-1">Material utilizado</span>
-          <p className="text-neutral-700 whitespace-pre-line" data-testid="resumen-material">{textoMaterial(material) || '—'}</p>
+          <p className="text-neutral-700 whitespace-pre-line" data-testid="resumen-material">{resumenMaterial || '—'}</p>
         </div>
       </div>
       <div className="flex gap-3">

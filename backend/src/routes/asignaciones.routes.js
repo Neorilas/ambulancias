@@ -9,6 +9,7 @@ const express = require('express');
 const { fechaApiAMysql } = require('../utils/fecha.utils');
 const { body, param } = require('express-validator');
 const ctrl = require('../controllers/asignaciones.controller');
+const gasto = require('../controllers/gastoServicio.controller');
 const { authenticate, reabrirContexto } = require('../middleware/auth.middleware');
 const { requirePermission }     = require('../middleware/roles.middleware');
 const { handleValidation }      = require('../middleware/validate.middleware');
@@ -30,11 +31,6 @@ router.get('/alarmas',
   requirePermission(PERMISSIONS.MANAGE_TRABAJOS),
   ctrl.listAlarmas
 );
-
-// GET /asignaciones/catalogo-material  (cualquier sesión) — id, nombre y
-// presentación de los productos activos del almacén, para el buscador de
-// «Material utilizado» del cierre (v45). Nada de stock. Antes de `/:id`.
-router.get('/catalogo-material', ctrl.catalogoMaterial);
 
 // GET /asignaciones/revision-material/productos  (cualquier sesión) — la lista
 // de equipos que se marcan en la revisión de material (v50). Antes de `/:id`.
@@ -202,9 +198,54 @@ router.post('/:id/finalizar',
     // Comprobaciones al dejar la ambulancia (v62): las exige y valida el
     // controlador (comprobacionesFin.service); aquí solo la forma.
     body('comprobaciones_fin').optional({ nullable: true }).isObject(),
+    // Gasto por tandas (v67): «He revisado el material y la medicación
+    // apuntados». Obligatorio si hay tandas: lo decide el controlador.
+    body('gasto_revisado').optional({ nullable: true }).isBoolean({ strict: true }),
   ],
   handleValidation,
   ctrl.finalizarAsignacion
+);
+
+// Material y medicación gastados durante el servicio, por tandas (v67,
+// MAPA_CODIGO.md §2.10). Quién puede, en el controlador (gastoServicio):
+// apuntar/corregir, cualquiera de la ambulancia y gestión; ver, además, el
+// coordinador. El detalle del cuerpo lo valida gastoServicio.normalizarTanda.
+router.get('/:id/gasto',
+  [param('id').isInt({ min: 1 })],
+  handleValidation,
+  gasto.getGasto
+);
+router.get('/:id/medicacion-disponible',
+  [param('id').isInt({ min: 1 })],
+  handleValidation,
+  gasto.getMedicacionDisponible
+);
+router.post('/:id/gasto',
+  [
+    param('id').isInt({ min: 1 }),
+    body('material').optional({ nullable: true }).isString().isLength({ max: 2000 }),
+    body('medicacion').optional({ nullable: true }).isArray({ max: 30 }),
+    body('caducidades_revisadas').optional({ nullable: true }).isBoolean({ strict: true }),
+    body('cliente_id').optional({ nullable: true }).isUUID(),
+    body('apuntado_at').optional({ nullable: true }).isISO8601(),
+    body('momento').optional().isIn(['servicio', 'cierre']),
+  ],
+  handleValidation,
+  gasto.postTanda
+);
+router.put('/:id/gasto/tandas/:tandaId',
+  [
+    param('id').isInt({ min: 1 }),
+    param('tandaId').isInt({ min: 1 }),
+    body('material').isString().isLength({ max: 2000 }),
+  ],
+  handleValidation,
+  gasto.putTanda
+);
+router.delete('/:id/gasto/medicacion/:lineaId',
+  [param('id').isInt({ min: 1 }), param('lineaId').isInt({ min: 1 })],
+  handleValidation,
+  gasto.deleteLineaMedicacion
 );
 
 // POST /asignaciones/:id/incidencias

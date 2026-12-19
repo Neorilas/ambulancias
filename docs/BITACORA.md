@@ -285,6 +285,35 @@ Decisiones de diseño con su porqué:
 - **«Bajo mínimo» ignora las ubicaciones sin cargar** (decisión al
   implementar): sin eso el contador del menú arrancaría en 46 por cada UVI.
 
+### Gasto durante el servicio (v67)
+
+2026-12-20, v14.0.0. Plan y maquetas aprobados por el usuario el 2026-12-19.
+
+- **Decisiones del usuario:** el coordinador solo mira (apunta solo en la
+  ambulancia en la que va); sueros = lo que se llama «suero», con casilla en
+  el catálogo; los lotes caducados no salen; cualquiera de la ambulancia
+  puede quitar una medicación o corregir un texto; sin red se guarda en el
+  móvil y sale sola; sin push al coordinador.
+- **Quitado el buscador de productos del cierre (v45)** y su
+  `GET /asignaciones/catalogo-material`: el material pasa a texto libre por
+  tandas. Solo se cuentan la medicación y los sueros, que son lo que tiene
+  stock por ambulancia (§2.13). `asignacion_material` se queda con lo viejo
+  y para PWAs en caché.
+- **Quitar = marca + `ajuste`**, no DELETE: el stock es la suma de
+  movimientos y la auditoría tiene que ver qué se descontó y quién lo
+  devolvió.
+- **Idempotencia por `cliente_id`** en vez de «deduplicar por contenido»: dos
+  tandas iguales seguidas son legítimas (dos ampollas a dos pacientes).
+- **La pregunta No/Sí del cierre sale mientras carga** (decisión al
+  implementar): esperar a la carga bloqueaba el paso sin red, y el 409 del
+  backend cubre el caso de que hubiera tandas.
+- **Vista del coordinador: un GET por ambulancia** (`Promise.all`), no un
+  endpoint del trabajo: reutiliza los permisos de la asignación; un trabajo
+  rara vez pasa de 5 ambulancias.
+- **`textoGasto` en un util puro del backend** (`utils/gastoTexto.utils.js`)
+  para que `scripts/espejos.test.mjs` pueda compararlo con el del front sin
+  `npm ci`.
+
 ## §2.11 Reposición del material gastado (2026-11-30, v48, v8.0.0)
 
 <a id="la-v48-clasifico-los-cierres-anteriores"></a>

@@ -2391,6 +2391,71 @@ const TODAS_LAS_MIGRACIONES = [
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
     },
   },
+  // Material y medicación gastados DURANTE el servicio (§2.10 «Gasto durante
+  // el servicio»): cada «Guardar» del equipo es una tanda con texto libre y,
+  // si acaso, medicación/sueros de la ambulancia, que sí restan del lote con
+  // un movimiento `uso`. `cliente_id` lo pone el móvil: una tanda guardada sin
+  // red y reenviada dos veces se apunta una sola vez. Los sueros se marcan
+  // por nombre (decisión del usuario: «todo lo que se llame suero») y luego se
+  // corrigen desde el catálogo.
+  {
+    version: 67,
+    name: 'v67_gasto_durante_servicio',
+    description: 'Gasto por tandas durante el servicio (texto + medicación) y marca de sueros',
+    async run() {
+      await ensureColumn('medicamentos', 'es_suero',
+        `ALTER TABLE medicamentos
+           ADD COLUMN es_suero TINYINT(1) NOT NULL DEFAULT 0
+             COMMENT '1 = va en el desplegable «Sueros» del gasto (v67)' AFTER tipo_dosis`);
+      await query(`UPDATE medicamentos SET es_suero = 1 WHERE nombre LIKE '%suero%'`);
+
+      await query(`
+        CREATE TABLE IF NOT EXISTS asignacion_gasto_tandas (
+          id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          asignacion_id INT UNSIGNED NOT NULL,
+          user_id       INT UNSIGNED NULL DEFAULT NULL COMMENT 'quién la apuntó',
+          momento       ENUM('servicio','cierre') NOT NULL DEFAULT 'servicio',
+          material      TEXT         NULL COMMENT 'material gastado en texto libre; vacío si solo trae medicación',
+          cliente_id    CHAR(36)     NULL DEFAULT NULL COMMENT 'UUID del móvil: idempotencia de la cola sin red',
+          apuntado_at   DATETIME     NOT NULL COMMENT 'UTC; el reloj del móvil si es creíble, si no la llegada',
+          editado_at    DATETIME     NULL DEFAULT NULL COMMENT 'UTC; última corrección del texto',
+          editado_por   INT UNSIGNED NULL DEFAULT NULL,
+          created_at    DATETIME     NOT NULL COMMENT 'UTC; llegada al servidor',
+          PRIMARY KEY (id),
+          UNIQUE KEY uq_gasto_tanda_cliente (asignacion_id, cliente_id),
+          CONSTRAINT fk_gasto_tanda_asignacion FOREIGN KEY (asignacion_id)
+            REFERENCES asignaciones_libres (id) ON DELETE CASCADE,
+          CONSTRAINT fk_gasto_tanda_usuario FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL,
+          CONSTRAINT fk_gasto_tanda_editor  FOREIGN KEY (editado_por) REFERENCES users (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      // Una línea quitada no se borra: se marca y su `uso` se devuelve con un
+      // `ajuste` enlazado (`ajuste_id`), como todo en la medicación.
+      await query(`
+        CREATE TABLE IF NOT EXISTS asignacion_medicacion (
+          id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          tanda_id       INT UNSIGNED NOT NULL,
+          lote_id        INT UNSIGNED NOT NULL,
+          medicamento_id INT UNSIGNED NOT NULL,
+          caducidad      DATE         NULL DEFAULT NULL COMMENT 'la del lote al marcarlo: lo que vio quien lo apuntó',
+          cantidad       INT UNSIGNED NOT NULL,
+          movimiento_id  INT UNSIGNED NOT NULL COMMENT 'el uso de medicacion_movimientos',
+          quitada_at     DATETIME     NULL DEFAULT NULL COMMENT 'UTC',
+          quitada_por    INT UNSIGNED NULL DEFAULT NULL,
+          ajuste_id      INT UNSIGNED NULL DEFAULT NULL COMMENT 'el ajuste que devolvió el uso al quitarla',
+          created_at     DATETIME     NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (id),
+          INDEX idx_asig_med_tanda (tanda_id),
+          CONSTRAINT fk_asig_med_tanda FOREIGN KEY (tanda_id)
+            REFERENCES asignacion_gasto_tandas (id) ON DELETE CASCADE,
+          CONSTRAINT fk_asig_med_lote FOREIGN KEY (lote_id) REFERENCES medicacion_lotes (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_asig_med_medicamento FOREIGN KEY (medicamento_id) REFERENCES medicamentos (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_asig_med_movimiento FOREIGN KEY (movimiento_id) REFERENCES medicacion_movimientos (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_asig_med_ajuste FOREIGN KEY (ajuste_id) REFERENCES medicacion_movimientos (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_asig_med_quitada FOREIGN KEY (quitada_por) REFERENCES users (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+    },
+  },
 ];
 
 // Las ubicaciones de la v64, en el orden en que se crean (y se enseñan).
