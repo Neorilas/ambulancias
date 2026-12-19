@@ -69,10 +69,12 @@ function notasValidas(req, res) {
 async function listMedicamentos(req, res, next) {
   try {
     const [filas] = await query(
-      `SELECT id, nombre, tipo_dosis, minimo_ambulancia, activo
+      `SELECT id, nombre, tipo_dosis, es_suero, minimo_ambulancia, activo
          FROM medicamentos ORDER BY nombre, tipo_dosis`
     );
-    return success(res, filas.map(f => ({ ...f, minimo_ambulancia: Number(f.minimo_ambulancia), activo: Boolean(f.activo) })));
+    return success(res, filas.map(f => ({
+      ...f, minimo_ambulancia: Number(f.minimo_ambulancia), activo: Boolean(f.activo), es_suero: Boolean(Number(f.es_suero)),
+    })));
   } catch (err) {
     next(err);
   }
@@ -101,6 +103,14 @@ function datosMedicamento(body, parcial) {
     if (typeof body.activo !== 'boolean') return { fallo: 'activo tiene que ser verdadero o falso' };
     out.activo = body.activo ? 1 : 0;
   }
+  // «Suero» (v67): va en el desplegable «Sueros» del gasto en la asignación.
+  // Sin decirlo, al crear se deduce del nombre, como hizo la migración.
+  if (body?.es_suero !== undefined) {
+    if (typeof body.es_suero !== 'boolean') return { fallo: 'es_suero tiene que ser verdadero o falso' };
+    out.es_suero = body.es_suero ? 1 : 0;
+  } else if (!parcial && out.nombre) {
+    out.es_suero = /suero/i.test(out.nombre) ? 1 : 0;
+  }
   return { datos: out };
 }
 
@@ -120,9 +130,9 @@ async function createMedicamento(req, res, next) {
     }
     const t = ahora();
     const [r] = await query(
-      `INSERT INTO medicamentos (nombre, tipo_dosis, minimo_ambulancia, activo, created_at, updated_at)
-       VALUES (?, ?, ?, 1, ?, ?)`,
-      [datos.nombre, datos.tipo_dosis, datos.minimo_ambulancia, t, t]
+      `INSERT INTO medicamentos (nombre, tipo_dosis, es_suero, minimo_ambulancia, activo, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?)`,
+      [datos.nombre, datos.tipo_dosis, datos.es_suero, datos.minimo_ambulancia, t, t]
     );
     await auditar(req, 'create_medicamento', 'medicamento', r.insertId, datos);
     return created(res, { id: r.insertId }, 'Medicamento creado');

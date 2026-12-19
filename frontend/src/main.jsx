@@ -14,12 +14,18 @@ import '@fontsource/ibm-plex-mono/latin-500.css';
 import '@fontsource/ibm-plex-mono/latin-600.css';
 import './index.css';
 import { instalarReporteDeErrores } from './utils/reporteErrores.js';
+import { instalarColaGasto } from './utils/colaGasto.js';
+import { getItem } from './utils/sessionStorage.js';
 import { aplicarTema, leerTema } from './utils/tema.js';
 import { instalarRecargaPorChunkViejo } from './utils/appDesactualizada.js';
 
 // Errores de JS, de red y de proxy → panel Errores del superadmin. Antes de
 // montar React, para no perder un fallo del primer render.
 instalarReporteDeErrores();
+// Tandas de material gastado apuntadas sin red (v67): se mandan solas al volver
+instalarColaGasto(() => {
+  try { return JSON.parse(getItem('user') || 'null')?.id ?? null; } catch { return null; }
+});
 
 // Pantalla lazy con el hash de antes del último deploy → recargar con la
 // versión nueva en vez de dejar la pantalla en blanco.

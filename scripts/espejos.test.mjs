@@ -37,6 +37,8 @@ const bMat = requireBack('./src/utils/matricula.utils.js');
 const bFlo = requireBack('./src/utils/flota.utils.js');
 const bRol = requireBack('./src/middleware/roles.middleware.js');
 const bCmp = requireBack('./src/services/comprobacionesFin.service.js');
+const bGas = requireBack('./src/utils/gastoTexto.utils.js');
+const bGm  = requireBack('./src/utils/gastoMaterial.js');
 
 const fC   = await front('utils/constants.js');
 const fKm  = await front('utils/kmUtils.js');
@@ -44,6 +46,7 @@ const fMot = await front('utils/motivo.js');
 const fMap = await front('utils/mapas.js');
 const fMat = await front('utils/matricula.js');
 const fCmp = await front('utils/comprobacionesFin.js');
+const fGas = await front('utils/gastoServicio.js');
 
 const ordenado = (lista) => [...lista].sort();
 const claves = (tipos) => tipos.map(t => t.key);
@@ -212,4 +215,30 @@ describe('comprobaciones al dejar la ambulancia', () => {
       assert.equal(bCmp.normalizarComprobaciones(fCmp.cuerpoComprobaciones(valor)).error, undefined);
     });
   }
+});
+
+// Gasto durante el servicio (v67): el cierre monta `material_usado` en el
+// servidor con las tandas; la pantalla enseña el mismo resumen antes.
+describe('gasto durante el servicio', () => {
+  const tandas = [
+    { material: ' 4 guantes ', medicacion: [
+      { lote_id: 2, nombre: 'SUERO FISIOLOGICO', caducidad: null, cantidad: 1 },
+      { lote_id: 1, nombre: 'ADRENALINA', caducidad: '2027-03-31', cantidad: 1 },
+    ] },
+    { material: '', medicacion: [
+      { lote_id: 1, nombre: 'ADRENALINA', caducidad: '2027-03-31', cantidad: 2 },
+      { lote_id: 3, nombre: 'ATROPINA', caducidad: '2026-12-31', cantidad: 1, quitada_at: '2026-12-19T10:00:00Z' },
+    ] },
+  ];
+  test('mismo texto del cierre', () => {
+    assert.equal(fGas.textoGasto(tandas), bGas.textoGasto(tandas));
+    assert.equal(fGas.textoGasto([]), bGas.textoGasto([]));
+  });
+  test('misma caducidad y mismo total', () => {
+    for (const c of ['2027-03-31', null]) assert.equal(fGas.textoCaducidad(c), bGas.textoCaducidad(c));
+    assert.deepEqual(fGas.totalMedicacion(tandas), bGas.totalMedicacion(tandas));
+  });
+  test('mismo «Sin gasto de material»', () => {
+    assert.equal(fGas.SIN_GASTO, bGm.SIN_GASTO);
+  });
 });

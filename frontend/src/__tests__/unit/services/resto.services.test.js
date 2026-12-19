@@ -21,7 +21,10 @@ beforeEach(() => vi.resetAllMocks());
 
 describe('asignaciones.service (resto)', () => {
   it.each([
-    ['catalogoMaterial', [], 'get', '/asignaciones/catalogo-material', undefined],
+    ['gasto', [3], 'get', '/asignaciones/3/gasto', undefined],
+    ['medicacionDisponible', [3], 'get', '/asignaciones/3/medicacion-disponible', undefined],
+    ['corregirTandaGasto', [3, 5, 'gasas'], 'put', '/asignaciones/3/gasto/tandas/5', [{ material: 'gasas' }]],
+    ['quitarMedicacionGasto', [3, 9], 'delete', '/asignaciones/3/gasto/medicacion/9', undefined],
     ['productosRevision', [], 'get', '/asignaciones/revision-material/productos', undefined],
     ['registrarRevisionInicio', [3, { a: 1 }], 'post', '/asignaciones/3/revision-material', [{ a: 1 }]],
     ['registrarLlegada', [3], 'post', '/asignaciones/3/llegada', []],

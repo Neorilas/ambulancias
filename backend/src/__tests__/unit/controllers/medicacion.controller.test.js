@@ -101,8 +101,26 @@ describe('medicacion.controller', () => {
       query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([{ insertId: 50 }]);
       const { res } = await llamar(ctrl.createMedicamento, peticion({ body: { nombre: ' NOLOTIL ', tipo_dosis: 'blister', minimo_ambulancia: 3 } }));
       expect(res.statusCode).toBe(201);
-      expect(query.mock.calls[1][1].slice(0, 3)).toEqual(['NOLOTIL', 'blister', 3]);
+      // v67: sin decirlo, un nombre sin «suero» no es suero
+      expect(query.mock.calls[1][1].slice(0, 4)).toEqual(['NOLOTIL', 'blister', 0, 3]);
       expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'create_medicamento', entityId: 50 }));
+    });
+
+    it('crear (v67): «suero» en el nombre lo marca como suero; la casilla manda si viene', async () => {
+      query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([{ insertId: 51 }]);
+      await llamar(ctrl.createMedicamento, peticion({ body: { nombre: 'Suero fisiológico', tipo_dosis: 'botes' } }));
+      expect(query.mock.calls[1][1][2]).toBe(1);
+      query.mockReset();
+      query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([{ insertId: 52 }]);
+      await llamar(ctrl.createMedicamento, peticion({ body: { nombre: 'Suero X', tipo_dosis: 'botes', es_suero: false } }));
+      expect(query.mock.calls[1][1][2]).toBe(0);
+      expect((await llamar(ctrl.createMedicamento, peticion({ body: { nombre: 'A', tipo_dosis: 'botes', es_suero: 'si' } }))).res.statusCode).toBe(400);
+    });
+
+    it('listar (v67): es_suero como booleano', async () => {
+      query.mockResolvedValueOnce([[{ id: 1, nombre: 'SUERO', tipo_dosis: 'botes', es_suero: 1, minimo_ambulancia: '2', activo: 1 }]]);
+      const { res } = await llamar(ctrl.listMedicamentos, peticion({}));
+      expect(res._json.data[0]).toEqual(expect.objectContaining({ es_suero: true, minimo_ambulancia: 2, activo: true }));
     });
 
     it('actualizar: 404, 400 sin cambios, 409 por duplicado y OK con auditoría', async () => {

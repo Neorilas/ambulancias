@@ -321,7 +321,7 @@ describe('CatalogoMedicamentos', () => {
     await user.selectOptions(screen.getByLabelText('Tipo'), 'pastillas');
     await user.click(boton('Guardar'));
     await waitFor(() => expect(onCambio).toHaveBeenCalled());
-    expect(almacenService.crearMedicamento).toHaveBeenCalledWith({ nombre: 'Adiro', tipo_dosis: 'pastillas', minimo_ambulancia: 2 });
+    expect(almacenService.crearMedicamento).toHaveBeenCalledWith({ nombre: 'Adiro', tipo_dosis: 'pastillas', minimo_ambulancia: 2, es_suero: false });
     expect(almacenService.medicamentos).toHaveBeenCalledTimes(2);
   });
 
@@ -340,7 +340,23 @@ describe('CatalogoMedicamentos', () => {
     await user.click(boton('Guardar'));
     await waitFor(() => expect(almacenService.guardarMedicamento).toHaveBeenCalledTimes(2));
     expect(almacenService.guardarMedicamento).toHaveBeenLastCalledWith(1, {
-      nombre: 'NOLOTIL', tipo_dosis: 'blister', minimo_ambulancia: 1, activo: false });
+      nombre: 'NOLOTIL', tipo_dosis: 'blister', minimo_ambulancia: 1, activo: false, es_suero: false });
+  });
+
+  it('suero (v67): un nombre con «suero» sale marcado; la casilla manda', lento, async () => {
+    const user = userEvent.setup({ delay: null });
+    almacenService.medicamentos.mockResolvedValue(LISTA);
+    almacenService.crearMedicamento.mockResolvedValue({});
+    render(<CatalogoMedicamentos isOpen onClose={vi.fn()} />);
+    await screen.findByText('2 medicamentos');
+    await user.click(boton('Nuevo medicamento'));
+    await user.type(screen.getByLabelText(/Nombre/), 'Suero fisiológico');
+    const casilla = screen.getByLabelText(/Suero \(sale en/);
+    expect(casilla).toBeChecked();
+    await user.click(casilla);
+    expect(casilla).not.toBeChecked();
+    await user.click(boton('Guardar'));
+    await waitFor(() => expect(almacenService.crearMedicamento).toHaveBeenCalledWith(expect.objectContaining({ es_suero: false })));
   });
 
   it('«Volver» deja la edición sin guardar; si el catálogo no carga, lo dice', lento, async () => {

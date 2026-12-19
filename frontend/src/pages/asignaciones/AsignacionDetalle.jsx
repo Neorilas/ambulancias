@@ -20,6 +20,7 @@ import { estadoVisible, faltaSoloCarroceria, tocaRevisionMaterial } from '../../
 import { revisionInicioPendiente } from '../../utils/revisionMaterial.js';
 import { ResumenRevisionMaterial } from '../../components/asignaciones/RevisionMaterial.jsx';
 import { ResumenComprobacionesFin } from '../../components/asignaciones/ComprobacionesFin.jsx';
+import TarjetaGasto from '../../components/asignaciones/TarjetaGasto.jsx';
 import InicioAsignacion from './InicioAsignacion.jsx';
 import FinalizacionAsignacion from './FinalizacionAsignacion.jsx';
 import AsignacionForm from './AsignacionForm.jsx';
@@ -941,6 +942,13 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
               </div>
             )}
 
+            {/* Material gastado durante el servicio (v67, §2.10): lo apuntan los de
+                la ambulancia por tandas; el coordinador lo ve. Un tramo encadenado
+                lo apunta en la salida (la raíz). */}
+            {!esTramo && (asig.inicio_real_at || finalizada) && (miRol || canManageTrabajos() || coordinaTrabajo) && (
+              <TarjetaGasto key={asig.id} asignacion={asig} ambulancia={sinAmbulancia ? null : asig.vehiculo_alias} />
+            )}
+
             {/* Info general */}
             <div className="grid grid-cols-2 gap-4 text-sm">
               <div>
@@ -1089,7 +1097,8 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
                   <p className="text-neutral-700 italic">{asig.motivo_fin}</p>
                 </div>
               )}
-              {asig.material_usado && (
+              {/* Con tandas (v67) el texto sale de ellas y ya lo enseña «Material gastado» */}
+              {asig.material_usado && !(asig.num_tandas_gasto > 0) && (
                 <div className="col-span-2">
                   <p className="text-neutral-400 text-xs mb-0.5">Material utilizado</p>
                   <p className="text-neutral-700 whitespace-pre-line">{asig.material_usado}</p>

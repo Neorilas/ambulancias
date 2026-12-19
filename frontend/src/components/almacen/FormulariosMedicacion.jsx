@@ -439,14 +439,16 @@ export function CatalogoMedicamentos({ isOpen, onClose, onCambio }) {
     cargar();
   }, [isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const nuevo = () => setEdicion({ nombre: '', tipo_dosis: TIPOS_DOSIS[0], minimo_ambulancia: '0', activo: true });
-  const editar = (m) => setEdicion({ id: m.id, nombre: m.nombre, tipo_dosis: m.tipo_dosis, minimo_ambulancia: String(m.minimo_ambulancia), activo: m.activo });
+  // es_suero (v67): null = sin tocar; mientras tanto, lo dice el nombre («suero»)
+  const nuevo = () => setEdicion({ nombre: '', tipo_dosis: TIPOS_DOSIS[0], minimo_ambulancia: '0', activo: true, es_suero: null });
+  const editar = (m) => setEdicion({ id: m.id, nombre: m.nombre, tipo_dosis: m.tipo_dosis, minimo_ambulancia: String(m.minimo_ambulancia), activo: m.activo, es_suero: !!m.es_suero });
+  const esSuero = (ed) => (ed.es_suero ?? /suero/i.test(ed.nombre || ''));
 
   const guardar = async (e) => {
     e.preventDefault();
     if (!edicion.nombre.trim()) return setAviso('Pon el nombre del medicamento');
     if (!/^\d{1,4}$/.test(String(edicion.minimo_ambulancia).trim())) return setAviso('El mínimo tiene que ser un número entero, 0 o más');
-    const datos = { nombre: edicion.nombre, tipo_dosis: edicion.tipo_dosis, minimo_ambulancia: Number(edicion.minimo_ambulancia) };
+    const datos = { nombre: edicion.nombre, tipo_dosis: edicion.tipo_dosis, minimo_ambulancia: Number(edicion.minimo_ambulancia), es_suero: esSuero(edicion) };
     setEnviando(true);
     setAviso('');
     try {
@@ -488,6 +490,10 @@ export function CatalogoMedicamentos({ isOpen, onClose, onCambio }) {
                 <p className="hint">0 = no está en la lista mínima.</p>
               </div>
             </div>
+            <label className="flex items-center gap-2 text-sm text-neutral-700">
+              <input type="checkbox" checked={esSuero(edicion)} onChange={e => setEdicion({ ...edicion, es_suero: e.target.checked })} />
+              Suero (sale en «Sueros» al apuntar el gasto en una asignación)
+            </label>
             {edicion.id && (
               <label className="flex items-center gap-2 text-sm text-neutral-700">
                 <input type="checkbox" checked={!edicion.activo} onChange={e => setEdicion({ ...edicion, activo: !e.target.checked })} />
@@ -520,7 +526,7 @@ export function CatalogoMedicamentos({ isOpen, onClose, onCambio }) {
                   <tbody className="divide-y divide-neutral-100">
                     {lista.map(m => (
                       <tr key={m.id} className={m.activo ? '' : 'opacity-60'}>
-                        <td className="px-3 py-2">{m.nombre} <span className="text-xs text-neutral-500">· {TIPO_DOSIS_LABELS[m.tipo_dosis]}{m.activo ? '' : ' · Desactivado'}</span></td>
+                        <td className="px-3 py-2">{m.nombre} <span className="text-xs text-neutral-500">· {TIPO_DOSIS_LABELS[m.tipo_dosis]}{m.es_suero ? ' · Suero' : ''}{m.activo ? '' : ' · Desactivado'}</span></td>
                         <td className="px-3 py-2 text-right font-mono">{m.minimo_ambulancia || '—'}</td>
                         <td className="px-3 py-2 text-right">
                           <button type="button" className="text-primary-700 hover:underline" onClick={() => editar(m)}

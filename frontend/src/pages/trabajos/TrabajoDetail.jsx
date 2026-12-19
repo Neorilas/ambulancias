@@ -23,6 +23,7 @@ import { etiquetaQuienLleva } from '../../utils/miembrosAsignacion.js';
 import TrabajoForm from './TrabajoForm.jsx';
 import AsignacionForm from '../asignaciones/AsignacionForm.jsx';
 import TrabajoEncadenadoForm from '../../components/trabajos/TrabajoEncadenadoForm.jsx';
+import { useGastosTrabajo, GastoAmbulancia, ResumenGastoTrabajo } from '../../components/trabajos/GastoTrabajo.jsx';
 import { puedeEncadenar } from '../../utils/encadenados.js';
 import AsignacionDetalle from '../asignaciones/AsignacionDetalle.jsx';
 import { useVolver, usePanelEnUrl } from '../../hooks/useNavegacion.js';
@@ -223,6 +224,11 @@ export default function TrabajoDetail() {
   useEffect(() => {
     if (trabajo && resaltada) refResaltada.current?.scrollIntoView?.({ block: 'center' });
   }, [trabajo, resaltada]);
+
+  // Material gastado por ambulancia (v67, §2.10): lo ve el coordinador (y
+  // gestión, y cada uno el de la suya) en vivo; con el trabajo cerrado, un
+  // resumen arriba. Se vuelve a pedir con cada carga del trabajo.
+  const gastos = useGastosTrabajo(trabajo?.asignaciones, trabajo);
 
   if (loading) return <PageLoading />;
   if (!trabajo) return null;
@@ -474,6 +480,8 @@ export default function TrabajoDetail() {
         </div>
       )}
 
+      {cerrado && <ResumenGastoTrabajo gastos={gastos} />}
+
       {/* Ambulancias */}
       <div className="card space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -502,6 +510,7 @@ export default function TrabajoDetail() {
           <div key={a.id} className="space-y-1">
             <Ambulancia a={a} resaltada={a.id === resaltada} refResaltada={refResaltada}
               onAbrir={() => abrirDetalle(a.id)} />
+            {gastos[a.id] && <GastoAmbulancia gasto={gastos[a.id]} plegado={cerrado} />}
           </div>
         ))}
       </div>

@@ -3,7 +3,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 vi.mock('../../../services/asignaciones.service.js', () => ({
   asignacionesService: {
-    uploadEvidencia: vi.fn(), finalizar: vi.fn(), crearIncidencia: vi.fn(), catalogoMaterial: vi.fn(() => Promise.resolve([])),
+    uploadEvidencia: vi.fn(), finalizar: vi.fn(), crearIncidencia: vi.fn(), gasto: vi.fn(() => Promise.resolve({ tandas: [], abierta: true, puede_apuntar: true })),
+    medicacionDisponible: vi.fn(() => Promise.resolve({ lotes: [], motivo: 'sin_cargar' })),
     productosRevision: vi.fn(() => Promise.resolve([{ id: 1, nombre: 'Pulsi' }])),
   },
 }));

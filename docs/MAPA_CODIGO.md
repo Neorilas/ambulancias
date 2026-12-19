@@ -140,7 +140,7 @@ tablas de abajo listan la ruta **sin** ese prefijo.
 | `/auth` | `auth.routes.js` | `auth.controller.js` | POST login · POST refresh · POST logout · GET me (con `impersonado_por`) · POST `/impersonacion/fin` (solo audita, §6.3) |
 | `/users` | `users.routes.js` | `users.controller.js` | GET/POST `/roles` · GET `/` (`?search`, `?role=<rol>` o `sin-rol`) · GET/PUT/DELETE `/:id` · POST `/` · POST `/:id/reset-password` · GET `/anonimizacion` y POST `/anonimizacion/:id/conservar` (empleados de baja avisados y aplazar 90 días, §6.5; permiso `administrar_usuarios`, controlador en `admin.controller.js`, declaradas antes de `/:id`) |
 | `/vehicles` | `vehicles.routes.js` | `vehicles.controller.js` | CRUD `/` `/:id` (GET `/` añade `incidencias_abiertas` + `incidencias_gravedad_max` y acepta `?incidencias=abiertas`, solo para admin/gestor/super — §8; GET `/:id` añade `asignaciones: {total, activa}`) · GET `/alertas` · GET `/tarjeta-transporte/proximas` · GET/POST `/:id/images` · GET `/:id/historial` · incidencias `/:id/incidencias` (+PATCH `/:vehicleId/incidencias/:incId`, POST `.../comentarios`) · revisiones `/:id/revisiones` (+PUT/DELETE `/:vehicleId/revisiones/:revId`) |
-| `/asignaciones` | `asignaciones.routes.js` | `asignaciones.controller.js` | GET `/` (`?trabajo_id=N` o `sin`, v33) · GET `/alarmas` (alarma sonora, `MANAGE_TRABAJOS`; va antes de `/:id`) · GET `/catalogo-material` y GET `/revision-material/productos` (v50: la lista de equipos a revisar; las dos van antes de `/:id`) · GET/PUT/DELETE `/:id` · POST `/` · POST `/:id/activar` · POST `/:id/llegada` · POST `/:id/revision-material` (revisión de material de inicio, v50) · POST `/:id/fin-servicio` · POST `/:id/jornadas/:jornadaId/inicio` y `/fin` (jornadas por día, v39, §6.1) · POST `/:id/finalizar` · POST `/:id/incidencias` · POST `/:id/evidencias` |
+| `/asignaciones` | `asignaciones.routes.js` | `asignaciones.controller.js` | GET `/` (`?trabajo_id=N` o `sin`, v33) · GET `/alarmas` (alarma sonora, `MANAGE_TRABAJOS`; va antes de `/:id`) · GET `/revision-material/productos` (v50: la lista de equipos a revisar; va antes de `/:id`; el `GET /catalogo-material` de la v45 se quitó en la v67) · GET/PUT/DELETE `/:id` · POST `/` · POST `/:id/activar` · POST `/:id/llegada` · POST `/:id/revision-material` (revisión de material de inicio, v50) · POST `/:id/fin-servicio` · POST `/:id/jornadas/:jornadaId/inicio` y `/fin` (jornadas por día, v39, §6.1) · POST `/:id/finalizar` · GET/POST `/:id/gasto`, GET `/:id/medicacion-disponible`, PUT `/:id/gasto/tandas/:tandaId`, DELETE `/:id/gasto/medicacion/:lineaId` (gasto durante el servicio, v67, `gastoServicio.controller.js`, §2.10) · POST `/:id/incidencias` · POST `/:id/evidencias` |
 | `/trabajos` | `trabajos.routes.js` | `trabajos.controller.js` | GET `/mis-trabajos` (una tarjeta por trabajo con `mi_asignacion`, v33; `?finalizados=1` añade los cerrados al final, §6.2) · GET `/calendario` (gestión ve todos) · GET `/mi-calendario` (lo suyo del mes, también para gestión; «Mis trabajos» → Calendario, §8) · GET `/` · CRUD `/:id` (el POST lleva `coordinador_user_id` y `asignaciones[]`, v33) · POST `/:id/cerrar` (v33: su coordinador o gestión, D3) · POST `/:id/volver-a-programado` (deshace una activación por error, `MANAGE_TRABAJOS`, §6.2) (las rutas del modelo v25 —`/vehiculos/:vehicleId/activar|finalize`, `/evidencias`, `/activar`, `/finalize`— se retiraron: §6.2) |
 | `/admin` | `admin.routes.js` | `admin.controller.js` | GET `/stats` · GET `/roles-permisos` (qué permisos tiene cada rol, solo lectura; §6.4) · GET `/accesos` (último acceso, sesiones abiertas y reusos de sesión; §2.4 «Sesiones robadas») · GET `/audit` · GET `/audit/users` · GET `/errors` (`?origen=servidor|cliente`, devuelve `stack_trace`) · POST `/impersonar/:id` (§6.3) · GET `/backups` y POST `/backups/:nombre/descarga` (`backups.controller.js`: dumps de la BD, `docs/BACKUPS.md` §9; la descarga pide la contraseña con `backupLimiter`, 5 fallos cada 15 min (los aciertos no cuentan), y avisa por push a todos los superadmin) (solo superadmin) |
 | `/features` | `features.routes.js` | `features.controller.js` | GET `/active` (todos) · GET `/` y PUT `/:key` (superadmin) |
@@ -1022,44 +1022,88 @@ ajuste). Porqués y trampas:
 
 Las ambulancias no tienen inventario **de material**: una salida solo dice a cuál fue (vehicle_id). La **medicación** sí lleva stock por ubicación (ambulancias y Enfermería), desde el 2026-12-07: §2.13. Descartado de forma definitiva; para subir un commit suelto a master, cherry-pick, no merge de SHA. → [Bitácora](BITACORA.md#inventario-por-ambulancia-hecho-y-descartado)
 
-- **Consumo en el cierre de la asignación (v45, 2026-11-19).** El paso
-  «Material utilizado» de `FinalizacionAsignacion` es
-  `components/asignaciones/MaterialGastado.jsx` (lógica en
-  `utils/materialGastado.js`): «¿Has gastado material?» No / Sí; con «Sí», un
-  buscador sobre el catálogo (sin tildes, desde 2 letras, **como mucho 5
-  resultados**, sin los ya elegidos), lo elegido como fichas con −/+ (con 1,
-  el botón de la izquierda es «×» y la quita) y «No lo encuentro» abre el
-  texto libre. Pensado para el móvil (petición del usuario: «que la pantalla
-  no sea muy engorrosa»): nada de desplegables con 200 productos. Porqués y
-  trampas:
-  - **No resta stock del almacén** (usuario, 2026-11-19: «de momento no, pero
-    a futuro seguramente sí»). Ese material ya salió del almacén al cargar la
-    ambulancia; restarlo otra vez lo contaría dos veces. Se apunta en
-    `asignacion_material` (asignación + producto + cantidad). Cuando las
-    ambulancias tengan inventario, el consumo restará **de la dotación de la
-    ambulancia** a partir de esta tabla, no del almacén.
-  - **El texto `material_usado` se sigue guardando**, montado en el backend
-    (`services/materialGastado.service.js`, `textoMaterial`): una línea
-    «2 × Guantes M (Caja)» por producto (la presentación «Unidad» no se
-    pone) y debajo lo escrito a mano. Así la ficha de la asignación, el
-    historial del vehículo y la auditoría lo enseñan sin tocarlos (usuario:
-    «igual que hoy»). Los nombres los pone el servidor, no el cliente. El
-    frontend replica el formato solo para el resumen de «Confirmar»
-    (`utils/materialGastado.js`); si se cambia uno, cambiar el otro.
-  - «No» manda «Sin gasto de material» como texto, sin productos. Una app
-    vieja (PWA en caché) que solo manda texto sigue funcionando.
-  - Los productos van tras el UPDATE con `estado` en el WHERE, en la misma
-    transacción: un doble «Finalizar» no los apunta dos veces. Un producto
-    repetido se suma; uno que no existe da 400 antes de cerrar nada; uno
-    retirado mientras se cerraba se acepta (estaba en la lista).
-  - **Permisos:** el catálogo sale por `GET /asignaciones/catalogo-material`,
-    abierto a cualquier sesión a propósito: solo id, nombre y presentación de
-    los activos, **sin stock, lotes ni movimientos** (`abierta` en
-    `autorizacion-rutas.test.js`). Todo `/almacen` sigue oculto. Por lo mismo,
-    `utils/materialGastado.js` **no importa nada de `utils/almacen.js`**: va
-    en el bundle de todos y el almacén es un chunk aparte (`globIgnores`).
-  - Si el catálogo no carga (sin red) o está vacío, el texto libre aparece
-    abierto con un aviso: el técnico siempre puede cerrar.
+- **Consumo en el cierre de la asignación (v45, 2026-11-19; sustituido en la
+  v67).** El buscador de productos del catálogo en el paso «Material
+  utilizado» (`MaterialGastado.jsx`, `utils/materialGastado.js`, `GET
+  /asignaciones/catalogo-material`) **ya no existe**: el material va en texto
+  libre por tandas (abajo). Lo que queda: la tabla `asignacion_material` con
+  lo apuntado hasta la v67, y `services/materialGastado.service.js`
+  (`normalizarItems`/`textoMaterial`) **solo para PWAs viejas** que aún
+  manden `material_items` al finalizar. No resta stock del almacén (ese
+  material salió al cargar la ambulancia). → [Bitácora](BITACORA.md#gasto-durante-el-servicio-v67)
+
+#### Gasto durante el servicio (v67, 2026-12-20, v14.0.0)
+
+Todos los de la ambulancia (conductores y equipo) apuntan **durante el
+servicio y en varias tandas** el material gastado (texto libre) y la
+medicación o los sueros **de esa ambulancia**. Lo ven todos los de la
+ambulancia y el coordinador; al cerrar, el conductor lo revisa y puede
+añadir más. Plan y maquetas aprobados el 2026-12-19 (fuera de git:
+`docs/planes/material-durante-servicio.md`).
+
+- **Tablas.** `asignacion_gasto_tandas` (una por «Guardar»: `material` TEXT,
+  `momento` `servicio|cierre`, `cliente_id` UUID, `apuntado_at` del móvil,
+  `editado_at/por`) y `asignacion_medicacion` (líneas de la tanda: lote,
+  medicamento, **caducidad copiada**, cantidad, `movimiento_id` del `uso`, y
+  al quitarla `quitada_at/por` + `ajuste_id`). `medicamentos.es_suero` (la
+  migración marca los que se llaman «suero»; casilla en el catálogo de
+  Medicación).
+- **Solo la medicación y los sueros se cuentan y restan stock** (movimiento
+  `uso` con notas `Asignación #id`, §2.13). El material es texto: no se suma
+  ni se descuenta. Quitar una línea **no la borra**: la marca quitada y
+  apunta un `ajuste` de vuelta enlazado con `relacionado_id` al `uso`.
+- **Permisos** (`services/gastoServicio.service.js`): apuntar, corregir el
+  texto y quitar medicación = `rolEnAsignacion` (responsable **o personal**,
+  §6.1) o `MANAGE_TRABAJOS`; ver = eso o coordinador del trabajo (§6.2;
+  decisión del usuario: el coordinador solo mira, salvo en la ambulancia en
+  la que va). Solo con la asignación iniciada y sin finalizar (409). Los
+  tramos encadenados no apuntan: va en la raíz (400).
+- **Medicación disponible:** `GET /:id/medicacion-disponible` da los lotes
+  con stock > 0 de la ubicación de la ambulancia **sin caducados** (decisión
+  del usuario); `motivo` = `sin_ambulancia`, `no_es_ubicacion` o
+  `sin_cargar` si no hay lista. Los sueros salen en su desplegable aparte.
+- **Caducidad:** al marcar un lote, aviso ámbar «Comprueba que la caducidad
+  del que has administrado es MM/AAAA»; con medicación, hoja «Revisa las
+  caducidades» con casilla obligatoria. El backend exige
+  `caducidades_revisadas: true` (400). La fecha se enseña MM/AAAA, como el
+  envase.
+- **Sin cobertura (decisión del usuario):** `utils/colaGasto.js`. «Guardar»
+  siempre encola (`localStorage` por usuario, `gastoPendiente:<id>`) y luego
+  envía; reintenta en `online`, `visibilitychange`, al abrir la asignación y
+  cada 30 s (`instalarColaGasto` en `main.jsx`). **Idempotente por
+  `cliente_id`** (UNIQUE con la asignación): si llegó y se perdió la
+  respuesta, el reenvío da 200 `ya_registrada` sin restar dos veces. Sin
+  respuesta/401/408/429/5xx se reintenta; otro 4xx la deja «rechazada» en
+  rojo con «Corregir»/«Descartar». La lista de medicación se guarda en el
+  móvil para apuntar sin red (los «quedan» descuentan lo encolado).
+  Corregir y quitar necesitan red. Cerrar sesión con tandas en cola avisa
+  («Hay material sin enviar») y, si se sale igual, se borran.
+- **Cierre:** paso «Material utilizado» = `PasoMaterialCierre.jsx`. Sin
+  tandas, la pregunta de siempre (No → «Sin gasto de material»; Sí → una
+  tanda `momento=cierre`). Con tandas, la revisión editable + casilla «He
+  revisado…». No deja seguir con tandas pendientes o rechazadas. El cuerpo
+  lleva `gasto_revisado`. **El texto `material_usado` lo monta el servidor**
+  con las tandas (`utils/gastoTexto.utils.js`, espejo en
+  `frontend/src/utils/gastoServicio.js`, vigilado por
+  `scripts/espejos.test.mjs`), así la ficha, el historial y Reposición
+  (§2.11) lo ven igual que antes.
+- **Trampas:** (1) Concurrencia: orden de bloqueo **fila de la asignación
+  (`FOR UPDATE`) y luego los lotes por id**; finalizar relee las tandas con
+  `FOR SHARE` ya con la asignación bloqueada: si alguien apuntó entre la
+  revisión y «Finalizar» da 409 y la pantalla vuelve al paso. (2) La
+  pregunta No/Sí se enseña mientras carga: si había tandas y se pulsa «No»,
+  el backend da 409 (`num_tandas_gasto` en `getAsignacionCompleta`). (3) PWA
+  vieja con tandas y sin `gasto_revisado` → 400 «actualiza la app».
+  (4) `apuntado_at` del móvil solo se acepta entre el inicio real y ahora +
+  5 min; si no, la hora de llegada. (5) `useGastoAsignacion` lee el usuario
+  del almacenamiento, no de `useAuth` (mismo usuario que la cola).
+- **Pantallas:** `TarjetaGasto` en `AsignacionDetalle` (en curso y cerrada,
+  «Revisado y cerrado por X»; oculta el bloque viejo de `material_usado` si
+  hay tandas); en `TrabajoDetail`, `GastoAmbulancia` bajo cada ambulancia y
+  con el trabajo cerrado `ResumenGastoTrabajo` (total de medicación de todas;
+  `components/trabajos/GastoTrabajo.jsx`, **un GET por ambulancia**). Sin
+  push al coordinador (decisión del usuario). Auditoría `gasto_apuntado`,
+  `gasto_texto_corregido` (antes/después), `gasto_linea_quitada`.
 - **Filtros de la vista Movimientos (2026-11-19).** Chips de tipo: Todos,
   Entrada, Salida, Descarte, Recuento (= `ajuste`). Con «Salida» aparece una
   segunda fila: Todas, A ambulancia (+ desplegable de ambulancia), A enfermería
@@ -1840,7 +1884,7 @@ añada su fila a la tabla «menú por rol» de
 | `Sidebar` (contador rojo de «Almacén» = caducados + pendientes de reponer) | `avisosMedicacion.service` (`avisos()`, `EVENTO_MEDICACION`; **no importa nada de `almacen.service` ni de `utils/medicacion`**: va en el bundle común) | `GET /almacen/medicacion/avisos` |
 | `Chat` y sus piezas, `Sidebar` (contador), `TrabajoDetail` (botón) | `chat.service` (`listar`, `noLeidos`, `abrirTrabajo`, `abrirAdministracion`, `mensajes`, `participantes`, `enviar`, `leido`, `difundir`; tras `enviar`/`leido` emite `EVENTO_CHAT` con el total) + `users.service` (buscador de empleado y «Le llegará a N») | `/chat/*` (§2.2) |
 | `MisAsignaciones`, `AsignacionList`, `AsignacionDetalle`, `AsignacionForm` | `asignaciones.service` (+ `vehicles`, `users` para selectores) | `/asignaciones` |
-| `InicioAsignacion`, `FinalizacionAsignacion` (fotos con `CameraCapture`; material con `MaterialGastado`; revisión de material con `RevisionMaterial`, v50) | `asignaciones.service` → `activar`, `finalizar`, `uploadEvidencia`, `catalogoMaterial`, `productosRevision`, `registrarRevisionInicio`; tras finalizar, `trabajos.service` → `get`, `cerrar` (la última ambulancia ofrece «Cerrar trabajo», §6.2) | `/asignaciones/:id/{activar,finalizar,evidencias,revision-material}`, `/asignaciones/catalogo-material`, `/asignaciones/revision-material/productos`, `GET /trabajos/:id`, `POST /trabajos/:id/cerrar` |
+| `InicioAsignacion`, `FinalizacionAsignacion` (fotos con `CameraCapture`; material con `PasoMaterialCierre` + `useGastoAsignacion`, v67; revisión de material con `RevisionMaterial`, v50) | `asignaciones.service` → `activar`, `finalizar`, `uploadEvidencia`, `gasto`, `medicacionDisponible`, `corregirTandaGasto`, `quitarMedicacionGasto`, `productosRevision`, `registrarRevisionInicio`; tras finalizar, `trabajos.service` → `get`, `cerrar` (la última ambulancia ofrece «Cerrar trabajo», §6.2) | `/asignaciones/:id/{activar,finalizar,evidencias,revision-material,gasto,medicacion-disponible}`, `/asignaciones/revision-material/productos`, `GET /trabajos/:id`, `POST /trabajos/:id/cerrar` |
 | `AsignacionDetalle` → «Inicio evento/servicio» | `asignaciones.service.registrarLlegada` | `POST /asignaciones/:id/llegada` |
 | `AsignacionDetalle` → «Fin evento/servicio» | `asignaciones.service.registrarFinServicio` | `POST /asignaciones/:id/fin-servicio` |
 | `AsignacionDetalle` → registrar incidencia; último paso de `InicioAsignacion` y paso «Incidencias» de `FinalizacionAsignacion` | `asignaciones.service.crearIncidencia` (+ fotos `uploadEvidencia` con `momento: 'general'`) | `POST /asignaciones/:id/incidencias` |
@@ -2451,7 +2495,7 @@ trabajo_usuarios, vehicle_images` + eventos de limpieza (las vistas
 `asignaciones_libres.aviso_sin_iniciar_at` (v18 + v19),
 `asignaciones_libres.material_usado` (v21), `asignacion_usuarios` (v23),
 `trabajos.descripcion/ubicacion` + ciclo de vida en `trabajo_vehiculos` +
-`trabajo_vehiculo_responsables` (v25, retirados en v54), `v54_retirar_v25` (borra esas dos tablas y las columnas `trabajos.activado_por/motivo_finalizacion_anticipada`, `vehicle_images.trabajo_id`, `vehicle_incidencias.trabajo_id`), `asignaciones_libres.llegada_servicio_at` (v26), `asignaciones_libres.fin_servicio_at` (v29), `error_logs.origen/user_agent/ocurrido_at` (v30), `vehicles.asignaciones_purgadas` (v27, contador de la retención), `informe_mensual` (v28, informe de un mes archivado antes de purgarlo, §2.7), `impersonaciones` (v31, sesiones de «Ver como» para poder revocarlas, §6.3), `facturas` (v32, con el PDF dentro, §2.8), `facturas.vehicle_id/revision_id` (v36, facturas de mantenimiento, §2.8), `asignaciones_libres.trabajo_id` + `trabajos.coordinador_user_id/cerrado_at/cerrado_por` + estado `pendiente_cierre` (v33, el trabajo padre), `trabajos.ubicacion_url` (v34, enlace de Google Maps, §6.2), `trabajo_coordinadores` (v35, varios coordinadores, §6.2), `trabajos.coordinador_como_conductor` (v65, llamar «Conductor» al coordinador, §6.2), `vehicles.km_proximo_mantenimiento` + `vehicle_revisiones.km/km_proximo` (v37, mantenimiento por km, §2.9), `vehicles.aviso_mantenimiento_km` (v38, candado del push de mantenimiento, §2.9), `trabajo_jornadas` + `asignacion_jornadas` + `asignaciones_libres.horario_propio` (v39, jornadas por día, §6.1), estado `previsto` de `trabajos` (v41, trabajo a semanas vista sin ambulancia ni coordinador, §6.2), `trabajos.evento_inicio/evento_fin` (v42, horas del evento dentro del trabajo, §6.2), `asignaciones_libres.solo_personal` + `vehicle_id` NULL (v43, asignación de solo personal sin ambulancia, §6.1), `material_productos` + `material_lotes` + `material_movimientos` (v44, almacén de material, §2.10), `asignacion_material` (v45, productos gastados al cerrar una asignación, §2.10), `trabajos.aviso_cierre_olvidado_at` (v47, candado del recordatorio de trabajo sin cerrar, §6.2), `asignaciones_libres.gasto_material/material_repuesto_at/material_repuesto_por` (v48, reposición del material gastado, §2.11), tipos `botiquin` y `logistica_nave` de `trabajos.tipo` (v49: es un ENUM, así que un tipo nuevo de trabajo pide migración además de `TRABAJO_TIPOS` en `backend/src/config/constants.js` —lo valida `trabajos.routes.js`—, `TRABAJO_TIPOS`/`TIPO_LABELS` en `frontend/src/utils/constants.js` ; las `<option>` salen solas de ahí desde 2026-12, §8 «Un tipo de trabajo nuevo»), `tareas_programadas` (v52, última pasada de cada tarea programada, §2.1 «Tareas programadas»), `schema_migrations` (control). Filas, no tablas: rol `superadmin` (v3),
+`trabajo_vehiculo_responsables` (v25, retirados en v54), `v54_retirar_v25` (borra esas dos tablas y las columnas `trabajos.activado_por/motivo_finalizacion_anticipada`, `vehicle_images.trabajo_id`, `vehicle_incidencias.trabajo_id`), `asignaciones_libres.llegada_servicio_at` (v26), `asignaciones_libres.fin_servicio_at` (v29), `error_logs.origen/user_agent/ocurrido_at` (v30), `vehicles.asignaciones_purgadas` (v27, contador de la retención), `informe_mensual` (v28, informe de un mes archivado antes de purgarlo, §2.7), `impersonaciones` (v31, sesiones de «Ver como» para poder revocarlas, §6.3), `facturas` (v32, con el PDF dentro, §2.8), `facturas.vehicle_id/revision_id` (v36, facturas de mantenimiento, §2.8), `asignaciones_libres.trabajo_id` + `trabajos.coordinador_user_id/cerrado_at/cerrado_por` + estado `pendiente_cierre` (v33, el trabajo padre), `trabajos.ubicacion_url` (v34, enlace de Google Maps, §6.2), `trabajo_coordinadores` (v35, varios coordinadores, §6.2), `trabajos.coordinador_como_conductor` (v65, llamar «Conductor» al coordinador, §6.2), `vehicles.km_proximo_mantenimiento` + `vehicle_revisiones.km/km_proximo` (v37, mantenimiento por km, §2.9), `vehicles.aviso_mantenimiento_km` (v38, candado del push de mantenimiento, §2.9), `trabajo_jornadas` + `asignacion_jornadas` + `asignaciones_libres.horario_propio` (v39, jornadas por día, §6.1), estado `previsto` de `trabajos` (v41, trabajo a semanas vista sin ambulancia ni coordinador, §6.2), `trabajos.evento_inicio/evento_fin` (v42, horas del evento dentro del trabajo, §6.2), `asignaciones_libres.solo_personal` + `vehicle_id` NULL (v43, asignación de solo personal sin ambulancia, §6.1), `material_productos` + `material_lotes` + `material_movimientos` (v44, almacén de material, §2.10), `asignacion_material` (v45, productos gastados al cerrar una asignación, §2.10; ya no se escribe salvo PWAs viejas), `asignacion_gasto_tandas` + `asignacion_medicacion` + `medicamentos.es_suero` (v67, gasto durante el servicio, §2.10), `trabajos.aviso_cierre_olvidado_at` (v47, candado del recordatorio de trabajo sin cerrar, §6.2), `asignaciones_libres.gasto_material/material_repuesto_at/material_repuesto_por` (v48, reposición del material gastado, §2.11), tipos `botiquin` y `logistica_nave` de `trabajos.tipo` (v49: es un ENUM, así que un tipo nuevo de trabajo pide migración además de `TRABAJO_TIPOS` en `backend/src/config/constants.js` —lo valida `trabajos.routes.js`—, `TRABAJO_TIPOS`/`TIPO_LABELS` en `frontend/src/utils/constants.js` ; las `<option>` salen solas de ahí desde 2026-12, §8 «Un tipo de trabajo nuevo»), `tareas_programadas` (v52, última pasada de cada tarea programada, §2.1 «Tareas programadas»), `schema_migrations` (control). Filas, no tablas: rol `superadmin` (v3),
 permisos y su reparto (v4), flags (v9, v20), rol `tes_conductor` (v22),
 email liberado en usuarios ya borrados (v24).
 
@@ -2475,6 +2519,7 @@ vehicles 1─N vehicle_incidencias (trabajo_id?, reported_by) 1─N incidencia_c
 vehicles 1─N vehicle_revisiones
 material_productos 1─N material_lotes 1─N material_movimientos (cantidad con signo; vehicle_id = salida a esa ambulancia, v44)
 asignaciones_libres 1─N asignacion_material N─1 material_productos (gastado al cerrar; no toca el stock, v45)
+asignaciones_libres 1─N asignacion_gasto_tandas 1─N asignacion_medicacion N─1 medicacion_lotes (gasto durante el servicio; movimiento_id → el `uso`, ajuste_id → la vuelta al quitarla, v67, §2.10)
 medicamentos 1─N medicacion_lotes N─1 medicacion_ubicaciones N─1 vehicles (v60; vehicle_id NULL = Enfermería o ampulario (v64, con `nombre`); UNIQUE vehicle_id; lote UNIQUE ubicación+medicamento+cad_clave)
 ropa_prendas 1─N ropa_movimientos (cantidad con signo; talla ENUM; empleado_id → users o destino texto, v66, §2.14)
 medicacion_lotes 1─N medicacion_movimientos (cantidad con signo); medicacion_movimientos.repone_id → el descarte que repone, relacionado_id → la otra mitad de un traslado / cambio de fecha (v60, §2.13)
@@ -2559,7 +2604,7 @@ La v40 borró las vistas, `access_admin` y `test_rol_api`, y pasó `app_features
 
 **Migraciones en dos tandas (`PENDIENTES_DE_TANDA` en `migrations.js`).** Una migración destructiva que el backend en PRO aún lee se escribe y se deja en `PENDIENTES_DE_TANDA` (fuera de `MIGRATIONS`): tanda 1, el código que deja de usarlo; tanda 2, días después, repetir en PRO el `COUNT` de lo que borra, sacarla de la lista y desplegar. Motivo: durante el deploy el backend viejo convive unos segundos con la migración y, si leía lo borrado, da 500 sin vuelta atrás (MySQL no revierte DDL). Mientras una esté en la lista, ninguna migración nueva puede depender de ella (puede llevar número mayor: el runner mira el nombre en `schema_migrations`, no el orden). `runMigrations(lista)` acepta otra lista solo para los tests (`TODAS_LAS_MIGRACIONES`). **Hoy la lista está vacía**: `v54_retirar_v25` (tablas `trabajo_vehiculos`/`trabajo_vehiculo_responsables` y columnas `trabajos.activado_por/motivo_finalizacion_anticipada`, `vehicle_images.trabajo_id`, `vehicle_incidencias.trabajo_id`; lanza si encuentra datos) y `v56_retirar_flags_decididos` (los 13 flags de §7) se aplican desde la tanda 2 del 2026-12-08, comprobado antes en PRO: 0 filas v25 y solo PWA 12.4.0 en el log.
 
-Última migración: **v66_ropa** (`ropa_prendas` + `ropa_movimientos`: ropa por prenda y talla, solo crea tablas, §2.14). Antes **v65_coordinador_como_conductor** (`trabajos.coordinador_como_conductor`, solo el rótulo). Antes **v64_ampularios** (ENUM `medicacion_ubicaciones.tipo` + `ampulario`, columna `nombre` y las cuatro ubicaciones de ampulario, §2.13; los «no repite» de los tests llevan `medicacion_ubicaciones.nombre` en `COLUMNAS_V57`). Antes **v63_avisos_chat_todos** (`users.avisos_chat_todos` TINYINT NOT NULL DEFAULT 0; la enciende a fjtamayo solo al crear la columna, §2.12 «Push»). Antes **v62_comprobaciones_fin** (`asignaciones_libres.comprobaciones_fin` JSON NULL, §3.3: «Al dejar la ambulancia»). Antes **v61_trabajos_encadenados** (`asignaciones_libres.tramo_de` y `trabajos.trabajo_padre_id`, con índice y FK `ON DELETE SET NULL`, §6.1). Antes **v60_medicacion** (catálogo, ubicaciones, lotes y movimientos de medicación; solo crea tablas, catálogo y ubicaciones, §2.13). Antes **v59_reposicion_descartar** (marca «descartado» en el gasto y en las faltas, §2.11). Antes **v58_anonimizacion** (`users`: `baja_at`, `aviso_anonimizar_at`, `conservar_hasta`, `anonimizado_at`, y asegura `ultimo_acceso_at` por si llega antes que la v57; §6.5). Antes, **v57_sesiones_accesos** (`users.ultimo_acceso_at` y `refresh_tokens.rotado_a`, §2.4 «Sesiones robadas»). Antes **v55_permisos_bd** (permisos en BD, §6.4; la v54 y la v56 se aplican desde la tanda 2 del 2026-12-08, §5; antes v53_chat, tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
+Última migración: **v67_gasto_durante_servicio** (`medicamentos.es_suero` + `asignacion_gasto_tandas` + `asignacion_medicacion`, §2.10; los «no repite» llevan `medicamentos.es_suero` en `COLUMNAS_V57`/`V58`). Antes **v66_ropa** (`ropa_prendas` + `ropa_movimientos`: ropa por prenda y talla, solo crea tablas, §2.14). Antes **v65_coordinador_como_conductor** (`trabajos.coordinador_como_conductor`, solo el rótulo). Antes **v64_ampularios** (ENUM `medicacion_ubicaciones.tipo` + `ampulario`, columna `nombre` y las cuatro ubicaciones de ampulario, §2.13; los «no repite» de los tests llevan `medicacion_ubicaciones.nombre` en `COLUMNAS_V57`). Antes **v63_avisos_chat_todos** (`users.avisos_chat_todos` TINYINT NOT NULL DEFAULT 0; la enciende a fjtamayo solo al crear la columna, §2.12 «Push»). Antes **v62_comprobaciones_fin** (`asignaciones_libres.comprobaciones_fin` JSON NULL, §3.3: «Al dejar la ambulancia»). Antes **v61_trabajos_encadenados** (`asignaciones_libres.tramo_de` y `trabajos.trabajo_padre_id`, con índice y FK `ON DELETE SET NULL`, §6.1). Antes **v60_medicacion** (catálogo, ubicaciones, lotes y movimientos de medicación; solo crea tablas, catálogo y ubicaciones, §2.13). Antes **v59_reposicion_descartar** (marca «descartado» en el gasto y en las faltas, §2.11). Antes **v58_anonimizacion** (`users`: `baja_at`, `aviso_anonimizar_at`, `conservar_hasta`, `anonimizado_at`, y asegura `ultimo_acceso_at` por si llega antes que la v57; §6.5). Antes, **v57_sesiones_accesos** (`users.ultimo_acceso_at` y `refresh_tokens.rotado_a`, §2.4 «Sesiones robadas»). Antes **v55_permisos_bd** (permisos en BD, §6.4; la v54 y la v56 se aplican desde la tanda 2 del 2026-12-08, §5; antes v53_chat, tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
 y no existe en el código.)
 
@@ -2638,6 +2683,7 @@ nombre crudo para los roles creados a mano. Lo usan `RolBadge` y `UserForm`.
 | Activar / fotos de inicio / finalizar | sí (cualquiera de ellos) | **no** | sí |
 | Subir evidencias (`ownership` incluido) | sí | **no** | sí |
 | Registrar incidencia desde la asignación | sí (la incidencia queda a su nombre) | **no** | sí (`manage_incidencias`; atribuye al principal o a quien elija) |
+| Apuntar material gastado y medicación durante el servicio, corregir un texto, quitar una medicación (v67, §2.10) | sí | **sí** | sí |
 
 La regla vive en `rolEnAsignacion` (backend); el frontend solo esconde
 botones (`mi_rol` en el listado, `rolEnAsignacion` del util en el detalle).
@@ -3664,6 +3710,7 @@ v25» al final de esta sección.
 | Su ambulancia entera (estado, horas, km, progreso de fotos) | sí | sí | — | — |
 | Las demás ambulancias | **solo cuál es y quién va** | **solo cuál es y quién va** | todo (D2) | todo |
 | Operar una ambulancia (activar, fotos, llegada, finalizar) | la suya | no | no, salvo que además sea su responsable o gestión | todas |
+| Ver el material gastado de cada ambulancia (v67, §2.10) | el de la suya | el de la suya | **sí, solo ver** (apunta solo en la ambulancia en la que va) | sí |
 | Cerrar el trabajo (`POST /:id/cerrar`) | no | no | **sí**, sin ambulancias abiertas (D3) | sí |
 | Crear / editar / borrar el trabajo, añadir ambulancias | no | no | no | sí (admin o gestor) |
 
@@ -4396,7 +4443,7 @@ El `personal` de las asignaciones es el EQUIPO de la ambulancia: en BD sigue `pe
 | La ropa (tallas, stock, entregas) | `TALLAS_ROPA`/`TIPOS_MOV_ROPA` en los **dos** `constants.js` (espejo en `scripts/espejos.test.mjs`) **y** el ENUM de la v66 (una talla nueva = migración `MODIFY COLUMN` + las dos constantes) → `controllers/ropa.controller.js` → rutas en `almacen.routes.js` (+ `ACCESO` `oculta`) → `almacen.service` (`ropa*`) + `utils/ropa.js` → `RopaAlmacen`/`HistorialRopa`/`FormulariosRopa` → `Almacen.jsx`; acciones en `ACTION_LABEL`. §2.14 |
 | El almacén (quién lo ve, cómo se calcula el stock, la importación) | `routes/almacen.routes.js` (`ocultarSinPermiso`) + `FLAG_PERMISO` de `features.controller` + `lazy()` en `App.jsx` y `Almacen-*.js` en `globIgnores` de `vite.config.js` + rutas `oculta` en `autorizacion-rutas.test.js` → `controllers/almacen.controller.js` (`STOCK_LOTES`/`COLUMNAS_PRODUCTO`: el stock es la suma de movimientos; `bloquearLote` para las salidas y el recuento) → `services/almacen.service.js` → `pages/almacen/Almacen.jsx` + `components/almacen/FormulariosAlmacen.jsx` + `utils/almacen.js` (avisos, filtros, `CADUCA_PRONTO_DIAS`). Importación: `services/importacionAlmacen.service.js` + `scripts/importar-almacen.js`. Acciones en `ACTION_LABEL` de `AdminPanel` (§2.10) |
 | Qué cuenta como «gasto de material» (pantalla Reposición) | `backend/src/utils/gastoMaterial.js` (`huboGastoMaterial`) → `finalizarAsignacion` guarda `gasto_material` → `reposicion.controller` (lista, contador) → `Reposicion.jsx` y contador de `Sidebar.jsx`. Añadir el texto real al test `gastoMaterial.test.js`. Los cierres ya guardados no se reclasifican solos (§2.11) |
-| El material gastado al cerrar una asignación | `components/asignaciones/MaterialGastado.jsx` + `utils/materialGastado.js` (buscador, `textoMaterial` del resumen) → `asignacionesService.finalizar` (`material_usado` + `material_items`) y `catalogoMaterial` → `finalizarAsignacion` + `catalogoMaterial` de `asignaciones.controller` → `services/materialGastado.service.js` (validación, texto montado en el servidor) → tabla `asignacion_material` (v45). El formato del texto está en los dos lados. No toca `material_movimientos` (§2.10 «Consumo en el cierre») |
+| El material gastado (durante el servicio y al cerrar) | `utils/gastoServicio.js` + `utils/colaGasto.js` + `hooks/useGastoAsignacion.js` → `GastoTanda`/`TandasGasto`/`TarjetaGasto`/`PasoMaterialCierre` (+ `trabajos/GastoTrabajo.jsx`) → `asignacionesService.{gasto,medicacionDisponible,corregirTandaGasto,quitarMedicacionGasto,finalizar}` → `gastoServicio.controller.js` + `finalizarAsignacion` → `services/gastoServicio.service.js` (permisos, lotes) y `utils/gastoTexto.utils.js` (**el texto del cierre, espejo en el front**, `scripts/espejos.test.mjs`) → tablas v67 + `medicacion_movimientos` (`uso`/`ajuste`). Ruta nueva → `ACCESO` de `autorizacion-rutas.test.js`. §2.10 «Gasto durante el servicio» |
 | Qué se purga en la retención | `CONDICION_PURGA` de `retencion.service.js`: la usan a la vez la búsqueda de candidatas y la de meses a archivar. Tocar una y no la otra deja meses purgados sin archivar. Desde v33 excluye las cerradas de un trabajo **sin cerrar** (se quedaría pendiente de cierre para siempre, sin ambulancias que cerrar), y `purgarUna` se lleva el trabajo cerrado o borrado con su última ambulancia (`DELETE … NOT EXISTS`, tras borrar la asignación). El informe mensual no cambia: cuenta por asignación y las de un trabajo entran solas (`docs/BACKUPS.md` §8) |
 | Cron de activación | `server.js` (`autoActivar`). Las asignaciones se activan **una a una** para poder avisar de cada una, y si tienen trabajo se sincroniza el padre (con su propio `catch`: un fallo ahí no deja sin activar al resto). Los trabajos no arrancan por reloj: su estado lo deriva el de sus ambulancias. En el mismo tick, después de activar, corre `vigilancia.revisarAsignacionesSinIniciar()` — ese orden es a propósito: son las mismas filas, y así el aviso mira el estado ya actualizado y no el del minuto anterior |
 | Cuándo una foto de inicio cuenta como «subida tarde» | `FOTOS_INICIO_TARDE_MINUTOS` en backend `config/constants.js` (sin espejo en el frontend: le llega `umbral_min`). Lógica en `asignaciones.controller` (`marcarFotosInicioTarde` para la ficha **y** la subconsulta de `listAsignaciones`, con el mismo corte) → `AsignacionDetalle` (aviso + marca por miniatura) y `AsignacionList` (badge), solo para gestión. §6.1 |

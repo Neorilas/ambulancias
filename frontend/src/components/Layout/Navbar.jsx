@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import { leerTema, cambiarTema } from '../../utils/tema.js';
+import ConfirmDialog from '../common/ConfirmDialog.jsx';
+import { contarPendientes, borrarCola } from '../../utils/colaGasto.js';
 
 const ES_PRE = import.meta.env.VITE_APP_ENV === 'pre';
 
@@ -14,10 +16,21 @@ export default function Navbar({ onMenuToggle }) {
   const [tema, setTema] = useState(leerTema);
   const oscuro = tema === 'oscuro';
 
-  const handleLogout = async () => {
+  // Tandas de material gastado sin enviar (v67): se avisa antes de salir,
+  // porque al cerrar sesión se pierden (la cola es de este usuario).
+  const [avisoPendientes, setAvisoPendientes] = useState(0);
+  const salir = async () => {
+    const id = user?.id;
+    setAvisoPendientes(0);
     await logout();
+    borrarCola(id);
     notify.success('Sesión cerrada');
     navigate('/login');
+  };
+  const handleLogout = () => {
+    const n = contarPendientes(user?.id);
+    if (n > 0) setAvisoPendientes(n);
+    else salir();
   };
 
   const initials = user
@@ -25,6 +38,7 @@ export default function Navbar({ onMenuToggle }) {
     : '?';
 
   return (
+    <>
     <header className="bg-primary-600 text-white shadow-lg sticky top-0 z-30 safe-top safe-x">
       <div className="flex items-center h-12 px-4 gap-3">
         {/* Hamburger (móvil) */}
@@ -129,5 +143,16 @@ export default function Navbar({ onMenuToggle }) {
         </div>
       </div>
     </header>
+    <ConfirmDialog
+        isOpen={avisoPendientes > 0}
+        onClose={() => setAvisoPendientes(0)}
+        onConfirm={salir}
+        title="Hay material sin enviar"
+        message={`Tienes ${avisoPendientes === 1 ? 'una tanda' : `${avisoPendientes} tandas`} de material gastado guardada${avisoPendientes === 1 ? '' : 's'} en el móvil sin enviar. Si cierras sesión, se perderán. Espera a tener conexión para que se envíen.`}
+        confirmText="Cerrar sesión igual"
+        cancelText="Esperar"
+        danger
+      />
+    </>
   );
 }
