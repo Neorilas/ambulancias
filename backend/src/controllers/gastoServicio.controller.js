@@ -158,6 +158,7 @@ async function postTanda(req, res, next) {
       // Doble envío simultáneo con el mismo cliente_id: el otro ganó
       if (err?.code === 'ER_DUP_ENTRY' && t.cliente_id) {
         const otro = await tandaDeCliente(asig.id, t.cliente_id);
+        if (otro == null) throw err; // el duplicado era de otra clave
         return success(res, { ...(await respuesta(asig, req.user)), tanda_id: otro, ya_registrada: true }, 'Ya estaba apuntado');
       }
       throw err;
@@ -196,21 +197,36 @@ async function putTanda(req, res, next) {
     const material = req.body.material.trim();
     if (material.length > S.MAX_TEXTO) return error(res, `El material no puede pasar de ${S.MAX_TEXTO} caracteres`, 400);
 
-    const [filas] = await query(
-      `SELECT g.id, g.material,
-              (SELECT COUNT(*) FROM asignacion_medicacion am WHERE am.tanda_id = g.id AND am.quitada_at IS NULL) AS n_med
-         FROM asignacion_gasto_tandas g WHERE g.id = ? AND g.asignacion_id = ?`,
-      [req.params.tandaId, asig.id]
-    );
-    const tanda = filas[0];
-    if (!tanda) return notFound(res, 'Tanda');
-    if (!material && !Number(tanda.n_med)) {
-      return error(res, 'Escribe el material gastado: la tanda no lleva medicación', 400);
+    // En transacción y con la asignación bloqueada, como el DELETE: un PUT que
+    // coincida con «Finalizar» no puede cambiar el texto después de que el
+    // cierre haya montado `material_usado` con él.
+    let tanda = null;
+    try {
+      await transaction(async (conn) => {
+        const [fa] = await conn.query('SELECT estado, inicio_real_at FROM asignaciones_libres WHERE id = ? FOR UPDATE', [asig.id]);
+        const cerradaAhora = fa[0] && S.motivoCerrada({ ...asig, ...fa[0] });
+        if (cerradaAhora) throw new FichajeRechazado(409, cerradaAhora);
+        const [filas] = await conn.query(
+          `SELECT g.id, g.material,
+                  (SELECT COUNT(*) FROM asignacion_medicacion am WHERE am.tanda_id = g.id AND am.quitada_at IS NULL) AS n_med
+             FROM asignacion_gasto_tandas g WHERE g.id = ? AND g.asignacion_id = ? FOR UPDATE OF g`,
+          [req.params.tandaId, asig.id]
+        );
+        tanda = filas[0] || null;
+        if (!tanda) return;
+        if (!material && !Number(tanda.n_med)) {
+          throw new FichajeRechazado(400, 'Escribe el material gastado: la tanda no lleva medicación');
+        }
+        await conn.query(
+          'UPDATE asignacion_gasto_tandas SET material = ?, editado_at = ?, editado_por = ? WHERE id = ?',
+          [material || null, ahora(), req.user.id, tanda.id]
+        );
+      });
+    } catch (err) {
+      if (err instanceof FichajeRechazado) return error(res, err.message, err.status);
+      throw err;
     }
-    await query(
-      'UPDATE asignacion_gasto_tandas SET material = ?, editado_at = ?, editado_por = ? WHERE id = ?',
-      [material || null, ahora(), req.user.id, tanda.id]
-    );
+    if (!tanda) return notFound(res, 'Tanda');
     logAudit({
       userId: req.user.id, userInfo: req.user.username,
       action: 'gasto_texto_corregido', entityType: 'asignacion', entityId: asig.id,

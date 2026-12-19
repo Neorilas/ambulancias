@@ -81,17 +81,18 @@ describe('colaGasto', () => {
     expect(pendientesDe(1, 5)).toHaveLength(1);
   });
 
-  it('solo la asignación pedida; dos llamadas a la vez comparten la pasada', async () => {
+  it('solo la asignación pedida; una llamada durante otra pasada hace la suya después', async () => {
     encolar(1, tanda({ asignacion_id: 7 }));
     encolar(1, tanda());
     let soltar;
-    api.post.mockImplementation(() => new Promise(r => { soltar = r; }));
+    api.post.mockImplementationOnce(() => new Promise(r => { soltar = r; })).mockResolvedValue({ data: {} });
     const p1 = enviarPendientes(1, { asignacionId: 5 });
+    encolar(1, tanda({ material: 'nueva' })); // la primera pasada ya leyó la cola
     const p2 = enviarPendientes(1, { asignacionId: 5 });
-    expect(p1).toBe(p2);
-    await Promise.resolve();
     soltar({ data: {} });
-    expect(await p1).toEqual({ enviadas: 1, pendientes: 1, rechazadas: 0 });
+    expect(await p1).toEqual({ enviadas: 1, pendientes: 2, rechazadas: 0 });
+    expect(await p2).toEqual({ enviadas: 1, pendientes: 1, rechazadas: 0 });
+    expect(api.post).toHaveBeenCalledTimes(2);
     expect(pendientesDe(1, 7)).toHaveLength(1);
   });
 

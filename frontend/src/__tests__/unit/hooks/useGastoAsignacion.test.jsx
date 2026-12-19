@@ -11,7 +11,7 @@ vi.mock('../../../services/api.js', () => ({ default: { post: vi.fn() } }));
 import api from '../../../services/api.js';
 import { asignacionesService as S } from '../../../services/asignaciones.service.js';
 import { setItem } from '../../../utils/sessionStorage.js';
-import { encolar, pendientesDe, guardarMedicacion, _reiniciar } from '../../../utils/colaGasto.js';
+import { encolar, pendientesDe, guardarMedicacion, enviarPendientes, _reiniciar } from '../../../utils/colaGasto.js';
 import useGastoAsignacion, { MSG_SIN_CONEXION } from '../../../hooks/useGastoAsignacion.js';
 
 const GASTO = { tandas: [{ id: 1 }], abierta: true, puede_apuntar: true };
@@ -72,7 +72,7 @@ describe('useGastoAsignacion', () => {
     let r;
     await act(async () => { r = await result.current.guardarTanda({ material: 'gasas' }); });
     expect(r.enviadas).toBe(1);
-    expect(S.gasto).toHaveBeenCalledTimes(2);
+    expect(S.gasto.mock.calls.length).toBeGreaterThanOrEqual(2);
 
     api.post.mockRejectedValueOnce(sinRed());
     await act(async () => { r = await result.current.guardarTanda({ material: 'vendas', momento: 'cierre' }); });
@@ -88,6 +88,19 @@ describe('useGastoAsignacion', () => {
     const e = encolar(9, { asignacion_id: 5, material: 'x' });
     act(() => result.current.descartar(e.cliente_id));
     expect(result.current.pendientes).toHaveLength(0);
+  });
+
+  it('si la cola se vacía sola en segundo plano, recarga lo del servidor', async () => {
+    encolar(9, { asignacion_id: 5, material: 'a' });
+    api.post.mockRejectedValueOnce(sinRed());
+    const { result } = renderHook(() => useGastoAsignacion(5));
+    await waitFor(() => expect(result.current.estado).toBe('ok'));
+    expect(result.current.pendientes).toHaveLength(1);
+    const antes = S.gasto.mock.calls.length;
+    api.post.mockResolvedValueOnce({ data: {} });
+    await act(async () => { await enviarPendientes(9); });
+    expect(result.current.pendientes).toHaveLength(0);
+    await waitFor(() => expect(S.gasto.mock.calls.length).toBe(antes + 1));
   });
 
   it('corregir y quitar necesitan red', async () => {

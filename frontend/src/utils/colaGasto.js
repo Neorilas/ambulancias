@@ -122,11 +122,13 @@ let enCurso = null;
 
 /**
  * Manda lo pendiente, en orden (de una asignación si se dice). Una sola
- * pasada a la vez: dos llamadas seguidas comparten la misma promesa.
+ * pasada a la vez: si ya hay una, esta espera a que acabe y hace la suya
+ * (la otra leyó la cola antes: una tanda recién encolada no iba en ella).
  * @returns {Promise<{ enviadas:number, pendientes:number, rechazadas:number }>}
  */
-export function enviarPendientes(userId, { asignacionId = null, enviar = enviarPorDefecto } = {}) {
-  if (enCurso) return enCurso;
+export function enviarPendientes(userId, opciones = {}) {
+  if (enCurso) return enCurso.catch(() => {}).then(() => enviarPendientes(userId, opciones));
+  const { asignacionId = null, enviar = enviarPorDefecto } = opciones;
   enCurso = (async () => {
     let enviadas = 0;
     for (const e of leer(userId)) {

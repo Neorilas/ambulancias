@@ -1090,13 +1090,22 @@ añadir más. Plan y maquetas aprobados el 2026-12-19 (fuera de git:
 - **Trampas:** (1) Concurrencia: orden de bloqueo **fila de la asignación
   (`FOR UPDATE`) y luego los lotes por id**; finalizar relee las tandas con
   `FOR SHARE` ya con la asignación bloqueada: si alguien apuntó entre la
-  revisión y «Finalizar» da 409 y la pantalla vuelve al paso. (2) La
+  revisión y «Finalizar» da 409 y la pantalla vuelve al paso. Corregir el
+  texto (PUT) y quitar (DELETE) también bloquean la asignación y rehacen la
+  comprobación dentro. `bloquearLoteMed` suma con `FOR SHARE` (lectura
+  actual): con dos lotes en una tanda, la foto de REPEATABLE READ no veía el
+  `uso` de otra transacción y el stock podía quedar negativo. (2) La
   pregunta No/Sí se enseña mientras carga: si había tandas y se pulsa «No»,
   el backend da 409 (`num_tandas_gasto` en `getAsignacionCompleta`). (3) PWA
   vieja con tandas y sin `gasto_revisado` → 400 «actualiza la app».
   (4) `apuntado_at` del móvil solo se acepta entre el inicio real y ahora +
   5 min; si no, la hora de llegada. (5) `useGastoAsignacion` lee el usuario
-  del almacenamiento, no de `useAuth` (mismo usuario que la cola).
+  del almacenamiento, no de `useAuth` (mismo usuario que la cola), y recarga
+  si la cola baja sola (reintento en segundo plano). (6) Una llamada a
+  `enviarPendientes` durante otra pasada espera y hace la suya: la otra leyó
+  la cola antes. (7) Hueco conocido: una PWA anterior a v14 que cierra sin
+  `gasto_revisado` mientras alguien apunta por primera vez puede dejar ese
+  `uso` fuera de `material_usado` (el stock sí está bien).
 - **Pantallas:** `TarjetaGasto` en `AsignacionDetalle` (en curso y cerrada,
   «Revisado y cerrado por X»; oculta el bloque viejo de `material_usado` si
   hay tandas); en `TrabajoDetail`, `GastoAmbulancia` bajo cada ambulancia y

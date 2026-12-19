@@ -59,12 +59,21 @@ export default function useGastoAsignacion(asignacionId, { conMedicacion = false
     if (conMedicacion) cargarMedicacion();
   }, [activo, asignacionId, userId, conMedicacion, cargar, cargarMedicacion]);
 
+  // Si la cola se vacía sola (reintento en segundo plano), lo enviado ya está
+  // en el servidor: se recarga, o el cierre volvería a preguntar «¿Has gastado
+  // material?» sin enseñar la tanda recién llegada.
+  const nPendientes = useRef(pendientes.length);
   useEffect(() => {
-    const refrescar = () => setPendientes(pendientesDe(userId, asignacionId));
+    const refrescar = () => {
+      const p = pendientesDe(userId, asignacionId);
+      if (p.length < nPendientes.current && activo && asignacionId) cargar();
+      nPendientes.current = p.length;
+      setPendientes(p);
+    };
     refrescar();
     window.addEventListener(EVENTO_COLA_GASTO, refrescar);
     return () => window.removeEventListener(EVENTO_COLA_GASTO, refrescar);
-  }, [userId, asignacionId]);
+  }, [userId, asignacionId, activo, cargar]);
 
   /** Mete la tanda en la cola e intenta mandarla. Devuelve el resumen del envío. */
   const guardarTanda = useCallback(async ({ material, medicacion: lineas = [], momento = 'servicio' }) => {

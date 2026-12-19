@@ -168,6 +168,12 @@ describe('gastoServicio.controller', () => {
       expect(res._json.data).toEqual(expect.objectContaining({ tanda_id: 60, ya_registrada: true }));
     });
 
+    it('un duplicado que no es de este cliente_id sigue a next', async () => {
+      query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[]]);
+      transaction.mockRejectedValueOnce(Object.assign(new Error('dup'), { code: 'ER_DUP_ENTRY' }));
+      await expect(llamar(ctrl.postTanda, { body: { cliente_id: UUID, material: 'gasas' } })).rejects.toThrow('dup');
+    });
+
     it('otro error de la BD sigue a next', async () => {
       transaction.mockRejectedValueOnce(new Error('caída'));
       await expect(llamar(ctrl.postTanda, { body: { material: 'gasas' } })).rejects.toThrow('caída');
@@ -180,22 +186,25 @@ describe('gastoServicio.controller', () => {
       expect((await llamar(ctrl.putTanda, { params: { id: '1', tandaId: '5' }, body: { material: 'a' } })).statusCode).toBe(409);
       expect((await llamar(ctrl.putTanda, { params: { id: '1', tandaId: '5' }, body: {} })).statusCode).toBe(400);
       expect((await llamar(ctrl.putTanda, { params: { id: '1', tandaId: '5' }, body: { material: 'x'.repeat(2001) } })).statusCode).toBe(400);
-      query.mockResolvedValueOnce([[]]);
+      query.mockResolvedValueOnce([[{ estado: 'activa', inicio_real_at: new Date() }]]).mockResolvedValueOnce([[]]);
       expect((await llamar(ctrl.putTanda, { params: { id: '1', tandaId: '5' }, body: { material: 'a' } })).statusCode).toBe(404);
+      // finalizada mientras se corregía: 409 dentro de la transacción
+      query.mockResolvedValueOnce([[{ estado: 'finalizada', inicio_real_at: new Date() }]]);
+      expect((await llamar(ctrl.putTanda, { params: { id: '1', tandaId: '5' }, body: { material: 'a' } })).statusCode).toBe(409);
     });
 
     it('vaciar el texto solo si la tanda lleva medicación', async () => {
-      query.mockResolvedValueOnce([[{ id: 5, material: 'gasas', n_med: 0 }]]);
+      query.mockResolvedValueOnce([[{ estado: 'activa', inicio_real_at: new Date() }]]).mockResolvedValueOnce([[{ id: 5, material: 'gasas', n_med: 0 }]]);
       expect((await llamar(ctrl.putTanda, { params: { id: '1', tandaId: '5' }, body: { material: '' } })).statusCode).toBe(400);
-      query.mockResolvedValueOnce([[{ id: 5, material: 'gasas', n_med: 1 }]]).mockResolvedValueOnce([{}]);
+      query.mockResolvedValueOnce([[{ estado: 'activa', inicio_real_at: new Date() }]]).mockResolvedValueOnce([[{ id: 5, material: 'gasas', n_med: 1 }]]).mockResolvedValueOnce([{}]);
       expect((await llamar(ctrl.putTanda, { params: { id: '1', tandaId: '5' }, body: { material: '' } })).statusCode).toBe(200);
     });
 
     it('cualquiera de la ambulancia corrige, y queda auditado con el antes y el después', async () => {
-      query.mockResolvedValueOnce([[{ id: 5, material: 'gasas', n_med: 0 }]]).mockResolvedValueOnce([{}]);
+      query.mockResolvedValueOnce([[{ estado: 'activa', inicio_real_at: new Date() }]]).mockResolvedValueOnce([[{ id: 5, material: 'gasas', n_med: 0 }]]).mockResolvedValueOnce([{}]);
       const res = await llamar(ctrl.putTanda, { user: tec(2), params: { id: '1', tandaId: '5' }, body: { material: ' 3 gasas ' } });
       expect(res.statusCode).toBe(200);
-      expect(query.mock.calls[1][1]).toEqual(['3 gasas', expect.any(Date), 2, 5]);
+      expect(query.mock.calls[2][1]).toEqual(['3 gasas', expect.any(Date), 2, 5]);
       expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
         action: 'gasto_texto_corregido', details: { tanda_id: 5, antes: 'gasas', despues: '3 gasas' },
       }));
