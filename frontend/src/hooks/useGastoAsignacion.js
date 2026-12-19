@@ -28,7 +28,8 @@ export default function useGastoAsignacion(asignacionId, { conMedicacion = false
   const [pendientes, setPendientes] = useState(() => pendientesDe(userId, asignacionId));
   const [medicacion, setMedicacion] = useState(null);
   const vivo = useRef(true);
-  useEffect(() => () => { vivo.current = false; }, []);
+  // Se reactiva al montar: StrictMode (dev) monta, desmonta y vuelve a montar
+  useEffect(() => { vivo.current = true; return () => { vivo.current = false; }; }, []);
 
   const cargar = useCallback(async () => {
     try {

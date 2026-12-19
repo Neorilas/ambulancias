@@ -1101,7 +1101,9 @@ añadir más. Plan y maquetas aprobados el 2026-12-19 (fuera de git:
   (4) `apuntado_at` del móvil solo se acepta entre el inicio real y ahora +
   5 min; si no, la hora de llegada. (5) `useGastoAsignacion` lee el usuario
   del almacenamiento, no de `useAuth` (mismo usuario que la cola), y recarga
-  si la cola baja sola (reintento en segundo plano). (6) Una llamada a
+  si la cola baja sola (reintento en segundo plano); su `vivo` se reactiva al
+  montar (StrictMode de dev desmonta y vuelve a montar: sin eso la tarjeta no
+  salía nunca en local). (6) Una llamada a
   `enviarPendientes` durante otra pasada espera y hace la suya: la otra leyó
   la cola antes. (7) Hueco conocido: una PWA anterior a v14 que cierra sin
   `gasto_revisado` mientras alguien apunta por primera vez puede dejar ese
