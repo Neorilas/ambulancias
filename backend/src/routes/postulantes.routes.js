@@ -16,7 +16,7 @@ const ctrl    = require('../controllers/postulantes.controller');
 const { authenticate } = require('../middleware/auth.middleware');
 const { ocultarSinPermiso } = require('../middleware/roles.middleware');
 const { handleValidation } = require('../middleware/validate.middleware');
-const { PERMISSIONS, POSTULANTE_ESTADOS } = require('../config/constants');
+const { PERMISSIONS, POSTULANTE_ESTADOS, POSTULANTE_PERFILES } = require('../config/constants');
 
 const router = express.Router();
 
@@ -30,6 +30,7 @@ router.post('/buzon/revisar', ctrl.revisarBuzon);
 router.get('/', [
   q('q').optional().isString().isLength({ max: 100 }).withMessage('Búsqueda demasiado larga'),
   q('estado').optional().isIn([...POSTULANTE_ESTADOS, 'anonimizado']).withMessage('Estado no válido'),
+  q('perfil').optional().isIn([...POSTULANTE_PERFILES, 'sin']).withMessage('Perfil no válido'),
   q('page').optional().isInt({ min: 1 }).withMessage('Página no válida'),
   handleValidation,
 ], ctrl.listPostulantes);
@@ -50,7 +51,7 @@ router.get('/:id/adjuntos/:adjuntoId/descarga', [
 ], ctrl.downloadAdjunto);
 router.post('/:id/correcciones', [
   id,
-  body('campo').isIn(['nombre', 'email', 'telefono', 'otro']).withMessage('Campo no válido'),
+  body('campo').isIn(['nombre', 'email', 'telefono', 'perfil', 'carnet', 'otro']).withMessage('Campo no válido'),
   body('valor_correcto').optional({ nullable: true }).isString().isLength({ max: 255 }).withMessage('Valor correcto demasiado largo'),
   body('motivo').isString().trim().isLength({ min: 1, max: 1000 }).withMessage('Explica por qué está mal (máx. 1000 caracteres)'),
   handleValidation,

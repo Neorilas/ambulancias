@@ -42,8 +42,36 @@ export function textoAdjuntosDescartados(n) {
 
 /** Cómo se llama cada campo en los avisos de datos mal sacados. */
 export const CAMPO_CORRECCION_LABELS = {
-  nombre: 'Nombre', email: 'Email', telefono: 'Teléfono', otro: 'Otro dato',
+  nombre: 'Nombre', email: 'Email', telefono: 'Teléfono', perfil: 'Perfil', carnet: 'Carnet de conducir', otro: 'Otro dato',
 };
+
+/** Color de la etiqueta de cada perfil (v72); sin clasificar va en gris. */
+export const POSTULANTE_PERFIL_COLORS = {
+  tes:        'badge-blue',
+  enfermeria: 'badge-green',
+  medicina:   'badge-yellow',
+};
+
+/** Lo que hay en el filtro de perfil, además de los perfiles: los que no se pudieron clasificar. */
+export const FILTRO_SIN_PERFIL = 'sin';
+
+/**
+ * Las etiquetas de carnet de un postulante: una por tipo («B», «C1»…),
+ * «Carnet» si lo tiene sin decir cuál, «Sin carnet» si dice que no y nada
+ * si el CV no habla del carnet.
+ */
+export function etiquetasCarnet(p) {
+  if (p?.carnet === null || p?.carnet === undefined) return [];
+  if (Number(p.carnet) === 0) return ['Sin carnet'];
+  const tipos = String(p.carnet_tipos || '').split(',').map(t => t.trim()).filter(Boolean);
+  return tipos.length ? tipos : ['Carnet'];
+}
+
+/** El carnet como texto para «La app sacó…» (igual que `valor_extraido` en el backend). */
+export function carnetComoTexto(p) {
+  if (p?.carnet === null || p?.carnet === undefined) return '';
+  return Number(p.carnet) === 0 ? 'no' : (p.carnet_tipos || 'sí');
+}
 
 /** De dónde salió un dato de contacto (columnas `*_origen`, MAPA_CODIGO.md §2.16). */
 export const ORIGEN_DATO_LABELS = {

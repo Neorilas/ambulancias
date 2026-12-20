@@ -4,9 +4,11 @@
  * editable, estado, notas, el texto del correo, los CV para descargar y
  * «Anonimizar ahora».
  *
- * La vista previa del CV (solo PDF) va al lado de los datos en escritorio y
- * debajo en móvil (VistaPreviaPdf, pdf.js en canvas). «No es correcto» apunta
- * un dato mal sacado (FormularioCorreccion).
+ * La vista previa del CV (solo PDF) se abre ARRIBA de la ficha y a todo su
+ * ancho (VistaPreviaPdf, pdf.js en canvas, con zoom): al lado se leía mal.
+ * «No es correcto» apunta un dato mal sacado (FormularioCorreccion), también
+ * el perfil y el carnet (v72). El texto del correo se titula «Carta de
+ * presentación»: es lo que el candidato escribe al mandar el CV.
  *
  * El cuerpo se pinta SIEMPRE como texto (`<pre>`, escapado por React): nunca
  * HTML del correo ni enlaces clicables. Los CV se descargan por el servicio
@@ -14,16 +16,17 @@
  * lectura.
  */
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Modal from '../common/Modal.jsx';
 import ConfirmDialog from '../common/ConfirmDialog.jsx';
 import { PageLoading } from '../common/LoadingSpinner.jsx';
 import VistaPreviaPdf from './VistaPreviaPdf.jsx';
 import FormularioCorreccion from './FormularioCorreccion.jsx';
+import EtiquetasPostulante from './EtiquetasPostulante.jsx';
 import { postulantesService } from '../../services/postulantes.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
-import { POSTULANTE_ESTADOS, POSTULANTE_ESTADO_LABELS } from '../../utils/constants.js';
-import { POSTULANTE_ESTADO_COLORS, CAMPO_CORRECCION_LABELS, ORIGEN_DATO_LABELS, textoAdjuntosDescartados } from '../../utils/postulantes.js';
+import { POSTULANTE_ESTADOS, POSTULANTE_ESTADO_LABELS, POSTULANTE_PERFIL_LABELS } from '../../utils/constants.js';
+import { POSTULANTE_ESTADO_COLORS, CAMPO_CORRECCION_LABELS, ORIGEN_DATO_LABELS, textoAdjuntosDescartados, carnetComoTexto } from '../../utils/postulantes.js';
 import { fmtTamano } from '../../utils/facturas.js';
 import { formatDateTime } from '../../utils/dateUtils.js';
 
@@ -46,6 +49,10 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
   const [descargando, setDescargando] = useState(null);
   const [vista, setVista] = useState(null);             // adjunto PDF que se está viendo
   const [corrigiendo, setCorrigiendo] = useState(null); // campo del formulario «No es correcto»
+  const arriba = useRef(null);
+
+  // Al abrir la vista previa, se sube a ella: va arriba de la ficha
+  useEffect(() => { if (vista) arriba.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); }, [vista]);
 
   const aplicar = useCallback((ficha) => {
     setP(ficha);
@@ -137,7 +144,11 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
           <button className="btn-secondary" onClick={cargar}>Reintentar</button>
         </div>
       ) : !p ? <PageLoading /> : (
-        <div className={vista ? 'lg:grid lg:grid-cols-2 lg:gap-6 space-y-5 lg:space-y-0 text-sm' : 'space-y-5 text-sm'}>
+        <div className="space-y-5 text-sm" ref={arriba}>
+         {vista && (
+           <VistaPreviaPdf key={vista.id} postulante={p} adjunto={vista} onCerrar={() => setVista(null)}
+             onDescargar={() => descargar(vista)} descargando={descargando === vista.id} />
+         )}
          <div className="space-y-5 min-w-0">
           {anonimo && (
             <p className="card p-3 text-neutral-600">
@@ -180,7 +191,9 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
               </div>
             )}
             {corrigiendo && (
-              <FormularioCorreccion campo={corrigiendo} valorActual={p[corrigiendo]} guardando={guardando}
+              <FormularioCorreccion campo={corrigiendo} guardando={guardando}
+                valorActual={corrigiendo === 'perfil' ? (POSTULANTE_PERFIL_LABELS[p.perfil] || 'Sin clasificar')
+                  : corrigiendo === 'carnet' ? carnetComoTexto(p) : p[corrigiendo]}
                 onGuardar={corregir} onCancelar={() => setCorrigiendo(null)} />
             )}
             <p className="text-neutral-500">
@@ -188,6 +201,27 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
               {p.remitente && p.remitente !== p.email ? ` · de ${p.remitente}` : ''}
             </p>
           </section>
+
+          {!anonimo && (
+            <section className="space-y-1" aria-label="Perfil y carnet de conducir">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <div>
+                  <span className="text-neutral-600">Perfil </span>
+                  <EtiquetasPostulante postulante={{ perfil: p.perfil }} />
+                  {p.perfil_origen && <span className="text-xs text-neutral-500"> · {ORIGEN_DATO_LABELS[p.perfil_origen]}</span>}
+                  {' '}<button type="button" className="text-xs text-bad-600 underline" onClick={() => setCorrigiendo('perfil')}>No es correcto</button>
+                </div>
+                <div>
+                  <span className="text-neutral-600">Carnet de conducir </span>
+                  {p.carnet === null || p.carnet === undefined
+                    ? <span className="text-neutral-500">no consta</span>
+                    : <EtiquetasPostulante postulante={{ carnet: p.carnet, carnet_tipos: p.carnet_tipos }} sinClasificar={false} />}
+                  {p.carnet_origen && <span className="text-xs text-neutral-500"> · {ORIGEN_DATO_LABELS[p.carnet_origen]}</span>}
+                  {' '}<button type="button" className="text-xs text-bad-600 underline" onClick={() => setCorrigiendo('carnet')}>No es correcto</button>
+                </div>
+              </div>
+            </section>
+          )}
 
           <section className="flex flex-wrap items-center gap-3" aria-label="Estado del postulante">
             <label className="flex items-center gap-2">
@@ -201,8 +235,9 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
           </section>
 
           {!anonimo && (
-            <section className="space-y-2" aria-label="Mensaje">
-              <h3 className="font-medium text-neutral-900">{p.asunto || '(sin asunto)'}</h3>
+            <section className="space-y-2" aria-label="Carta de presentación">
+              <h3 className="font-medium text-neutral-900">Carta de presentación</h3>
+              <p className="text-neutral-500">Asunto: <span className="text-neutral-700">{p.asunto || '(sin asunto)'}</span></p>
               {p.aviso === 'correo_demasiado_grande' && (
                 <p className="text-warn-700">Correo demasiado grande: ábrelo en el buzón.</p>
               )}
@@ -273,11 +308,6 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
             </div>
           )}
          </div>
-         {vista && (
-           <div className="min-w-0 lg:sticky lg:top-0 lg:self-start">
-             <VistaPreviaPdf key={vista.id} postulante={p} adjunto={vista} onCerrar={() => setVista(null)} />
-           </div>
-         )}
         </div>
       )}
 

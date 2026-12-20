@@ -175,7 +175,8 @@ const ACTION_LABEL = {
   ver_postulante:          'Abrió la ficha de un postulante',
   ver_cv:                  'Vio la vista previa de un CV',
   corregir_postulante:     'Apuntó un dato mal sacado de un postulante',
-  reextraer_postulante:    'Volvió a sacar los datos de contacto de los CV de un postulante',
+  reextraer_postulante:    'Volvió a sacar los datos (contacto, perfil y carnet) de los CV de un postulante',
+  reextraer_postulantes:   'Volvió a sacar los datos de todos los postulantes (script)',
   descargar_cv:            'Descargó un CV',
   anonimizar_postulante:   'Anonimizó un postulante a mano',
 };

@@ -2917,6 +2917,33 @@ const TODAS_LAS_MIGRACIONES = [
                     WHERE r.nombre = 'superadmin' AND p.nombre = 'ver_postulantes'`);
     },
   },
+  // Postulantes (§2.16): perfil (TES / enfermería / medicina) y carnet de
+  // conducir sacados del CV, con su origen como nombre/email/teléfono, y los
+  // dos campos nuevos en el ENUM de las correcciones. Solo añade columnas.
+  {
+    version: 72,
+    name: 'v72_postulantes_perfil',
+    description: 'Postulantes: perfil y carnet de conducir sacados del CV, y corregibles',
+    async run() {
+      const origen = "ENUM('cv','correo','manual') NULL DEFAULT NULL";
+      await ensureColumn('postulantes', 'perfil', `ALTER TABLE postulantes
+        ADD COLUMN perfil ENUM('tes','enfermeria','medicina') NULL DEFAULT NULL
+        COMMENT 'NULL = sin clasificar' AFTER telefono_origen`);
+      await ensureColumn('postulantes', 'perfil_origen', `ALTER TABLE postulantes
+        ADD COLUMN perfil_origen ${origen} COMMENT 'de dónde salió el perfil' AFTER perfil`);
+      await ensureColumn('postulantes', 'carnet', `ALTER TABLE postulantes
+        ADD COLUMN carnet TINYINT(1) NULL DEFAULT NULL COMMENT '1 tiene, 0 no tiene, NULL no consta' AFTER perfil_origen`);
+      await ensureColumn('postulantes', 'carnet_tipos', `ALTER TABLE postulantes
+        ADD COLUMN carnet_tipos VARCHAR(60) NULL DEFAULT NULL COMMENT 'B,C1,BTP… separados por comas' AFTER carnet`);
+      await ensureColumn('postulantes', 'carnet_origen', `ALTER TABLE postulantes
+        ADD COLUMN carnet_origen ${origen} COMMENT 'de dónde salió el carnet' AFTER carnet_tipos`);
+      await ensureIndex('postulantes', 'idx_postulante_perfil',
+        'ALTER TABLE postulantes ADD INDEX idx_postulante_perfil (perfil)');
+      // Ampliar un ENUM con valores nuevos al final no reescribe lo que hay.
+      await query(`ALTER TABLE postulante_correcciones
+        MODIFY COLUMN campo ENUM('nombre','email','telefono','otro','perfil','carnet') NOT NULL`);
+    },
+  },
 ];
 
 // Las ubicaciones de la v64, en el orden en que se crean (y se enseñan).

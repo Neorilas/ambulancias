@@ -16,8 +16,8 @@ const { ahora } = require('../utils/fecha.utils');
 const logger = require('../utils/logger.utils');
 const { logAudit } = require('./auditoria.service');
 const { haceMeses } = require('./limpiezaRegistros.service');
-const { POSTULANTE_ESTADOS, POSTULANTES_RETENCION_MESES } = require('../config/constants');
-const { datosDeCv } = require('../utils/extraccionCv.utils');
+const { POSTULANTE_ESTADOS, POSTULANTE_PERFILES, POSTULANTES_RETENCION_MESES } = require('../config/constants');
+const { datosDeCv, elegirPerfilCarnet, carnetEscrito } = require('../utils/extraccionCv.utils');
 const { textoDeAdjunto } = require('./textoCv.service');
 
 const POR_PAGINA = 20;
@@ -25,7 +25,7 @@ const TANDA = 200;
 const TANDAS_MAX = 50;
 
 const COLUMNAS = `p.id, p.nombre, p.email, p.telefono, p.asunto, p.recibido_at, p.estado,
-  p.anonimizado_at, p.adjuntos_descartados, p.aviso,
+  p.anonimizado_at, p.adjuntos_descartados, p.aviso, p.perfil, p.carnet, p.carnet_tipos,
   (SELECT COUNT(*) FROM postulante_adjuntos a WHERE a.postulante_id = p.id) AS num_adjuntos`;
 
 /** Un error con código HTTP, que el controlador traduce. */
@@ -39,8 +39,9 @@ const escaparLike = (s) => String(s).replace(/[\\%_]/g, (c) => `\\${c}`);
  * Página de postulantes, el más reciente primero. `estado` puede ser uno de
  * POSTULANTE_ESTADOS o 'anonimizado' (que no es un valor del ENUM: es
  * `anonimizado_at IS NOT NULL`). Sin `estado`, los anonimizados no salen.
+ * `perfil`: uno de POSTULANTE_PERFILES o 'sin' (sin clasificar).
  */
-async function listar({ q, estado, page } = {}) {
+async function listar({ q, estado, perfil, page } = {}) {
   const pagina = Math.max(1, parseInt(page, 10) || 1);
   const donde = [];
   const params = [];
@@ -49,6 +50,8 @@ async function listar({ q, estado, page } = {}) {
     donde.push('p.anonimizado_at IS NULL');
     if (estado && POSTULANTE_ESTADOS.includes(estado)) { donde.push('p.estado = ?'); params.push(estado); }
   }
+  if (perfil === 'sin') donde.push('p.perfil IS NULL');
+  else if (POSTULANTE_PERFILES.includes(perfil)) { donde.push('p.perfil = ?'); params.push(perfil); }
   const texto = String(q || '').trim().slice(0, 100);
   if (texto) {
     const like = `%${escaparLike(texto)}%`;
@@ -70,7 +73,7 @@ async function listar({ q, estado, page } = {}) {
 async function detalle(id) {
   const [filas] = await query(
     `SELECT p.id, p.nombre, p.remitente, p.email, p.telefono, p.nombre_origen, p.email_origen, p.telefono_origen,
-            p.asunto, p.cuerpo, p.recibido_at, p.estado,
+            p.perfil, p.perfil_origen, p.carnet, p.carnet_tipos, p.carnet_origen, p.asunto, p.cuerpo, p.recibido_at, p.estado,
             p.notas, p.adjuntos_descartados, p.aviso, p.estado_por, p.estado_at, p.anonimizado_at
        FROM postulantes p WHERE p.id = ?`, [id]);
   if (!filas[0]) return null;
@@ -138,7 +141,12 @@ async function adjunto(postulanteId, adjuntoId) {
   return filas[0] || null;
 }
 
-const CAMPOS_CORREGIBLES = ['nombre', 'email', 'telefono', 'otro'];
+const CAMPOS_CORREGIBLES = ['nombre', 'email', 'telefono', 'perfil', 'carnet', 'otro'];
+/** Columna de origen de perfil y carnet (además de las de ORIGENES). */
+const ORIGEN_DE = { ...ORIGENES, perfil: 'perfil_origen', carnet: 'carnet_origen' };
+/** Cómo se enseña y se guarda en `valor_extraido` el carnet actual: «B,C1», «sí», «no» o null. */
+const carnetComoTexto = (carnet, tipos) => (carnet === null || carnet === undefined ? null
+  : Number(carnet) === 0 ? 'no' : (tipos || 'sí'));
 const LIMITES_CAMPO = { nombre: 150, email: 190, telefono: 30 };
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const recortar = (v, max) => (v == null ? null : String(v).trim().slice(0, max) || null);
@@ -158,28 +166,44 @@ async function corregir(id, datos = {}, usuario = null) {
   const correcto = recortar(datos.valor_correcto, 1000);
   if (correcto && correcto.length > 255) throw fallo(422, 'El valor correcto es demasiado largo');
   const aplicar = Boolean(correcto) && campo !== 'otro';
-  if (aplicar) {
+  // Lo que se escribe en el postulante: columna -> valor
+  let nuevos = null;
+  if (aplicar && campo === 'perfil') {
+    // 'sin' = sin clasificar (NULL), también corregible a mano
+    if (correcto !== 'sin' && !POSTULANTE_PERFILES.includes(correcto)) throw fallo(422, 'Perfil no válido');
+    nuevos = { perfil: correcto === 'sin' ? null : correcto };
+  } else if (aplicar && campo === 'carnet') {
+    const c = carnetEscrito(correcto);
+    if (!c) throw fallo(422, 'Carnet no válido: escribe los tipos (B, C1, BTP…), «sí» o «no»');
+    nuevos = { carnet: c.carnet, carnet_tipos: c.tipos.length ? c.tipos.join(',') : null };
+  } else if (aplicar) {
     if (correcto.length > LIMITES_CAMPO[campo]) throw fallo(422, 'El valor correcto es demasiado largo');
     if (campo === 'email' && !EMAIL_RE.test(correcto)) throw fallo(422, 'Email no válido');
+    nuevos = { [campo]: correcto };
   }
   return transaction(async (conn) => {
     const [filas] = await conn.query(
-      `SELECT id, nombre, email, telefono, nombre_origen, email_origen, telefono_origen, anonimizado_at
+      `SELECT id, nombre, email, telefono, nombre_origen, email_origen, telefono_origen,
+              perfil, perfil_origen, carnet, carnet_tipos, carnet_origen, anonimizado_at
          FROM postulantes WHERE id = ? FOR UPDATE`, [id]);
     const actual = filas[0];
     if (!actual) return null;
     if (actual.anonimizado_at) throw fallo(409, 'El postulante está anonimizado y no se puede modificar');
-    const extraido = campo === 'otro' ? null : recortar(actual[campo], 255);
+    const extraido = campo === 'otro' ? null
+      : campo === 'carnet' ? carnetComoTexto(actual.carnet, actual.carnet_tipos)
+      : recortar(actual[campo], 255);
     // De dónde había salido el dato: así la revisión sabe qué regla falló
-    const origen = campo === 'otro' ? null : (actual[ORIGENES[campo]] || null);
+    const origen = campo === 'otro' ? null : (actual[ORIGEN_DE[campo]] || null);
     const instante = ahora();
     await conn.query(
       `INSERT INTO postulante_correcciones (postulante_id, campo, valor_extraido, valor_correcto, motivo, created_by, created_at, origen)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [id, campo, extraido, correcto, motivo, usuario?.id ?? null, instante, origen]);
-    if (aplicar) {
-      await conn.query(`UPDATE postulantes SET ${campo} = ?, ${ORIGENES[campo]} = 'manual', updated_at = ? WHERE id = ?`,
-        [correcto, instante, id]);
+    if (nuevos) {
+      const cols = Object.keys(nuevos);
+      await conn.query(
+        `UPDATE postulantes SET ${cols.map(c => `${c} = ?`).join(', ')}, ${ORIGEN_DE[campo]} = 'manual', updated_at = ? WHERE id = ?`,
+        [...cols.map(c => nuevos[c]), instante, id]);
     }
     return { campo, aplicada: aplicar };
   });
@@ -227,13 +251,24 @@ async function marcarCorreccion(id, revisada) {
  * Vuelve a sacar nombre, email y teléfono del texto de los CV guardados (sirve
  * para los ya importados y para probar tras ajustar las reglas). NO pisa los
  * datos con origen `manual` (los cambió una persona) y, si el CV no da un
- * dato, deja el que había (no baja del CV al correo). Vuelve a guardar el
- * `texto` de cada adjunto. null si no existe.
+ * dato, deja el que había (no baja del CV al correo). Perfil y carnet, en
+ * cambio, se recalculan enteros (CV y, si no, asunto + cuerpo, como al
+ * importar): no tienen otra fuente que las reglas, y si una regla cambia
+ * deben poder quedar «sin clasificar». Tampoco pisan lo `manual`. Vuelve a
+ * guardar el `texto` de cada adjunto. null si no existe.
  * @returns {Promise<{cambios: object}|null>} `cambios`: campo -> true, solo los que cambiaron
  */
+/**
+ * `col = IF(origen = 'manual', col, ?)`: si alguien lo corrige a mano mientras
+ * se lee el PDF (lento), el UPDATE no lo pisa. MySQL asigna de izquierda a
+ * derecha, así que la columna de origen va SIEMPRE la última de su grupo.
+ */
+const siNoManual = (col, origen) => `${col} = IF(${origen} = 'manual', ${col}, ?)`;
+
 async function reextraer(id) {
   const [filas] = await query(
-    `SELECT id, nombre, email, telefono, nombre_origen, email_origen, telefono_origen, anonimizado_at
+    `SELECT id, nombre, email, telefono, nombre_origen, email_origen, telefono_origen,
+            perfil, perfil_origen, carnet, carnet_tipos, carnet_origen, asunto, cuerpo, anonimizado_at
        FROM postulantes WHERE id = ?`, [id]);
   const actual = filas[0];
   if (!actual) return null;
@@ -256,10 +291,29 @@ async function reextraer(id) {
     const nuevo = deCv.map(d => d[campo]).find(Boolean);
     if (!nuevo) continue;
     if (nuevo !== actual[campo] || actual[col] !== 'cv') {
-      sets.push(`${campo} = ?`, `${col} = 'cv'`);
+      sets.push(siNoManual(campo, col), `${col} = IF(${col} = 'manual', ${col}, 'cv')`);
       params.push(nuevo);
       if (nuevo !== actual[campo]) cambios[campo] = true;
     }
+  }
+  const conTexto = textos.map(t => t.texto).filter(Boolean);
+  const pc = elegirPerfilCarnet(conTexto, { asunto: actual.asunto, cuerpo: actual.cuerpo });
+  // Sin texto (PDF que no se pudo leer esta vez, lento, escaneado) no se baja
+  // un perfil o carnet que salió del CV al correo o a nada (revisión).
+  const quedaDelCv = (origen) => !conTexto.length && origen === 'cv';
+  if (actual.perfil_origen !== 'manual' && !quedaDelCv(actual.perfil_origen) && (pc.perfil !== (actual.perfil ?? null) || pc.perfil_origen !== (actual.perfil_origen ?? null))) {
+    sets.push(siNoManual('perfil', 'perfil_origen'), siNoManual('perfil_origen', 'perfil_origen'));
+    params.push(pc.perfil);
+    params.push(pc.perfil_origen);
+    if (pc.perfil !== (actual.perfil ?? null)) cambios.perfil = true;
+  }
+  const carnetAntes = actual.carnet === null || actual.carnet === undefined ? null : Number(actual.carnet);
+  if (actual.carnet_origen !== 'manual' && !quedaDelCv(actual.carnet_origen) && (pc.carnet !== carnetAntes || pc.carnet_tipos !== (actual.carnet_tipos ?? null)
+      || pc.carnet_origen !== (actual.carnet_origen ?? null))) {
+    sets.push(siNoManual('carnet', 'carnet_origen'), siNoManual('carnet_tipos', 'carnet_origen'),
+      siNoManual('carnet_origen', 'carnet_origen'));
+    params.push(pc.carnet, pc.carnet_tipos, pc.carnet_origen);
+    if (pc.carnet !== carnetAntes || pc.carnet_tipos !== (actual.carnet_tipos ?? null)) cambios.carnet = true;
   }
   const instante = ahora();
   await transaction(async (conn) => {
@@ -288,6 +342,7 @@ async function anonimizarUno(id, instante = ahora()) {
       `UPDATE postulantes
           SET nombre = 'Anonimizado', remitente = NULL, email = NULL, telefono = NULL, asunto = NULL,
               cuerpo = NULL, notas = NULL, nombre_origen = NULL, email_origen = NULL, telefono_origen = NULL,
+              perfil = NULL, perfil_origen = NULL, carnet = NULL, carnet_tipos = NULL, carnet_origen = NULL,
               anonimizado_at = ?, updated_at = ?
         WHERE id = ? AND anonimizado_at IS NULL`,
       [instante, instante, id]);

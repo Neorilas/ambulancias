@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { nombreDescargaCv, haceCuanto, textoAdjuntosDescartados, POSTULANTE_ESTADO_COLORS } from '../../../utils/postulantes.js';
-import { POSTULANTE_ESTADOS } from '../../../utils/constants.js';
+import { nombreDescargaCv, haceCuanto, textoAdjuntosDescartados, POSTULANTE_ESTADO_COLORS, POSTULANTE_PERFIL_COLORS, etiquetasCarnet, carnetComoTexto } from '../../../utils/postulantes.js';
+import { POSTULANTE_ESTADOS, POSTULANTE_PERFILES } from '../../../utils/constants.js';
 
 describe('utils/postulantes', () => {
   it('nombreDescargaCv: el mismo que el del backend, solo con caracteres seguros', () => {
@@ -26,5 +26,21 @@ describe('utils/postulantes', () => {
     expect(textoAdjuntosDescartados(0)).toBe('');
     expect(textoAdjuntosDescartados(1)).toBe('1 adjunto no admitido (solo PDF, DOC o DOCX de hasta 10 MB)');
     expect(textoAdjuntosDescartados(3)).toMatch(/^3 adjuntos no admitidos/);
+  });
+
+  it('cada perfil tiene su color', () => {
+    expect(Object.keys(POSTULANTE_PERFIL_COLORS)).toEqual(POSTULANTE_PERFILES);
+  });
+
+  it('etiquetasCarnet y carnetComoTexto', () => {
+    expect(etiquetasCarnet({ carnet: null })).toEqual([]);
+    expect(etiquetasCarnet({})).toEqual([]);
+    expect(etiquetasCarnet({ carnet: 0 })).toEqual(['Sin carnet']);
+    expect(etiquetasCarnet({ carnet: 1, carnet_tipos: null })).toEqual(['Carnet']);
+    expect(etiquetasCarnet({ carnet: 1, carnet_tipos: 'B, C1' })).toEqual(['B', 'C1']);
+    expect(carnetComoTexto({ carnet: null })).toBe('');
+    expect(carnetComoTexto({ carnet: 0 })).toBe('no');
+    expect(carnetComoTexto({ carnet: 1 })).toBe('sí');
+    expect(carnetComoTexto({ carnet: 1, carnet_tipos: 'B,BTP' })).toBe('B,BTP');
   });
 });

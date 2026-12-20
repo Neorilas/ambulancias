@@ -36,7 +36,7 @@ function errorDeServicio(err, res, next) {
 async function listPostulantes(req, res, next) {
   try {
     return success(res, await servicio.listar({
-      q: req.query?.q, estado: req.query?.estado, page: req.query?.page,
+      q: req.query?.q, estado: req.query?.estado, perfil: req.query?.perfil, page: req.query?.page,
     }));
   } catch (err) { next(err); }
 }
@@ -85,7 +85,7 @@ async function anonimizarPostulante(req, res, next) {
   } catch (err) { next(err); }
 }
 
-/** POST /postulantes/:id/reextraer — vuelve a sacar nombre, email y teléfono de los CV guardados. */
+/** POST /postulantes/:id/reextraer — vuelve a sacar nombre, email, teléfono, perfil y carnet de los CV guardados. */
 async function reextraerPostulante(req, res, next) {
   try {
     const id = idDe(req.params.id);

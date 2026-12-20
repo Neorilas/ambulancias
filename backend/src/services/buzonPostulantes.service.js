@@ -29,8 +29,10 @@ const logger           = require('../utils/logger.utils');
 const {
   tipoAdjunto, telefonoDe, esCorreoAutomatico, cabecerasDe, hashMessageId, recortar,
 } = require('../utils/postulantes.utils');
-const { elegirDatos }  = require('../utils/extraccionCv.utils');
+const { elegirDatos, elegirPerfilCarnet } = require('../utils/extraccionCv.utils');
 const { textoDeAdjunto } = require('./textoCv.service');
+// Dependencia de mailparser (la misma versión con la que él convierte el HTML)
+const { convert: htmlATexto } = require('html-to-text');
 
 const MB = 1024 * 1024;
 const MAX_ADJUNTOS = 5;
@@ -84,13 +86,24 @@ function toca(ultimaPasada, instante = ahora(), hora = horaDeLectura()) {
 
 // ── Un correo ────────────────────────────────────────────────────────────────
 
+/** Texto plano de un HTML de correo ('' si no hay). El HTML se recorta antes: viene de cualquiera. */
+function textoDeHtml(html) {
+  if (typeof html !== 'string' || !html) return '';
+  try {
+    return htmlATexto(html.slice(0, 2 * MAX_CUERPO * 10), {
+      wordwrap: false,
+      selectors: [{ selector: 'a', options: { ignoreHref: true } }, { selector: 'img', format: 'skip' }],
+    });
+  } catch { return ''; }
+}
+
 /**
  * Guarda un correo (el crudo, o solo el sobre si es demasiado grande) como
  * postulante, con sus adjuntos válidos, en una transacción.
  *
  * @param {Buffer|null} source  correo entero; null = solo los datos del sobre
  * @param {object} ctx { uid, uidvalidity, sobre?, aviso? }
- * @returns {Promise<'importado'|'ya_estaba'>}
+ * @returns {Promise<{resultado: 'importado'|'ya_estaba'|'descartado'}>} descartado = sin PDF/DOC/DOCX válido
  */
 async function importarCorreo(source, ctx = {}) {
   let correo = null;
@@ -103,8 +116,10 @@ async function importarCorreo(source, ctx = {}) {
   const parteLocal = String(de.address || '').split('@')[0];
   const nombreCorreo = (recortar(de.name, 150) || recortar(parteLocal, 150) || 'Sin nombre').trim();
   const asunto = recortar(correo?.subject ?? ctx.sobre?.subject, 255);
-  // Solo el texto: mailparser lo saca del HTML si el correo no trae parte de texto.
-  const cuerpo = correo ? recortar(correo.text, MAX_CUERPO) : null;
+  // Solo el texto. mailparser lo saca del HTML cuando el correo es SOLO HTML,
+  // pero no si el HTML va junto a un adjunto (multipart/mixed): ahí se convierte
+  // aquí, con el mismo html-to-text que usa mailparser (§2.16). Nunca se guarda HTML.
+  const cuerpo = correo ? recortar(correo.text || textoDeHtml(correo.html), MAX_CUERPO) : null;
   // La retención (9 meses) cuenta desde aquí, así que NO vale el `Date:` del
   // correo, que pone el remitente (2099 = nunca se anonimiza; 2010 = se borra
   // al llegar): manda la fecha de llegada al servidor (INTERNALDATE) y, si no
@@ -136,10 +151,17 @@ async function importarCorreo(source, ctx = {}) {
     });
   }
 
+  // Sin un PDF/DOC/DOCX válido no es un CV (decisión del usuario, 2026-12-20):
+  // no se guarda y la pasada lo cuenta en `descartados`. Solo cuando se ha
+  // leído el correo entero: uno demasiado grande (source null) entra con el
+  // sobre, porque no se sabe qué trae.
+  if (source && !adjuntos.length) return { resultado: 'descartado' };
+
   // Cada dato, del CV primero y, si el CV no lo da, del correo (§2.16)
-  const datos = elegirDatos(adjuntos.map(a => a.texto).filter(Boolean),
-    { nombre: nombreCorreo, email: emailCorreo, telefono: telefonoCorreo });
+  const textos = adjuntos.map(a => a.texto).filter(Boolean);
+  const datos = elegirDatos(textos, { nombre: nombreCorreo, email: emailCorreo, telefono: telefonoCorreo });
   const { nombre, email, telefono } = datos;
+  const pc = elegirPerfilCarnet(textos, { asunto, cuerpo });
 
   const ahoraUtc = ahora();
   try {
@@ -148,11 +170,13 @@ async function importarCorreo(source, ctx = {}) {
         `INSERT INTO postulantes
            (message_id_hash, imap_uidvalidity, imap_uid, remitente, nombre, email, telefono, asunto, cuerpo,
             recibido_at, estado, adjuntos_descartados, aviso, created_at, updated_at,
-            nombre_origen, email_origen, telefono_origen)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nuevo', ?, ?, ?, ?, ?, ?, ?)`,
+            nombre_origen, email_origen, telefono_origen,
+            perfil, perfil_origen, carnet, carnet_tipos, carnet_origen)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nuevo', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [hash, ctx.uidvalidity ?? null, ctx.uid ?? null, remitente, nombre, email, telefono, asunto, cuerpo,
          recibido, descartados, ctx.aviso || null, ahoraUtc, ahoraUtc,
-         datos.nombre_origen, datos.email_origen, datos.telefono_origen]
+         datos.nombre_origen, datos.email_origen, datos.telefono_origen,
+         pc.perfil, pc.perfil_origen, pc.carnet, pc.carnet_tipos, pc.carnet_origen]
       );
       for (const a of adjuntos) {
         await conn.query(
@@ -301,6 +325,7 @@ async function pasada() {
               }
               if (r?.resultado === 'importado') res.importados++;
               else if (r?.resultado === 'ya_estaba') res.ya_estaban++;
+              else if (r?.resultado === 'descartado') res.descartados++;   // sin CV adjunto
             }
           }
         } catch (err) {

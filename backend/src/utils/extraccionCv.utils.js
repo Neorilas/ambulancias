@@ -141,7 +141,182 @@ function elegirDatos(textos, correo = {}) {
   return salida;
 }
 
+// ── Perfil (TES / enfermería / medicina) ─────────────────────────────────────
+
+/**
+ * Cada perfil, con sus pistas y lo que pesa cada una (sobre el texto en
+ * minúsculas y sin tildes). Gana el perfil con más puntos (cada pista cuenta
+ * hasta 3 veces); con empate, medicina > enfermería > TES, y con menos de
+ * PERFIL_MINIMO puntos no se clasifica: mejor «sin clasificar» que un perfil
+ * mal puesto. Los títulos pesan más que una mención suelta porque un CV de
+ * médico nombra a enfermeras y uno de enfermera, el transporte sanitario.
+ * Para ajustar: tocar estas listas y añadir el CV que falló al test.
+ */
+const PISTAS_PERFIL = {
+  medicina: [
+    [/\b(?:grado|licenciad[oa]|licenciatura|doctor(?:ad[oa]|a)?)\s+(?:universitari[oa]\s+)?(?:en\s+)?medicina\b/g, 3],
+    [/\bmedic[oa](?:\/a)?\s+(?:especialista|adjunt[oa]|residente|intern[oa]|general|de\s+(?:familia|urgencias|emergencias|atencion\s+primaria|empresa)|en\s+(?:urgencias|emergencias))\b/g, 3],
+    [/\bespecialidad\s+en\s+medicina\b|\bmedicina\s+(?:familiar|de\s+familia|intensiva|interna)\b/g, 2],
+    [/\bmir\b|\bmedic[oa]\/a\b/g, 2],
+    [/\bfacultativ[oa]\b/g, 1],   // suelto no basta: hay facultativos que no son médicos
+  ],
+  enfermeria: [
+    [/\b(?:grado|diplomad[oa]|diplomatura|licenciad[oa])\s+(?:universitari[oa]\s+)?(?:en\s+)?enfermeria\b/g, 3],
+    [/\benfermer[oa](?:\/a)?\b/g, 2],
+    [/\bd\.?u\.?e\.?(?![a-z])|\bdui\b/g, 2],
+  ],
+  tes: [
+    [/\btecnic[oa](?:\/a)?\s+(?:superior\s+)?(?:en|de)\s+(?:emergencias\s+sanitarias|transporte\s+sanitario)\b/g, 3],
+    [/\bemergencias\s+sanitarias\b|\b(?:conductor|conductora)(?:\/a)?\s+(?:de\s+)?ambulancias?\b|\btecnic[oa](?:\/a)?\s+de\s+ambulancias?\b/g, 2],
+    [/\btes\b/g, 2],
+    [/\btransporte\s+sanitario\b/g, 1],
+  ],
+};
+/** Lo que se quita antes de buscar: «auxiliar de enfermería» (TCAE) no es enfermería. */
+const NO_ES_ENFERMERIA = /\b(?:tecnic[oa]s?(?:\/a)?\s+(?:en\s+)?)?(?:cuidados\s+)?auxiliar(?:es)?(?:\s+(?:de|en))?\s+enfermeria\b|\baux\.?\s+(?:de\s+)?enfermeria\b|\btcae\b/g;
+/** En el asunto basta la palabra suelta («Candidatura enfermera», «CV médico»). */
+const PISTAS_ASUNTO = {
+  medicina: /\bmedic[oa]s?\b|\bmedicina\b/,
+  enfermeria: /\benfermer[oa]s?\b|\benfermeria\b|\bdue\b/,
+  // «técnico» suelto no: «CV técnico de mantenimiento» no es TES
+  tes: /\btes\b|\btecnic[oa]s?\s(?:en|de)\s(?:emergencias|transporte|ambulancias?)\b|\bemergencias\ssanitarias\b|\btransporte\ssanitario\b|\bambulancias?\b/,
+};
+const PERFIL_MINIMO = 2;
+const ORDEN_PERFIL = ['medicina', 'enfermeria', 'tes'];   // desempate
+
+function puntosPerfil(texto) {
+  const t = sinTildes(String(texto || '').slice(0, MAX_TEXTO)).replace(NO_ES_ENFERMERIA, ' ');
+  const puntos = {};
+  for (const [perfil, pistas] of Object.entries(PISTAS_PERFIL)) {
+    puntos[perfil] = pistas.reduce((suma, [re, peso]) => suma + peso * Math.min(3, (t.match(re) || []).length), 0);
+  }
+  return puntos;
+}
+
+function ganador(puntos) {
+  let mejor = null;
+  for (const p of ORDEN_PERFIL) if ((puntos[p] || 0) > (mejor ? puntos[mejor] : 0)) mejor = p;
+  return mejor && puntos[mejor] >= PERFIL_MINIMO ? mejor : null;
+}
+
+/** El perfil de un texto de CV: 'tes' | 'enfermeria' | 'medicina' | null (sin clasificar). */
+function perfilDe(texto) {
+  return ganador(puntosPerfil(texto));
+}
+
+/** El perfil del correo: el cuerpo con las reglas del CV y el asunto con la palabra suelta. */
+function perfilDeCorreo(asunto, cuerpo) {
+  const puntos = puntosPerfil(cuerpo);
+  const a = sinTildes(String(asunto || '').slice(0, 500)).replace(NO_ES_ENFERMERIA, ' ');
+  for (const [perfil, re] of Object.entries(PISTAS_ASUNTO)) if (re.test(a)) puntos[perfil] += PERFIL_MINIMO;
+  return ganador(puntos);
+}
+
+// ── Carnet de conducir ───────────────────────────────────────────────────────
+
+/** Tipos que se reconocen, en el orden en que se guardan y se enseñan. */
+const TIPOS_CARNET = ['B', 'B+E', 'BTP', 'C1', 'C1+E', 'C', 'C+E', 'D1', 'D1+E', 'D', 'D+E'];
+const ES_TIPO = new Set(TIPOS_CARNET.map(t => t.toLowerCase()));
+/** Dónde empieza a hablarse del carnet. */
+// Espacios ACOTADOS ({1,3}, [\s:]{0,6}): con `\s*:?\s*` una racha de 20 000
+// espacios tras «carnet» costaba O(n²), ~1 s de event loop por CV (revisión).
+const CARNET_DISPARADOR = /\b(?:carnets?|carnes?|permisos?|licencias?)\s{1,3}(?:de\s{1,3})?(?:conducir|conduccion)\b|\b(?:carnets?|carnes?|permisos?)\b(?=[\s:]{0,6}(?:tipo\s{1,3}|clase\s{1,3})?(?:btp|[bcd]1?)(?![a-z0-9]))/g;
+/** Palabras que pueden ir entre los tipos sin cortar la lista («B y C1 desde 2015»). */
+const RELLENO_CARNET = new Set((
+  'tipo tipos clase clases de del y e o u con carnet carnets carne carnes permiso permisos ' +
+  'conducir conduccion desde ano anos vigente en vigor el la los las'
+).split(' '));
+/** Lo que dice «no tengo»: justo delante del disparador o como primera palabra tras él. */
+const SIN_CARNET_ANTES = /\b(?:sin|no\s+(?:tengo|dispongo\s+de|tiene|dispone\s+de))\s*$/;
+
+/** Los tipos que siguen a un disparador, hasta la primera palabra que no es de la lista. */
+function tiposTras(resto) {
+  // La línea del disparador o, si ahí no queda nada («Carnet de conducir:» y
+  // los tipos debajo), la siguiente con texto
+  const lineas = resto.slice(0, 200).split(/\n/);
+  const linea = /[a-z0-9]/.test(lineas[0]) ? lineas[0] : (lineas.slice(1).find(l => /[a-z0-9]/.test(l)) || '');
+  const palabras = linea.slice(0, 80)
+    .replace(/\bc\/\s*/g, ' calle ')               // «C/ Mayor» no es un carnet C
+    .replace(/\s*\+\s*/g, '+')
+    .split(/[\s,;:.()\-–]+/).filter(Boolean);
+  const tipos = [];
+  let afirma = false;
+  let niega = false;
+  for (const [i, w] of palabras.entries()) {
+    if (ES_TIPO.has(w)) { tipos.push(w.toUpperCase()); continue; }
+    if (i === 0 && (w === 'si' || w === 'no')) { afirma = w === 'si'; niega = w === 'no'; continue; }
+    if (RELLENO_CARNET.has(w) || /^\d{1,4}$/.test(w)) continue;
+    break;
+  }
+  return { tipos, afirma, niega };
+}
+
+/**
+ * El carnet de conducir de un texto: `{ carnet: 1 | 0 | null, tipos: [] }`.
+ * 1 = lo tiene (con los tipos que se nombren, o ninguno si no los dice),
+ * 0 = dice que no tiene, null = el texto no habla del carnet.
+ */
+function carnetDe(texto) {
+  const t = sinTildes(String(texto || '').slice(0, MAX_TEXTO));
+  const tipos = new Set();
+  let tiene = false;
+  let noTiene = false;
+  for (const m of t.matchAll(CARNET_DISPARADOR)) {
+    const r = tiposTras(t.slice(m.index + m[0].length));
+    r.tipos.forEach(x => tipos.add(x));
+    if (r.niega || SIN_CARNET_ANTES.test(t.slice(Math.max(0, m.index - 25), m.index))) noTiene = true;
+    else tiene = true;
+  }
+  // BTP es inconfundible aunque no lo preceda «carnet»
+  if (/\bbtp\b/.test(t)) tipos.add('BTP');
+  const lista = TIPOS_CARNET.filter(x => tipos.has(x));
+  if (lista.length || tiene) return { carnet: 1, tipos: lista };
+  return { carnet: noTiene ? 0 : null, tipos: [] };
+}
+
+/**
+ * Lo que escribe una persona al corregir el carnet («B, C1», «b+e y btp»,
+ * «no tiene», «sí»): `{ carnet, tipos }`, o null si no se entiende.
+ */
+function carnetEscrito(valor) {
+  const t = sinTildes(String(valor ?? '').trim());
+  if (!t) return null;
+  if (/^(?:no|ninguno|sin\s+carnet|no\s+tiene)\b/.test(t)) return { carnet: 0, tipos: [] };
+  const tipos = new Set(t.replace(/\s*\+\s*/g, '+').split(/[\s,;:.()/]+/).filter(w => ES_TIPO.has(w)).map(w => w.toUpperCase()));
+  const lista = TIPOS_CARNET.filter(x => tipos.has(x));
+  if (lista.length) return { carnet: 1, tipos: lista };
+  if (/^(?:si|tiene)\b/.test(t)) return { carnet: 1, tipos: [] };
+  return null;
+}
+
+/**
+ * Perfil y carnet de un postulante: los textos de los CV primero (todos
+ * juntos para el perfil; los tipos de carnet se suman) y, si no dan nada, el
+ * correo (asunto + cuerpo). Devuelve
+ * `{ perfil, perfil_origen, carnet, carnet_tipos, carnet_origen }` con
+ * `carnet_tipos` como 'B,C1' o null y los orígenes 'cv' | 'correo' | null.
+ */
+function elegirPerfilCarnet(textos, correo = {}) {
+  const cv = (textos || []).filter(Boolean).join('\n\n');
+  const salida = {};
+  const pCv = cv ? perfilDe(cv) : null;
+  const pCorreo = pCv ? null : perfilDeCorreo(correo.asunto, correo.cuerpo);
+  salida.perfil = pCv || pCorreo;
+  salida.perfil_origen = pCv ? 'cv' : (pCorreo ? 'correo' : null);
+  let c = cv ? carnetDe(cv) : { carnet: null, tipos: [] };
+  let origen = c.carnet !== null ? 'cv' : null;
+  if (c.carnet === null) {
+    c = carnetDe(`${correo.asunto || ''}\n${correo.cuerpo || ''}`);
+    origen = c.carnet !== null ? 'correo' : null;
+  }
+  salida.carnet = c.carnet;
+  salida.carnet_tipos = c.tipos.length ? c.tipos.join(',') : null;
+  salida.carnet_origen = origen;
+  return salida;
+}
+
 module.exports = {
   emailDe, nombreDe, nombreDeLinea, datosDeCv, elegirDatos,
-  EMAIL_DOMINIOS_EXCLUIDOS, PALABRAS_NO_NOMBRE,
+  perfilDe, perfilDeCorreo, carnetDe, carnetEscrito, elegirPerfilCarnet,
+  EMAIL_DOMINIOS_EXCLUIDOS, PALABRAS_NO_NOMBRE, PISTAS_PERFIL, TIPOS_CARNET,
 };

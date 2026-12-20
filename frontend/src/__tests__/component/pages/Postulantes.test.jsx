@@ -10,7 +10,10 @@ vi.mock('../../../services/postulantes.service.js', () => ({
   },
 }));
 vi.mock('../../../components/postulantes/VistaPreviaPdf.jsx', () => ({
-  default: ({ adjunto, onCerrar }) => <div><p>Vista de {adjunto.nombre_fichero}</p><button onClick={onCerrar}>Cerrar vista previa</button></div>,
+  default: ({ adjunto, onCerrar, onDescargar }) => (
+    <div><p>Vista de {adjunto.nombre_fichero}</p><button onClick={onCerrar}>Cerrar vista previa</button>
+      <button onClick={onDescargar}>Descargar desde la vista</button></div>
+  ),
 }));
 vi.mock('../../../utils/reporteErrores.js', () => ({ reportarFalloDeCarga: vi.fn() }));
 
@@ -88,6 +91,24 @@ describe('Postulantes', () => {
     expect(screen.queryByRole('option', { name: 'Contratado' })).not.toBeInTheDocument();
   });
 
+  it('en la lista salen las etiquetas de perfil y carnet, y el filtro de perfil vuelve a pedirla', async () => {
+    svc.listar.mockResolvedValue(PAGINA([{ ...FILA_ANA, perfil: 'tes', carnet: 1, carnet_tipos: 'B,C1' }, FILA_LUIS]));
+    montar();
+    await screen.findByText('Ana Pérez');
+    const filas = screen.getAllByRole('listitem');
+    expect(within(filas[0]).getByText('TES')).toHaveClass('badge-blue');
+    expect(within(filas[0]).getByText('B')).toBeInTheDocument();
+    expect(within(filas[0]).getByText('C1')).toBeInTheDocument();
+    // En la lista, «sin clasificar» no se pinta (para eso está el filtro)
+    expect(within(filas[1]).queryByText('Sin clasificar')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Filtrar por perfil'), { target: { value: 'enfermeria' } });
+    await waitFor(() => expect(svc.listar).toHaveBeenLastCalledWith({ perfil: 'enfermeria', page: 1 }));
+    svc.listar.mockResolvedValue(PAGINA([]));
+    fireEvent.change(screen.getByLabelText('Filtrar por perfil'), { target: { value: 'sin' } });
+    await waitFor(() => expect(svc.listar).toHaveBeenLastCalledWith({ perfil: 'sin', page: 1 }));
+    expect(await screen.findByText('Ningún postulante con ese filtro')).toBeInTheDocument();
+  });
+
   it('el buscador filtra reposado', async () => {
     montar();
     await screen.findByText('Ana Pérez');
@@ -156,6 +177,55 @@ describe('Postulantes', () => {
       expect(screen.getByText(/cv\.pdf/)).toBeInTheDocument();
     });
 
+    it('el texto del correo se titula «Carta de presentación», con el asunto debajo', async () => {
+      await abrir();
+      expect(screen.getByRole('heading', { name: 'Carta de presentación' })).toBeInTheDocument();
+      expect(screen.getByText('Mi CV')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Mi CV' })).not.toBeInTheDocument();
+    });
+
+    it('perfil y carnet con su origen; sin datos, «Sin clasificar» y «no consta»', async () => {
+      svc.obtener.mockResolvedValue({ ...FICHA_ANA, perfil: 'enfermeria', perfil_origen: 'cv', carnet: 0, carnet_tipos: null, carnet_origen: 'correo' });
+      montar();
+      fireEvent.click(await screen.findByText('Ana Pérez'));
+      const bloque = await screen.findByRole('region', { name: 'Perfil y carnet de conducir' });
+      expect(within(bloque).getByText('Enfermería')).toHaveClass('badge-green');
+      expect(within(bloque).getByText('Sin carnet')).toBeInTheDocument();
+      expect(within(bloque).getByText(/del CV/)).toBeInTheDocument();
+      expect(within(bloque).getByText(/del correo/)).toBeInTheDocument();
+    });
+
+    it('sin perfil ni carnet: «Sin clasificar» y «no consta»', async () => {
+      await abrir();
+      const bloque = screen.getByRole('region', { name: 'Perfil y carnet de conducir' });
+      expect(within(bloque).getByText('Sin clasificar')).toBeInTheDocument();
+      expect(within(bloque).getByText('no consta')).toBeInTheDocument();
+    });
+
+    it('«No es correcto» del perfil se elige de una lista; el del carnet se escribe', async () => {
+      svc.obtener.mockResolvedValue({ ...FICHA_ANA, perfil: 'tes', perfil_origen: 'cv', carnet: 1, carnet_tipos: 'B', carnet_origen: 'cv' });
+      montar();
+      fireEvent.click(await screen.findByText('Ana Pérez'));
+      const bloque = await screen.findByRole('region', { name: 'Perfil y carnet de conducir' });
+      fireEvent.click(within(bloque).getAllByRole('button', { name: 'No es correcto' })[0]);
+      let form = screen.getByRole('form', { name: 'Dato mal sacado: Perfil' });
+      expect(within(form).getByText('TES', { selector: 'span' })).toBeInTheDocument();   // lo que sacó
+      fireEvent.change(within(form).getByLabelText(/Perfil correcto/), { target: { value: 'medicina' } });
+      fireEvent.change(within(form).getByLabelText(/Por qué está mal/), { target: { value: 'es médica' } });
+      svc.corregir.mockResolvedValue({ ...FICHA_ANA, perfil: 'medicina', perfil_origen: 'manual' });
+      fireEvent.click(within(form).getByRole('button', { name: 'Apuntar' }));
+      await waitFor(() => expect(svc.corregir).toHaveBeenCalledWith('5', { campo: 'perfil', valor_correcto: 'medicina', motivo: 'es médica' }));
+      expect(await screen.findByText('corregido a mano', { exact: false })).toBeInTheDocument();
+
+      fireEvent.click(within(screen.getByRole('region', { name: 'Perfil y carnet de conducir' })).getAllByRole('button', { name: 'No es correcto' })[1]);
+      form = screen.getByRole('form', { name: 'Dato mal sacado: Carnet de conducir' });
+      expect(within(form).getByText('(vacío)')).toBeInTheDocument();
+      fireEvent.change(within(form).getByLabelText(/Carnet correcto/), { target: { value: 'B, C1' } });
+      fireEvent.change(within(form).getByLabelText(/Por qué está mal/), { target: { value: 'tiene C1' } });
+      fireEvent.click(within(form).getByRole('button', { name: 'Apuntar' }));
+      await waitFor(() => expect(svc.corregir).toHaveBeenLastCalledWith('5', { campo: 'carnet', valor_correcto: 'B, C1', motivo: 'tiene C1' }));
+    });
+
     it('cambiar el estado guarda y refresca la lista', async () => {
       await abrir();
       svc.actualizar.mockResolvedValue({ ...FICHA_ANA, estado: 'contactado' });
@@ -195,7 +265,7 @@ describe('Postulantes', () => {
       await waitFor(() => expect(svc.descargarCv).toHaveBeenCalledWith(FICHA_ANA, FICHA_ANA.adjuntos[0]));
     });
 
-    it('«Ver CV» abre la vista previa al lado y se cierra; un DOC no la tiene', async () => {
+    it('«Ver CV» abre la vista previa, descarga desde ella y se cierra; un DOC no la tiene', async () => {
       svc.obtener.mockResolvedValue({ ...FICHA_ANA, adjuntos: [
         { id: 9, nombre_fichero: 'cv.pdf', tipo: 'pdf', tamano: 90000 },
         { id: 10, nombre_fichero: 'cv.doc', tipo: 'doc', tamano: 1000 },
@@ -209,6 +279,8 @@ describe('Postulantes', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Ocultar CV' }));
       expect(screen.queryByText('Vista de cv.pdf')).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Ver CV' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Descargar desde la vista' }));
+      await waitFor(() => expect(svc.descargarCv).toHaveBeenCalledWith(expect.objectContaining({ id: 5 }), expect.objectContaining({ id: 9 })));
       fireEvent.click(screen.getByRole('button', { name: 'Cerrar vista previa' }));
       expect(screen.queryByText('Vista de cv.pdf')).not.toBeInTheDocument();
     });
