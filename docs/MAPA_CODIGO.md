@@ -2083,8 +2083,8 @@ Postulante y adjuntos van en **una transacción**.
   `UPDATE postulantes_buzon SET ultimo_uid = 0, uidvalidity = NULL;` y
   «Revisar ahora»; **estados y notas se pierden**. El script que corre en el
   Hetzner es una copia: **reinstalarlo es una escritura en PRO que autoriza el
-  usuario**; hasta entonces los postulantes SÍ entrarían en el dump, así que no
-  se enciende el buzón en PRO antes.
+  usuario**. Se reinstaló el 2026-12-20 (`.antes-postulantes`, docs/BACKUPS.md
+  §1.3); un cambio futuro del script vuelve a pedirlo.
 - **Anonimizar es irreversible** y repite `anonimizado_at IS NULL` en el UPDATE.
   Deja `id`, `recibido_at`, `estado` y `message_id_hash` (sin el hash un cambio
   de UIDVALIDITY lo reimportaría). Borra los adjuntos. `actualizar` sobre un
