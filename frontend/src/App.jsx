@@ -36,6 +36,8 @@ const Facturas = lazy(() => import('./pages/facturas/Facturas.jsx'));
 const Almacen = lazy(() => import('./pages/almacen/Almacen.jsx'));
 // Reposición de material: solo gestión, también fuera del precache
 const Reposicion = lazy(() => import('./pages/reposicion/Reposicion.jsx'));
+const Botiquines = lazy(() => import('./pages/botiquines/Botiquines.jsx'));
+const BotiquinDetalle = lazy(() => import('./pages/botiquines/BotiquinDetalle.jsx'));
 
 /**
  * La portada: «Trabajos» para administración y «Mis trabajos» para los demás,
@@ -239,6 +241,25 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredPermission={PERMISSIONS.GESTIONAR_ALMACEN}>
                     <Suspense fallback={<PageLoading />}><Almacen /></Suspense>
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Botiquines (v68): administradores y gestores (permiso
+                  `gestionar_botiquines`); el backend da 404 al resto. */}
+              <Route
+                path="/botiquines"
+                element={
+                  <ProtectedRoute requiredPermission={PERMISSIONS.GESTIONAR_BOTIQUINES}>
+                    <Suspense fallback={<PageLoading />}><Botiquines /></Suspense>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/botiquines/:id"
+                element={
+                  <ProtectedRoute requiredPermission={PERMISSIONS.GESTIONAR_BOTIQUINES}>
+                    <Suspense fallback={<PageLoading />}><BotiquinDetalle /></Suspense>
                   </ProtectedRoute>
                 }
               />

@@ -56,9 +56,10 @@ function TextoEditable({ tanda, onEditar, ocupado }) {
  * el texto y la medicación. Debajo, lo que espera en la cola del móvil
  * («Pendiente de enviar», ámbar) o fue rechazado (rojo, con «Corregir» y
  * «Descartar»). Con `onEditar`/`onQuitar` (cierre y asignación en curso) se
- * puede corregir; sin ellos, solo lectura.
+ * puede corregir; sin ellos, solo lectura. Una tanda de botiquín (v68) lleva
+ * el rótulo «De botiquín X» y sus líneas con `onQuitarBotiquin`.
  */
-export default function TandasGasto({ tandas = [], pendientes = [], onEditar, onQuitar, onCorregir, onDescartar, ocupado = false }) {
+export default function TandasGasto({ tandas = [], pendientes = [], onEditar, onQuitar, onQuitarBotiquin, onCorregir, onDescartar, ocupado = false }) {
   if (!tandas.length && !pendientes.length) return null;
   return (
     <ul className="space-y-3" data-testid="tandas-gasto">
@@ -68,10 +69,18 @@ export default function TandasGasto({ tandas = [], pendientes = [], onEditar, on
             <span className="data">{horaTanda(t.apuntado_at)}</span>{t.usuario ? ` · ${t.usuario}` : ''}
             {t.momento === 'cierre' ? ' · al cerrar' : ''}
           </p>
+          {t.botiquin_nombre && (
+            <p className="text-xs font-semibold text-primary-700" data-testid={`origen-tanda-${t.id}`}>De botiquín {t.botiquin_nombre}</p>
+          )}
           <TextoEditable tanda={t} onEditar={onEditar} ocupado={ocupado} />
           {t.medicacion?.length > 0 && (
             <ul className="space-y-1">
               {t.medicacion.map(l => <LineaMedicacion key={l.id} l={l} onQuitar={onQuitar} ocupado={ocupado} />)}
+            </ul>
+          )}
+          {t.botiquin?.length > 0 && (
+            <ul className="space-y-1">
+              {t.botiquin.map(l => <LineaMedicacion key={l.id} l={l} onQuitar={onQuitarBotiquin} ocupado={ocupado} />)}
             </ul>
           )}
         </li>
@@ -88,9 +97,14 @@ export default function TandasGasto({ tandas = [], pendientes = [], onEditar, on
                 {rechazada ? 'No se ha podido apuntar' : 'Pendiente de enviar'}
               </span>
             </p>
+            {p.botiquin_nombre && <p className="text-xs font-semibold text-primary-700">De botiquín {p.botiquin_nombre}</p>}
             {p.material && <p className="text-sm text-neutral-800 whitespace-pre-line">{p.material}</p>}
             {p.medicacion?.length > 0 && (
               <ul className="space-y-1">{p.medicacion.map(l => <LineaMedicacion key={l.lote_id} l={l} />)}</ul>
+            )}
+            {p.botiquin?.length > 0 && (
+              // Clave botiquín + lote: el mismo lote del almacén puede estar en varios
+              <ul className="space-y-1">{p.botiquin.map(l => <LineaMedicacion key={`${p.botiquin_id}:${l.lote_id}`} l={l} />)}</ul>
             )}
             {rechazada ? (
               <div className="space-y-2">

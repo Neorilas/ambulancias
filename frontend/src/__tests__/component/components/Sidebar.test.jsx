@@ -63,14 +63,14 @@ describe('Sidebar: menú por rol', () => {
   });
 
   const ADMINISTRACION = ['Dashboard', 'Mis trabajos', 'Chat', 'Vehículos', 'Trabajos', 'Mapa de flota',
-    'Usuarios', 'Alertas', 'Informes', 'Facturas', 'Almacén', 'Reposición'];
+    'Usuarios', 'Alertas', 'Informes', 'Facturas', 'Almacén', 'Botiquines', 'Reposición'];
 
   it.each([
     [['superadmin'], ['Dashboard', 'Mis trabajos', 'Chat', 'Mis asignaciones', 'Vehículos', 'Asignaciones',
-      'Trabajos', 'Mapa de flota', 'Usuarios', 'Alertas', 'Informes', 'Facturas', 'Almacén', 'Reposición', 'Superadmin']],
+      'Trabajos', 'Mapa de flota', 'Usuarios', 'Alertas', 'Informes', 'Facturas', 'Almacén', 'Botiquines', 'Reposición', 'Superadmin']],
     [['administrador'], ADMINISTRACION],
     [['administrador', 'tecnico'], ADMINISTRACION],
-    [['gestor'], ['Dashboard', 'Mis trabajos', 'Chat', 'Vehículos', 'Trabajos', 'Usuarios', 'Reposición']],
+    [['gestor'], ['Dashboard', 'Mis trabajos', 'Chat', 'Vehículos', 'Trabajos', 'Usuarios', 'Botiquines', 'Reposición']],
     [['tecnico'], ['Mis trabajos', 'Chat']],
     [[], ['Mis trabajos', 'Chat']],
     // un rol creado desde la app, sin permisos: nada de gestión

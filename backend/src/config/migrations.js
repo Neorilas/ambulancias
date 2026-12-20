@@ -320,6 +320,12 @@ const PERMISOS_V55 = [
   ['revisar_fin_evento',   'Ver la marca «A revisar» del fin del evento'],
   ['trabajo_de_campo',     'Personal que sale con la ambulancia (fotos del vehículo que lleva)'],
 ];
+// Permiso de la v68 (botiquines). Aparte de la v55: nació después.
+const PERMISOS_V68 = [
+  ['gestionar_botiquines', 'Botiquines: crearlos, cargar su material y asignarlos a las ambulancias'],
+];
+const REPARTO_V68 = { gestionar_botiquines: ['administrador', 'gestor'] };
+
 const REPARTO_V55 = {
   administrar_usuarios: ['administrador'],
   borrar_registros:     ['administrador'],
@@ -2456,6 +2462,142 @@ const TODAS_LAS_MIGRACIONES = [
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
     },
   },
+  // v68 — Botiquines (MAPA_CODIGO.md §2.15). Un botiquín tiene stock propio
+  // (suma de `botiquin_movimientos` por lote del almacén). Cargarlo es un
+  // traspaso: `salida_botiquin` en el almacén + `carga` en el botiquín,
+  // enlazados. Una tanda de gasto tiene un solo origen: `botiquin_id` NULL =
+  // ambulancia (como en la v67).
+  {
+    version: 68,
+    name: 'v68_botiquines',
+    description: 'Botiquines con stock propio, asignados a las ambulancias, y origen del gasto',
+    async run() {
+      const motor = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci';
+      await query(`
+        CREATE TABLE IF NOT EXISTS botiquines (
+          id         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          nombre     VARCHAR(100) NOT NULL,
+          notas      VARCHAR(255) NULL DEFAULT NULL,
+          activo     TINYINT(1)   NOT NULL DEFAULT 1 COMMENT '0 = retirado',
+          created_by INT UNSIGNED NULL DEFAULT NULL,
+          created_at DATETIME     NOT NULL COMMENT 'UTC',
+          updated_at DATETIME     NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (id),
+          INDEX idx_botiquin_nombre (nombre),
+          CONSTRAINT fk_botiquin_creador FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+        ) ${motor}`);
+
+      await query(`
+        CREATE TABLE IF NOT EXISTS asignacion_botiquines (
+          id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          asignacion_id INT UNSIGNED NOT NULL,
+          botiquin_id   INT UNSIGNED NOT NULL,
+          asignado_por  INT UNSIGNED NULL DEFAULT NULL,
+          created_at    DATETIME     NOT NULL COMMENT 'UTC',
+          repuesto_at   DATETIME     NULL DEFAULT NULL COMMENT 'UTC; marca de Reposición',
+          repuesto_por  INT UNSIGNED NULL DEFAULT NULL,
+          descartado    TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = se descartó la reposición',
+          PRIMARY KEY (id),
+          UNIQUE KEY uq_asig_botiquin (asignacion_id, botiquin_id),
+          INDEX idx_asig_botiquin_botiquin (botiquin_id),
+          INDEX idx_asig_botiquin_repuesto (repuesto_at),
+          CONSTRAINT fk_asig_botiquin_asignacion FOREIGN KEY (asignacion_id)
+            REFERENCES asignaciones_libres (id) ON DELETE CASCADE,
+          CONSTRAINT fk_asig_botiquin_botiquin FOREIGN KEY (botiquin_id)
+            REFERENCES botiquines (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_asig_botiquin_asignador FOREIGN KEY (asignado_por) REFERENCES users (id) ON DELETE SET NULL,
+          CONSTRAINT fk_asig_botiquin_repuesto FOREIGN KEY (repuesto_por) REFERENCES users (id) ON DELETE SET NULL
+        ) ${motor}`);
+
+      // El ENUM del almacén crece (mismo orden, al final) antes de que
+      // botiquin_movimientos enlace con sus movimientos.
+      await query(`ALTER TABLE material_movimientos MODIFY COLUMN tipo
+        ENUM('entrada','salida_ambulancia','salida_otros','descarte','ajuste','salida_botiquin','devolucion_botiquin') NOT NULL`);
+      await ensureColumn('material_movimientos', 'botiquin_id',
+        `ALTER TABLE material_movimientos
+           ADD COLUMN botiquin_id INT UNSIGNED NULL DEFAULT NULL AFTER vehicle_id,
+           ADD INDEX idx_material_mov_botiquin (botiquin_id),
+           ADD CONSTRAINT fk_material_mov_botiquin FOREIGN KEY (botiquin_id) REFERENCES botiquines (id) ON DELETE RESTRICT`);
+
+      await query(`
+        CREATE TABLE IF NOT EXISTS botiquin_movimientos (
+          id                     INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          botiquin_id            INT UNSIGNED NOT NULL,
+          lote_id                INT UNSIGNED NOT NULL,
+          tipo                   ENUM('carga','devolucion','descarte','uso','ajuste') NOT NULL,
+          cantidad               INT          NOT NULL COMMENT 'Con signo: + entra, - sale',
+          material_movimiento_id INT UNSIGNED NULL DEFAULT NULL COMMENT 'la otra mitad de carga/devolución en el almacén',
+          asignacion_id          INT UNSIGNED NULL DEFAULT NULL COMMENT 'uso: la asignación donde se gastó',
+          relacionado_id         INT UNSIGNED NULL DEFAULT NULL COMMENT 'el uso que devuelve un ajuste de gasto quitado',
+          notas                  VARCHAR(255) NULL DEFAULT NULL,
+          user_id                INT UNSIGNED NULL DEFAULT NULL,
+          fecha                  DATETIME     NOT NULL COMMENT 'UTC',
+          created_at             DATETIME     NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (id),
+          INDEX idx_botiquin_mov_lote (botiquin_id, lote_id),
+          INDEX idx_botiquin_mov_fecha (botiquin_id, fecha),
+          INDEX idx_botiquin_mov_asignacion (asignacion_id),
+          CONSTRAINT fk_botiquin_mov_botiquin FOREIGN KEY (botiquin_id) REFERENCES botiquines (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_botiquin_mov_lote FOREIGN KEY (lote_id) REFERENCES material_lotes (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_botiquin_mov_material FOREIGN KEY (material_movimiento_id)
+            REFERENCES material_movimientos (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_botiquin_mov_asignacion FOREIGN KEY (asignacion_id)
+            REFERENCES asignaciones_libres (id) ON DELETE SET NULL,
+          CONSTRAINT fk_botiquin_mov_usuario FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
+        ) ${motor}`);
+
+      await ensureColumn('asignacion_gasto_tandas', 'botiquin_id',
+        `ALTER TABLE asignacion_gasto_tandas
+           ADD COLUMN botiquin_id INT UNSIGNED NULL DEFAULT NULL COMMENT 'NULL = de la ambulancia (v68)' AFTER momento,
+           ADD CONSTRAINT fk_gasto_tanda_botiquin FOREIGN KEY (botiquin_id) REFERENCES botiquines (id) ON DELETE RESTRICT`);
+
+      await query(`
+        CREATE TABLE IF NOT EXISTS asignacion_botiquin_material (
+          id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          tanda_id      INT UNSIGNED NOT NULL,
+          botiquin_id   INT UNSIGNED NOT NULL,
+          lote_id       INT UNSIGNED NOT NULL,
+          producto_id   INT UNSIGNED NOT NULL,
+          caducidad     DATE         NULL DEFAULT NULL COMMENT 'la del lote al marcarlo',
+          cantidad      INT UNSIGNED NOT NULL,
+          movimiento_id INT UNSIGNED NOT NULL COMMENT 'el uso de botiquin_movimientos',
+          quitada_at    DATETIME     NULL DEFAULT NULL COMMENT 'UTC',
+          quitada_por   INT UNSIGNED NULL DEFAULT NULL,
+          ajuste_id     INT UNSIGNED NULL DEFAULT NULL COMMENT 'el ajuste que devolvió el uso al quitarla',
+          created_at    DATETIME     NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (id),
+          INDEX idx_asig_botmat_tanda (tanda_id),
+          CONSTRAINT fk_asig_botmat_tanda FOREIGN KEY (tanda_id)
+            REFERENCES asignacion_gasto_tandas (id) ON DELETE CASCADE,
+          CONSTRAINT fk_asig_botmat_botiquin FOREIGN KEY (botiquin_id) REFERENCES botiquines (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_asig_botmat_lote FOREIGN KEY (lote_id) REFERENCES material_lotes (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_asig_botmat_producto FOREIGN KEY (producto_id) REFERENCES material_productos (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_asig_botmat_movimiento FOREIGN KEY (movimiento_id)
+            REFERENCES botiquin_movimientos (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_asig_botmat_ajuste FOREIGN KEY (ajuste_id)
+            REFERENCES botiquin_movimientos (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_asig_botmat_quitada FOREIGN KEY (quitada_por) REFERENCES users (id) ON DELETE SET NULL
+        ) ${motor}`);
+
+      // Permiso: se reparte solo si ningún rol lo tiene aún (trampa de v4/v10).
+      for (const [nombre, descripcion] of PERMISOS_V68) {
+        await query('INSERT IGNORE INTO permissions (nombre, descripcion) VALUES (?, ?)', [nombre, descripcion]);
+      }
+      for (const [permiso, roles] of Object.entries(REPARTO_V68)) {
+        const [ya] = await query(
+          `SELECT COUNT(*) AS c FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
+            WHERE p.nombre = ?`, [permiso]);
+        if (Number(ya[0]?.c) > 0) continue;
+        await query(
+          `INSERT IGNORE INTO role_permissions (role_id, permission_id)
+           SELECT r.id, p.id FROM roles r JOIN permissions p ON p.nombre = ?
+            WHERE r.nombre IN (${roles.map(() => '?').join(',')})`, [permiso, ...roles]);
+      }
+      await query(`INSERT IGNORE INTO role_permissions (role_id, permission_id)
+                   SELECT r.id, p.id FROM roles r, permissions p
+                    WHERE r.nombre = 'superadmin' AND p.nombre = 'gestionar_botiquines'`);
+    },
+  },
 ];
 
 // Las ubicaciones de la v64, en el orden en que se crean (y se enseñan).
@@ -2532,4 +2674,4 @@ async function runMigrations(lista = MIGRATIONS) {
   return { aplicadas, fallida: null };
 }
 
-module.exports = { runMigrations, MIGRATIONS, TODAS_LAS_MIGRACIONES, PENDIENTES_DE_TANDA, ensureColumn, REPARTO_V55, PERMISOS_V55 };
+module.exports = { runMigrations, MIGRATIONS, TODAS_LAS_MIGRACIONES, PENDIENTES_DE_TANDA, ensureColumn, REPARTO_V55, PERMISOS_V55, REPARTO_V68, PERMISOS_V68 };

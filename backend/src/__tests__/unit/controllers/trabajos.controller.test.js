@@ -2375,6 +2375,20 @@ describe('trabajos.controller', () => {
       expect(t.asignaciones.find(a => a.id === 202).jornadas).toEqual([]);
     });
 
+    it('la ficha trae los botiquines de cada ambulancia (v68), y a una ajena no', async () => {
+      const filas = [['FROM asignacion_botiquines ab', [[{ asignacion_id: 201, id: 4, nombre: 'Carreras' }]]], ...trabajoConAsignaciones()];
+      bd(filas);
+      const res = mockRes();
+      await getTrabajo(mockReq({ params: { id: '1' }, user: admin }), res, mockNext());
+      const a = res._json.data.asignaciones;
+      expect(a.find(x => x.id === 201).botiquines).toEqual([{ id: 4, nombre: 'Carreras' }]);
+      expect(a.find(x => x.id === 202).botiquines).toEqual([]);
+      bd(filas);
+      const res2 = mockRes();
+      await getTrabajo(mockReq({ params: { id: '1' }, user: equipo }), res2, mockNext());
+      expect(res2._json.data.asignaciones.find(x => x.id === 202).botiquines).toBeUndefined();
+    });
+
     it('de una ambulancia ajena no se ven sus jornadas', async () => {
       bd([
         ['FROM asignacion_jornadas j', [[{ id: 5, asignacion_id: 202, inicio: AYER(), fin: MANANA(), cierre_auto: 0 }]]],

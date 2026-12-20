@@ -19,6 +19,7 @@ const { ahora, fechaEnEspana } = require('../utils/fecha.utils');
 const { FichajeRechazado } = require('../utils/fichajeRechazado');
 const S = require('../services/gastoServicio.service');
 const med = require('../services/medicacion.service');
+const B = require('../services/botiquines.service');
 
 const MSG_TRAMO = 'El material de un trabajo encadenado se apunta en la ambulancia de la salida';
 
@@ -41,6 +42,8 @@ async function respuesta(asig, user) {
   return {
     tandas,
     total_medicacion: S.totalMedicacion(tandas),
+    // Los botiquines que lleva la asignación (v68): origen posible de una tanda
+    botiquines: await B.botiquinesDeAsignacion({ query }, asig.id),
     abierta: !S.motivoCerrada(asig),
     puede_apuntar: S.puedeApuntarGasto(asig, user) && !S.motivoCerrada(asig) && !asig.tramo_de,
     finalizado_at: asig.finalizado_at || null,
@@ -82,7 +85,10 @@ async function tandaDeCliente(asigId, clienteId) {
 }
 
 // POST /asignaciones/:id/gasto — una tanda: { material, medicacion:[{lote_id,
-// cantidad}], caducidades_revisadas, cliente_id, apuntado_at, momento }.
+// cantidad}], botiquin_id, botiquin:[{lote_id, cantidad}], caducidades_revisadas,
+// cliente_id, apuntado_at, momento }. Un solo origen: la ambulancia (sin
+// botiquin_id) o un botiquín de los que lleva (v68); del botiquín resta del
+// stock del botiquín, nunca del almacén.
 // Idempotente por cliente_id: un envío que llegó pero cuya respuesta se
 // perdió no descuenta dos veces (200 con la tanda que ya estaba).
 async function postTanda(req, res, next) {
@@ -109,6 +115,8 @@ async function postTanda(req, res, next) {
     const hoy = fechaEnEspana();
     let tandaId;
     const lineasAudit = [];
+    const lineasBotiquin = [];
+    let botiquinNombre = null;
     try {
       await transaction(async (conn) => {
         // La asignación primero (el cierre la bloquea igual): un «Finalizar»
@@ -118,14 +126,48 @@ async function postTanda(req, res, next) {
         const cerradaAhora = filas[0] && S.motivoCerrada({ ...asig, ...filas[0] });
         if (cerradaAhora) throw new FichajeRechazado(409, cerradaAhora);
 
+        // Orden de bloqueo: asignación → botiquín (antes del INSERT de la
+        // tanda, que ya toma el botiquín en modo compartido por la FK).
+        if (t.botiquin_id) {
+          const [lleva] = await conn.query(
+            'SELECT id FROM asignacion_botiquines WHERE asignacion_id = ? AND botiquin_id = ?', [asig.id, t.botiquin_id]);
+          if (!lleva[0]) throw new FichajeRechazado(400, 'Ese botiquín ya no va en esta ambulancia: elige otro origen');
+          const botiquin = await B.bloquearBotiquin(conn, t.botiquin_id);
+          if (!botiquin) throw new FichajeRechazado(400, 'Ese botiquín ya no va en esta ambulancia: elige otro origen');
+          botiquinNombre = botiquin.nombre;
+        }
+
         const [ins] = await conn.query(
           `INSERT INTO asignacion_gasto_tandas
-             (asignacion_id, user_id, momento, material, cliente_id, apuntado_at, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
-          [asig.id, req.user.id, t.momento, t.material || null, t.cliente_id,
+             (asignacion_id, user_id, momento, botiquin_id, material, cliente_id, apuntado_at, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          [asig.id, req.user.id, t.momento, t.botiquin_id, t.material || null, t.cliente_id,
             S.fechaApuntado(t.apuntado_at, asig.inicio_real_at, llegada), llegada]
         );
         tandaId = ins.insertId;
+
+        for (const l of [...t.botiquin].sort((a, b) => a.lote_id - b.lote_id)) {
+          const lote = await B.stockLoteBotiquin(conn, t.botiquin_id, l.lote_id);
+          if (!lote) throw new FichajeRechazado(409, 'Uno de los lotes ya no existe: vuelve a elegir el material');
+          if (lote.caducidad && lote.caducidad < hoy) {
+            throw new FichajeRechazado(409, `${lote.nombre} (${S.textoCaducidad(lote.caducidad)}) ya está caducado: elige otro lote`);
+          }
+          if (lote.stock < l.cantidad) {
+            throw new FichajeRechazado(409,
+              `Del botiquín ${botiquinNombre} solo quedan ${lote.stock} de ${lote.nombre} (${S.textoCaducidad(lote.caducidad)})`);
+          }
+          const movId = await B.apuntarBotiquin(conn, {
+            botiquinId: t.botiquin_id, loteId: lote.id, tipo: 'uso', cantidad: -l.cantidad,
+            asignacionId: asig.id, notas: `Asignación #${asig.id}`, userId: req.user.id,
+          });
+          await conn.query(
+            `INSERT INTO asignacion_botiquin_material
+               (tanda_id, botiquin_id, lote_id, producto_id, caducidad, cantidad, movimiento_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [tandaId, t.botiquin_id, lote.id, lote.producto_id, lote.caducidad || null, l.cantidad, movId, llegada]
+          );
+          lineasBotiquin.push({ lote_id: lote.id, producto: lote.nombre, caducidad: lote.caducidad, cantidad: l.cantidad });
+        }
 
         // Lotes en orden de id: dos tandas a la vez con los mismos lotes no se cruzan
         for (const l of [...t.medicacion].sort((a, b) => a.lote_id - b.lote_id)) {
@@ -170,7 +212,8 @@ async function postTanda(req, res, next) {
       userId: req.user.id, userInfo: req.user.username,
       action: 'gasto_apuntado', entityType: 'asignacion', entityId: asig.id,
       details: { vehiculo: asig.matricula, tanda_id: tandaId, momento: t.momento,
-        material: t.material || undefined, medicacion: lineasAudit.length ? lineasAudit : undefined },
+        material: t.material || undefined, medicacion: lineasAudit.length ? lineasAudit : undefined,
+        botiquin: botiquinNombre ? { id: t.botiquin_id, nombre: botiquinNombre, lineas: lineasBotiquin } : undefined },
       ip: req.ip,
     });
     return created(res, { ...(await respuesta(asig, req.user)), tanda_id: tandaId }, 'Material gastado guardado');
@@ -208,7 +251,8 @@ async function putTanda(req, res, next) {
         if (cerradaAhora) throw new FichajeRechazado(409, cerradaAhora);
         const [filas] = await conn.query(
           `SELECT g.id, g.material,
-                  (SELECT COUNT(*) FROM asignacion_medicacion am WHERE am.tanda_id = g.id AND am.quitada_at IS NULL) AS n_med
+                  (SELECT COUNT(*) FROM asignacion_medicacion am WHERE am.tanda_id = g.id AND am.quitada_at IS NULL)
+                  + (SELECT COUNT(*) FROM asignacion_botiquin_material abm WHERE abm.tanda_id = g.id AND abm.quitada_at IS NULL) AS n_med
              FROM asignacion_gasto_tandas g WHERE g.id = ? AND g.asignacion_id = ? FOR UPDATE OF g`,
           [req.params.tandaId, asig.id]
         );
@@ -294,4 +338,61 @@ async function deleteLineaMedicacion(req, res, next) {
   }
 }
 
-module.exports = { getGasto, getMedicacionDisponible, postTanda, putTanda, deleteLineaMedicacion };
+// DELETE /asignaciones/:id/gasto/botiquin/:lineaId — quitar una línea de
+// botiquín mal puesta. El `uso` no se borra: se devuelve con un `ajuste` +N
+// enlazado en el botiquín.
+async function deleteLineaBotiquin(req, res, next) {
+  try {
+    const asig = await cargarParaCorregir(req, res);
+    if (!asig) return undefined;
+    let linea = null;
+    let quitadaAhora = false;
+    try {
+      await transaction(async (conn) => {
+        const [fa] = await conn.query('SELECT estado, inicio_real_at FROM asignaciones_libres WHERE id = ? FOR UPDATE', [asig.id]);
+        const cerradaAhora = fa[0] && S.motivoCerrada({ ...asig, ...fa[0] });
+        if (cerradaAhora) throw new FichajeRechazado(409, cerradaAhora);
+        const [filas] = await conn.query(
+          `SELECT abm.id, abm.botiquin_id, abm.lote_id, abm.cantidad, abm.movimiento_id, abm.quitada_at, abm.tanda_id,
+                  DATE_FORMAT(abm.caducidad, '%Y-%m-%d') AS caducidad, p.nombre
+             FROM asignacion_botiquin_material abm
+             JOIN asignacion_gasto_tandas g ON g.id = abm.tanda_id
+             JOIN material_productos p ON p.id = abm.producto_id
+            WHERE abm.id = ? AND g.asignacion_id = ? FOR UPDATE OF abm`,
+          [req.params.lineaId, asig.id]
+        );
+        linea = filas[0] || null;
+        if (!linea || linea.quitada_at) return; // ya quitada: nada que hacer (doble toque)
+        await B.bloquearBotiquin(conn, linea.botiquin_id);
+        const ajusteId = await B.apuntarBotiquin(conn, {
+          botiquinId: linea.botiquin_id, loteId: linea.lote_id, tipo: 'ajuste', cantidad: Number(linea.cantidad),
+          notas: `Quitado del gasto de la asignación #${asig.id}`, relacionadoId: linea.movimiento_id,
+          asignacionId: asig.id, userId: req.user.id,
+        });
+        await conn.query(
+          'UPDATE asignacion_botiquin_material SET quitada_at = ?, quitada_por = ?, ajuste_id = ? WHERE id = ?',
+          [ahora(), req.user.id, ajusteId, linea.id]
+        );
+        quitadaAhora = true;
+      });
+    } catch (err) {
+      if (err instanceof FichajeRechazado) return error(res, err.message, err.status);
+      throw err;
+    }
+    if (!linea) return notFound(res, 'Línea del botiquín');
+    if (quitadaAhora) {
+      logAudit({
+        userId: req.user.id, userInfo: req.user.username,
+        action: 'gasto_linea_botiquin_quitada', entityType: 'asignacion', entityId: asig.id,
+        details: { tanda_id: linea.tanda_id, botiquin_id: linea.botiquin_id, lote_id: linea.lote_id,
+          producto: linea.nombre, caducidad: linea.caducidad, cantidad: Number(linea.cantidad) },
+        ip: req.ip,
+      });
+    }
+    return success(res, await respuesta(asig, req.user), 'Material quitado y devuelto al botiquín');
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = { getGasto, getMedicacionDisponible, postTanda, putTanda, deleteLineaMedicacion, deleteLineaBotiquin };

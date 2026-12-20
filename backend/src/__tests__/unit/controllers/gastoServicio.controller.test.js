@@ -7,6 +7,7 @@ jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn(), l
 const ctrl = require('../../../controllers/gastoServicio.controller');
 const S = require('../../../services/gastoServicio.service');
 const med = require('../../../services/medicacion.service');
+const B = require('../../../services/botiquines.service');
 const { logAudit } = require('../../../services/auditoria.service');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 const { PERMISSIONS } = require('../../../config/constants');
@@ -39,6 +40,7 @@ describe('gastoServicio.controller', () => {
     transaction.mockImplementation(async (cb) => cb({ query: (sql, p) => query(sql, p), execute: (sql, p) => query(sql, p) }));
     cargar = jest.spyOn(S, 'cargarAsignacion').mockResolvedValue(asigBase());
     jest.spyOn(S, 'leerGasto').mockResolvedValue([]);
+    jest.spyOn(B, 'botiquinesDeAsignacion').mockResolvedValue([]);
     jest.spyOn(S, 'ubicacionDe').mockResolvedValue({ id: 8, nombre: 'UVI-07' });
   });
 
@@ -118,7 +120,7 @@ describe('gastoServicio.controller', () => {
       expect(res._json.data.tanda_id).toBe(50);
       const ins = query.mock.calls[1];
       expect(ins[0]).toContain('INSERT INTO asignacion_gasto_tandas');
-      expect(ins[1].slice(0, 5)).toEqual([1, 3, 'servicio', 'gasas', null]);
+      expect(ins[1].slice(0, 6)).toEqual([1, 3, 'servicio', null, 'gasas', null]);
       expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'gasto_apuntado', entityId: 1 }));
     });
 
@@ -244,6 +246,127 @@ describe('gastoServicio.controller', () => {
       query.mockResolvedValueOnce([[{ estado: 'finalizada', inicio_real_at: new Date() }]]);
       expect((await llamar(ctrl.deleteLineaMedicacion, { params })).statusCode).toBe(409);
       expect((await llamar(ctrl.deleteLineaMedicacion, { user: tec(7), params })).statusCode).toBe(403);
+    });
+  });
+
+  describe('tanda de un botiquín (v68)', () => {
+    const LOTE_B = { id: 8, producto_id: 3, caducidad: '2027-03-31', nombre: 'Gasas', presentacion: 'Caja', tipo: 'producto', stock: 5 };
+    const cuerpo = (extra = {}) => ({ botiquin_id: 4, botiquin: [{ lote_id: 8, cantidad: 2 }], caducidades_revisadas: true, ...extra });
+    const abierta = () => query.mockResolvedValueOnce([[{ estado: 'activa', inicio_real_at: new Date() }]]);
+
+    it('resta del botiquín con un uso y no toca el almacén ni la medicación', async () => {
+      jest.spyOn(B, 'bloquearBotiquin').mockResolvedValue({ id: 4, nombre: 'Carreras', activo: true });
+      const stock = jest.spyOn(B, 'stockLoteBotiquin').mockResolvedValue(LOTE_B);
+      const apuntar = jest.spyOn(B, 'apuntarBotiquin').mockResolvedValue(800);
+      const medApuntar = jest.spyOn(med, 'apuntar');
+      abierta();
+      query.mockResolvedValueOnce([[{ id: 1 }]]) // lo lleva
+        .mockResolvedValueOnce([{ insertId: 60 }]).mockResolvedValueOnce([{}]);
+      const res = await llamar(ctrl.postTanda, { body: cuerpo({ material: '2 gasas' }) });
+      expect(res.statusCode).toBe(201);
+      expect(stock).toHaveBeenCalledWith(expect.anything(), 4, 8);
+      expect(apuntar).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        botiquinId: 4, loteId: 8, tipo: 'uso', cantidad: -2, asignacionId: 1, notas: 'Asignación #1',
+      }));
+      expect(medApuntar).not.toHaveBeenCalled();
+      expect(query.mock.calls.some(([sql]) => /material_movimientos/.test(sql))).toBe(false);
+      const tanda = query.mock.calls.find(([sql]) => sql.includes('INSERT INTO asignacion_gasto_tandas'));
+      expect(tanda[1].slice(0, 5)).toEqual([1, 3, 'servicio', 4, '2 gasas']);
+      const linea = query.mock.calls.find(([sql]) => sql.includes('INSERT INTO asignacion_botiquin_material'));
+      expect(linea[1]).toEqual([60, 4, 8, 3, '2027-03-31', 2, 800, expect.any(Date)]);
+      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
+        action: 'gasto_apuntado', details: expect.objectContaining({ botiquin: expect.objectContaining({ id: 4, nombre: 'Carreras' }) }),
+      }));
+    });
+
+    it('un botiquín sin material cargado vale solo con texto (sin líneas)', async () => {
+      jest.spyOn(B, 'bloquearBotiquin').mockResolvedValue({ id: 4, nombre: 'Kickboxing', activo: true });
+      const apuntar = jest.spyOn(B, 'apuntarBotiquin');
+      abierta();
+      query.mockResolvedValueOnce([[{ id: 1 }]]).mockResolvedValueOnce([{ insertId: 61 }]);
+      const res = await llamar(ctrl.postTanda, { body: { botiquin_id: 4, material: '2 vendas' } });
+      expect(res.statusCode).toBe(201);
+      expect(apuntar).not.toHaveBeenCalled();
+    });
+
+    it('con la medicación de la ambulancia en la misma tanda, 400', async () => {
+      const res = await llamar(ctrl.postTanda, { body: cuerpo({ medicacion: [{ lote_id: 30, cantidad: 1 }] }) });
+      expect(res.statusCode).toBe(400);
+      expect(res._json.message).toMatch(/otra tanda/);
+    });
+
+    it('un botiquín que no va en la asignación: 400 y no apunta', async () => {
+      const apuntar = jest.spyOn(B, 'apuntarBotiquin');
+      abierta();
+      query.mockResolvedValueOnce([[]]);
+      const res = await llamar(ctrl.postTanda, { body: cuerpo() });
+      expect(res.statusCode).toBe(400);
+      expect(res._json.message).toMatch(/ya no va en esta ambulancia/);
+      expect(apuntar).not.toHaveBeenCalled();
+      expect(query.mock.calls.some(([sql]) => sql.includes('INSERT INTO asignacion_gasto_tandas'))).toBe(false);
+    });
+
+    it.each([
+      ['un lote que no existe', null, 409, /ya no existe/],
+      ['un lote caducado', { ...LOTE_B, caducidad: '2020-01-31' }, 409, /caducado/],
+      ['sin bastante stock', { ...LOTE_B, stock: 1 }, 409, /Del botiquín Carreras solo quedan 1 de Gasas/],
+    ])('%s: no apunta nada', async (_n, lote, status, msg) => {
+      jest.spyOn(B, 'bloquearBotiquin').mockResolvedValue({ id: 4, nombre: 'Carreras', activo: true });
+      jest.spyOn(B, 'stockLoteBotiquin').mockResolvedValue(lote);
+      const apuntar = jest.spyOn(B, 'apuntarBotiquin');
+      abierta();
+      query.mockResolvedValueOnce([[{ id: 1 }]]).mockResolvedValueOnce([{ insertId: 62 }]);
+      const res = await llamar(ctrl.postTanda, { body: cuerpo() });
+      expect(res.statusCode).toBe(status);
+      expect(res._json.message).toMatch(msg);
+      expect(apuntar).not.toHaveBeenCalled();
+    });
+
+    it('idempotente por cliente_id: no resta dos veces', async () => {
+      query.mockResolvedValueOnce([[{ id: 44 }]]);
+      const res = await llamar(ctrl.postTanda, { body: cuerpo({ cliente_id: UUID }) });
+      expect(res.statusCode).toBe(200);
+      expect(res._json.data.ya_registrada).toBe(true);
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it('la respuesta lleva los botiquines de la asignación', async () => {
+      B.botiquinesDeAsignacion.mockResolvedValue([{ id: 4, nombre: 'Carreras' }]);
+      const res = await llamar(ctrl.getGasto);
+      expect(res._json.data.botiquines).toEqual([{ id: 4, nombre: 'Carreras' }]);
+    });
+  });
+
+  describe('DELETE línea de un botiquín (v68)', () => {
+    const params = { id: '1', lineaId: '9' };
+    const LINEA = { id: 9, botiquin_id: 4, lote_id: 8, cantidad: 2, movimiento_id: 800, quitada_at: null, tanda_id: 5, caducidad: null, nombre: 'Gasas' };
+
+    it('devuelve el stock al botiquín con un ajuste enlazado al uso, sin borrarlo', async () => {
+      jest.spyOn(B, 'bloquearBotiquin').mockResolvedValue({ id: 4, nombre: 'Carreras', activo: true });
+      const apuntar = jest.spyOn(B, 'apuntarBotiquin').mockResolvedValue(801);
+      query.mockResolvedValueOnce([[{ estado: 'activa', inicio_real_at: new Date() }]])
+        .mockResolvedValueOnce([[LINEA]]).mockResolvedValueOnce([{}]);
+      const res = await llamar(ctrl.deleteLineaBotiquin, { params });
+      expect(res.statusCode).toBe(200);
+      expect(apuntar).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+        botiquinId: 4, loteId: 8, tipo: 'ajuste', cantidad: 2, relacionadoId: 800,
+      }));
+      expect(query.mock.calls[2][0]).toContain('UPDATE asignacion_botiquin_material SET quitada_at');
+      expect(query.mock.calls.some(([sql]) => /DELETE/.test(sql))).toBe(false);
+      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'gasto_linea_botiquin_quitada' }));
+    });
+
+    it('ya quitada (doble toque): 200 sin apuntar; de otra asignación: 404; cerrada: 409', async () => {
+      const apuntar = jest.spyOn(B, 'apuntarBotiquin');
+      query.mockResolvedValueOnce([[{ estado: 'activa', inicio_real_at: new Date() }]])
+        .mockResolvedValueOnce([[{ ...LINEA, quitada_at: new Date() }]]);
+      expect((await llamar(ctrl.deleteLineaBotiquin, { params })).statusCode).toBe(200);
+      expect(apuntar).not.toHaveBeenCalled();
+      query.mockResolvedValueOnce([[{ estado: 'activa', inicio_real_at: new Date() }]]).mockResolvedValueOnce([[]]);
+      expect((await llamar(ctrl.deleteLineaBotiquin, { params })).statusCode).toBe(404);
+      query.mockResolvedValueOnce([[{ estado: 'finalizada', inicio_real_at: new Date() }]]);
+      expect((await llamar(ctrl.deleteLineaBotiquin, { params })).statusCode).toBe(409);
+      expect((await llamar(ctrl.deleteLineaBotiquin, { user: tec(7), params })).statusCode).toBe(403);
     });
   });
 });

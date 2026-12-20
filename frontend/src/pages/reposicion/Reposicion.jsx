@@ -19,6 +19,12 @@
  * tarjeta con las dos revisiones (`agruparFaltas`) y las acciones valen para
  * las dos.
  *
+ * Desde la v68, el bloque «Botiquines»: lo gastado de un botiquín sale
+ * APARTE del de la ambulancia, una tarjeta por (asignación, botiquín) con el
+ * nombre del botiquín en grande (es lo que hay que rellenar). Su marca
+ * «Repuesto» no toca stock: reponer de verdad es «Añadir del almacén» en la
+ * ficha del botiquín, que la tarjeta enlaza.
+ *
  * Administradores, gestores y superadmin. El apartado y la ambulancia van en
  * la URL (`useEstadoEnUrl`): desde aquí se salta al trabajo y «atrás» vuelve
  * igual.
@@ -31,7 +37,9 @@ import { useNotification } from '../../context/NotificationContext.jsx';
 import { PageLoading }     from '../../components/common/LoadingSpinner.jsx';
 import { useEstadoEnUrl }  from '../../hooks/useNavegacion.js';
 import { formatDateTimeShort } from '../../utils/dateUtils.js';
-import { agruparFaltas, nombreAmbulancia } from '../../utils/reposicion.js';
+import { agruparFaltas, nombreAmbulancia, nombreBotiquinReposicion, lineasBotiquin } from '../../utils/reposicion.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { PERMISSIONS } from '../../utils/constants.js';
 
 const PENDIENTE = 'pendiente';
 const REPUESTO = 'repuesto';
@@ -123,6 +131,67 @@ function Tarjeta({ r, apartado, ocupado, onRepuesto, onDescartar, onDeshacer }) 
   );
 }
 
+// Un botiquín con gasto (v68). `r.id` es de `asignacion_botiquines`: su clave
+// de «ocupado» lleva prefijo `b` (los ids de las tres listas son de tablas distintas).
+function TarjetaBotiquin({ r, apartado, ocupado, puedeReponer, onRepuesto, onDescartar, onDeshacer }) {
+  const pendiente = apartado === PENDIENTE;
+  const lineas = lineasBotiquin(r);
+  return (
+    <li className={`card p-0 overflow-hidden ${pendiente ? 'border-l-4 border-l-warn-500' : ''}`}>
+      <div className="px-4 py-3 flex items-start gap-3 border-b border-neutral-100">
+        <div className="flex-1 min-w-0">
+          <p className="text-lg font-semibold text-neutral-900 leading-tight" data-testid="botiquin">
+            {nombreBotiquinReposicion(r)}
+          </p>
+          <p className="text-xs text-neutral-500">
+            En {nombreAmbulancia(r)}
+            {r.trabajo && <> · <Link to={`/trabajos/${r.trabajo.id}?ver=${r.asignacion_id}`} className="text-primary-700 hover:underline">
+              <span className="font-mono">{r.trabajo.identificador}</span>
+            </Link></>}
+          </p>
+        </div>
+        <div className="text-right text-xs text-neutral-500 shrink-0">
+          <div>Cerrado</div>
+          <div className="font-mono text-neutral-700">{formatDateTimeShort(r.finalizado_at)}</div>
+        </div>
+      </div>
+
+      <div className="px-4 py-3 space-y-3 text-sm">
+        {lineas.length > 0 && (
+          <div>
+            <p className="micro mb-1">Gastado del botiquín</p>
+            <ul className="text-neutral-900 bg-neutral-50 rounded-md px-3 py-2 space-y-0.5">
+              {lineas.map((t, i) => <li key={i} className="font-mono text-[13px]">{t}</li>)}
+            </ul>
+          </div>
+        )}
+        {r.textos.length > 0 && (
+          <div>
+            <p className="micro mb-1">Lo que escribió el equipo</p>
+            <p className="whitespace-pre-line text-neutral-900 bg-neutral-50 rounded-md px-3 py-2">{r.textos.join('\n')}</p>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+          {r.cerrado_por && (
+            <div className="min-w-0">
+              <p className="micro">Cerró</p>
+              <p className="text-neutral-700">{r.cerrado_por}</p>
+            </div>
+          )}
+          {puedeReponer && (
+            <Link to={`/botiquines/${r.botiquin.id}`} className="text-primary-700 hover:underline">
+              Reponer desde el almacén →
+            </Link>
+          )}
+        </div>
+      </div>
+
+      <Pie r={r} pendiente={pendiente} ocupado={ocupado}
+        onRepuesto={() => onRepuesto(r)} onDescartar={() => onDescartar(r)} onDeshacer={() => onDeshacer(r)} />
+    </li>
+  );
+}
+
 const MOMENTO = { inicio: 'Al iniciar', fin: 'Al finalizar' };
 
 // Un aviso de faltas de la revisión (v51): una revisión, o la de inicio y la de
@@ -208,28 +277,36 @@ function ErrorLista({ texto, onReintentar }) {
 
 export default function Reposicion() {
   const { notify } = useNotification();
+  const { hasPermission } = useAuth();
+  const puedeReponerBotiquin = hasPermission(PERMISSIONS.GESTIONAR_BOTIQUINES);
   const [url, cambiar] = useEstadoEnUrl({ apartado: PENDIENTE, ambulancia: TODAS });
   const apartado = url.apartado === REPUESTO ? REPUESTO : PENDIENTE;
   const [lista, setLista] = useState([]);
   const [faltas, setFaltas] = useState([]);
   const [errorLista, setErrorLista] = useState(false);
   const [errorFaltas, setErrorFaltas] = useState(false);
+  const [botiquines, setBotiquines] = useState([]);
+  const [errorBotiquines, setErrorBotiquines] = useState(false);
   const [loading, setLoading] = useState(true);
   // { clave: 'g12' | 'f34', que: 'repuesto' | 'descartar' | 'deshacer' }
   const [ocupado, setOcupado] = useState(null);
 
   const cargar = useCallback(async () => {
     setLoading(true);
-    const [gasto, falta] = await Promise.allSettled([
+    const [gasto, falta, botiquin] = await Promise.allSettled([
       reposicionService.list(apartado),
       reposicionService.faltas(apartado),
+      reposicionService.botiquines(apartado),
     ]);
     setErrorLista(gasto.status === 'rejected');
     setErrorFaltas(falta.status === 'rejected');
+    setErrorBotiquines(botiquin.status === 'rejected');
     setLista(gasto.status === 'fulfilled' ? gasto.value : []);
     setFaltas(falta.status === 'fulfilled' ? falta.value : []);
+    setBotiquines(botiquin.status === 'fulfilled' ? botiquin.value : []);
     if (gasto.status === 'rejected') notify.error('No se pudo cargar el material gastado');
     if (falta.status === 'rejected') notify.error('No se pudieron cargar las faltas de la revisión');
+    if (botiquin.status === 'rejected') notify.error('No se pudo cargar el gasto de los botiquines');
     setLoading(false);
   }, [apartado, notify]);
 
@@ -240,17 +317,18 @@ export default function Reposicion() {
   const grupos = useMemo(() => agruparFaltas(faltas), [faltas]);
   const ambulancias = useMemo(() => {
     const porClave = new Map();
-    for (const r of [...lista, ...grupos.map(g => g.revisiones[0])]) {
+    for (const r of [...lista, ...grupos.map(g => g.revisiones[0]), ...botiquines]) {
       const clave = r.vehiculo ? String(r.vehiculo.id) : 'sin';
       const prev = porClave.get(clave);
       porClave.set(clave, { clave, nombre: nombreAmbulancia(r), n: (prev?.n || 0) + 1 });
     }
     return [...porClave.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
-  }, [lista, grupos]);
+  }, [lista, grupos, botiquines]);
   const deLaAmbulancia = (r) => !url.ambulancia || (r.vehiculo ? String(r.vehiculo.id) : 'sin') === url.ambulancia;
   const visibles = lista.filter(deLaAmbulancia);
   const gruposVisibles = grupos.filter(g => deLaAmbulancia(g.revisiones[0]));
-  const total = lista.length + grupos.length;
+  const botiquinesVisibles = botiquines.filter(deLaAmbulancia);
+  const total = lista.length + grupos.length + botiquines.length;
 
   // `ids`: una tarjeta de gasto es una asignación; una de faltas, una o dos
   // revisiones. `quitar`: de qué lista salen (los ids son de tablas distintas).
@@ -270,6 +348,8 @@ export default function Reposicion() {
   };
   const enUso = (clave) => (ocupado?.clave === clave ? ocupado.que : null);
   const enGasto = (r, que, fn, mensaje) => accion({ clave: `g${r.id}`, ids: [r.id], que }, fn, mensaje, setLista);
+  // Clave `b…`: los ids de asignacion_botiquines no son los de las otras listas
+  const enBotiquin = (r, que, fn, mensaje) => accion({ clave: `b${r.id}`, ids: [r.id], que }, fn, mensaje, setBotiquines);
   const enFaltas = (g, que, fn, mensaje) => accion(
     { clave: `f${g.clave}`, ids: g.revisiones.map(x => x.id), que }, fn, mensaje, setFaltas);
 
@@ -290,7 +370,7 @@ export default function Reposicion() {
         ))}
       </div>
 
-      {loading ? <PageLoading /> : total === 0 && !errorLista && !errorFaltas ? (
+      {loading ? <PageLoading /> : total === 0 && !errorLista && !errorFaltas && !errorBotiquines ? (
         <div className="empty">
           <p className="empty-title">{apartado === PENDIENTE ? 'No hay material pendiente de reponer' : 'Todavía no se ha repuesto nada'}</p>
           <p className="empty-hint">
@@ -351,6 +431,26 @@ export default function Reposicion() {
                     onRepuesto={(x) => enGasto(x, 'repuesto', reposicionService.marcarRepuesto, `${nombreAmbulancia(x)}: material repuesto`)}
                     onDescartar={(x) => enGasto(x, 'descartar', reposicionService.descartar, `${nombreAmbulancia(x)}: aviso descartado`)}
                     onDeshacer={(x) => enGasto(x, 'deshacer', reposicionService.deshacer, 'Vuelve a estar pendiente')} />
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="space-y-3" aria-labelledby="bloque-botiquines">
+            <h2 id="bloque-botiquines" className="text-sm font-semibold text-neutral-700">Botiquines</h2>
+            {errorBotiquines ? (
+              <ErrorLista texto="No se pudo cargar el gasto de los botiquines" onReintentar={cargar} />
+            ) : botiquinesVisibles.length === 0 ? (
+              <div className="card text-sm text-neutral-500">
+                {botiquines.length === 0 ? 'No hay gasto de botiquines en este apartado' : 'No hay nada de esa ambulancia en este apartado'}
+              </div>
+            ) : (
+              <ul className="space-y-3" aria-label={apartado === PENDIENTE ? 'Botiquines pendientes de reponer' : 'Botiquines repuestos'}>
+                {botiquinesVisibles.map(r => (
+                  <TarjetaBotiquin key={r.id} r={r} apartado={apartado} ocupado={enUso(`b${r.id}`)} puedeReponer={puedeReponerBotiquin}
+                    onRepuesto={(x) => enBotiquin(x, 'repuesto', reposicionService.marcarBotiquinRepuesto, `${nombreBotiquinReposicion(x)}: marcado como repuesto`)}
+                    onDescartar={(x) => enBotiquin(x, 'descartar', reposicionService.descartarBotiquin, `${nombreBotiquinReposicion(x)}: aviso descartado`)}
+                    onDeshacer={(x) => enBotiquin(x, 'deshacer', reposicionService.deshacerBotiquin, 'Vuelve a estar pendiente')} />
                 ))}
               </ul>
             )}

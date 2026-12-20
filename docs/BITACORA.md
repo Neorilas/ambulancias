@@ -314,6 +314,26 @@ Decisiones de diseño con su porqué:
   para que `scripts/espejos.test.mjs` pueda compararlo con el del front sin
   `npm ci`.
 
+## §2.15 Botiquines (2026-12-20, v68, v15.0.0)
+
+### 2026-12-20 — Botiquín = stock propio con productos del almacén
+Petición: botiquines con nombre para eventos concretos, material opcional,
+asignables a las ambulancias de un trabajo sin editarlo, y poder decir de
+dónde sale el gasto. Decisiones del usuario: el material del botiquín es
+**stock propio**, sale **del almacén general** al añadirlo (traspaso) y
+**gastar de un botiquín no resta del almacén**; admin y gestor; en Reposición
+lo del botiquín sale **separado**, con su nombre. Descartado: tratar el botiquín
+como una ubicación de medicación más (no tiene ampularios ni revisión) y
+copiar su stock a mano en texto libre.
+
+### 2026-12-20 — Un botiquín no puede estar en dos sitios a la vez
+Al asignar, si el botiquín ya va en otra ambulancia o trabajo que se pisa en
+horas, **409 con el texto de dónde está**. Alternativas (avisar y dejar, o dejar
+y señalar) descartadas por el usuario. Solo se comprueba al asignar: mover horas
+o alargar el trabajo después no lo recomprueba.
+
+---
+
 ## §2.11 Reposición del material gastado (2026-11-30, v48, v8.0.0)
 
 <a id="la-v48-clasifico-los-cierres-anteriores"></a>
