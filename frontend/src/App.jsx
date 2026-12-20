@@ -32,6 +32,8 @@ import { PageLoading }          from './components/common/LoadingSpinner.jsx';
 // (vite.config.js, globIgnores): su código solo lo descarga quien la abre, que
 // solo puede ser administración. El resto ni la tiene en el móvil.
 const Facturas = lazy(() => import('./pages/facturas/Facturas.jsx'));
+// Postulantes (los CV de rrhh@): solo administración, también fuera del precache.
+const Postulantes = lazy(() => import('./pages/postulantes/Postulantes.jsx'));
 // El almacén, igual: solo administración, su propio fichero y fuera del precache.
 const Almacen = lazy(() => import('./pages/almacen/Almacen.jsx'));
 // Reposición de material: solo gestión, también fuera del precache
@@ -227,6 +229,19 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredPermission={PERMISSIONS.VER_FACTURAS}>
                     <Suspense fallback={<PageLoading />}><Facturas /></Suspense>
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Postulantes (CV del buzón de RRHH). Solo `ver_postulantes`
+                  (administrador; superadmin por código) y OCULTA para el
+                  resto: ProtectedRoute lo manda a la portada y el backend
+                  da 404 (postulantes.routes.js). */}
+              <Route
+                path="/postulantes"
+                element={
+                  <ProtectedRoute requiredPermission={PERMISSIONS.VER_POSTULANTES}>
+                    <Suspense fallback={<PageLoading />}><Postulantes /></Suspense>
                   </ProtectedRoute>
                 }
               />

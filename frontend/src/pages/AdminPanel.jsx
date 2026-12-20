@@ -143,6 +143,14 @@ const ACTION_LABEL = {
   recuento_ropa:              'Apuntó un recuento de ropa',
   // La hace el buzón de facturas@ (user_info «sistema (buzón de facturas)»).
   import_factura:      'Llegó una factura por correo',
+  // Postulantes (v69, mapa §2.15). Las dos primeras las hace el buzón de RRHH
+  // y la retención (user_info «sistema …»).
+  import_postulante:       'Llegaron CV por correo (buzón de RRHH)',
+  anonimizar_postulantes:  'Anonimizó postulantes pasados 9 meses',
+  update_postulante:       'Cambió un postulante (estado, notas o contacto)',
+  ver_postulante:          'Abrió la ficha de un postulante',
+  descargar_cv:            'Descargó un CV',
+  anonimizar_postulante:   'Anonimizó un postulante a mano',
 };
 
 // El resto de acciones (crear/editar/activar) son rutina: azul de marca.

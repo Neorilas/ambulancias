@@ -74,6 +74,8 @@ export const PERMISSIONS = {
   CHAT_ADMINISTRACION:  'chat_administracion',
   REVISAR_FIN_EVENTO:   'revisar_fin_evento',
   TRABAJO_DE_CAMPO:     'trabajo_de_campo',
+  // v69: los CV del buzón de RRHH
+  VER_POSTULANTES:      'ver_postulantes',
 };
 
 // Permisos que NO hacen «de mando» (espejo del backend, config/constants.js)
@@ -228,6 +230,12 @@ export const TIPO_MOV_MEDICACION_LABELS = {
 export const TALLAS_ROPA = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'];
 export const TIPOS_MOV_ROPA = ['entrada', 'entrega', 'devolucion', 'ajuste'];
 export const TIPO_MOV_ROPA_LABELS = { entrada: 'Entrada', entrega: 'Entrega', devolucion: 'Devolución', ajuste: 'Recuento' };
+
+// ── Postulantes (MAPA_CODIGO.md §2.15). Espejo de backend/src/config/constants.js ──
+export const POSTULANTE_ESTADOS = ['nuevo', 'interesante', 'descartado', 'contactado'];
+export const POSTULANTE_ESTADO_LABELS = {
+  nuevo: 'Nuevo', interesante: 'Interesante', descartado: 'Descartado', contactado: 'Contactado',
+};
 
 export const ASIGNACION_ESTADO_COLORS = {
   programada: 'badge-yellow',

@@ -21,6 +21,7 @@
 |---|---|---|---|
 | BD MySQL (`mysql_data`) | `mysqldump` comprimido, diario 02:00 UTC (04:00 en España en verano, 03:00 en invierno) | `/root/ambulancia-backups/db/`, 14 días | `<destino>/db/`, no se borra nunca |
 | Chat (tablas `chat_*`) | **no se copian los datos**: el dump lleva solo su estructura (`--no-data`), ver §1.1 | — | — |
+| Postulantes (tablas `postulante*`, v69) | **no se copian los datos**: el dump lleva solo su estructura (`--no-data`), ver §1.3 | — | — |
 | PDF de las facturas (`facturas.contenido`) | **fuera del dump** (van las filas con `contenido` vacío); cada PDF se saca **una vez** a un fichero, ver §1.2 | `/root/ambulancia-backups/facturas/factura_<id>.pdf`, sin borrado | `<destino>/facturas/`, **sin** borrado |
 | Fotos (`uploads_data`) | `rclone copy`, solo las nuevas | — | `<destino>/uploads/`, **sin** borrado |
 | Logs (`logs_data`) | no se copian | — | — |
@@ -131,6 +132,29 @@ Ficheros en `scripts/backup/`:
 Códigos de salida del backup: `0` todo copiado y subido; `1` fallo (el log
 dice dónde); `2` BD copiada en local pero **sin copia externa**. Un 2 no es un
 éxito.
+
+### 1.3 Los postulantes no van en los backups
+
+Decisión del usuario (2026-12-20): los CV que llegan a `rrhh@` (tablas
+`postulantes`, `postulante_adjuntos` y `postulantes_buzon`, v69) se anonimizan
+solos a los 9 meses, y los dumps de Drive **no se borran nunca**: un CV dentro
+de un dump viviría para siempre y la retención no serviría de nada.
+
+- `backup-ambulancia.sh` saca de `information_schema` las tablas cuyo nombre
+  empieza por `postulante` (`LEFT(table_name, 10) = 'postulante'`), las excluye
+  con `--ignore-table` y añade su estructura (`--no-data`) junto a la del chat.
+  Las tablas `postulante*` futuras entran solas en la regla.
+- Restaurar un dump deja los postulantes **vacíos y con estados y notas
+  perdidos**: es lo esperado. Para volver a traerlos del buzón (que sigue
+  teniendo los originales; la app nunca los borra):
+  `UPDATE postulantes_buzon SET ultimo_uid = 0, uidvalidity = NULL;` y pulsar
+  «Revisar ahora» (o esperar a la pasada diaria). Importa los de los últimos
+  6 meses (o desde `POSTULANTES_IMPORTAR_DESDE`).
+- **Pendiente de instalar** en el Hetzner: el script que corre allí es una
+  copia (`/usr/local/sbin/backup-ambulancia.sh`). Reinstalarlo es una escritura
+  en producción y la autoriza el usuario en el chat; antes, copia como
+  `backup-ambulancia.sh.antes-postulantes`. Mientras no se instale, los
+  postulantes SÍ entrarían en el dump: no encender el buzón en PRO antes.
 
 ## 2. Instalación (una vez)
 

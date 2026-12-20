@@ -26,7 +26,7 @@ const { instanteEnEspana, ahora: ahoraUtc } = require('../utils/fecha.utils');
 const { esValVir } = require('../services/medicacion.service');
 const { DOTACION_MINIMA_UVI_2026 } = require('./medicacionMinima');
 const { SQL_FIJAR_PROXIMO_MANTENIMIENTO } = require('../utils/mantenimiento.utils');
-const { TALLAS_ROPA, TIPOS_MOV_ROPA } = require('./constants');
+const { TALLAS_ROPA, TIPOS_MOV_ROPA, POSTULANTE_ESTADOS } = require('./constants');
 
 // ============================================================
 // Helpers idempotentes
@@ -334,6 +334,17 @@ const REPARTO_V55 = {
   chat_administracion:  ['administrador', 'gestor'],
   revisar_fin_evento:   ['administrador', 'gestor'],
   trabajo_de_campo:     ['tecnico', 'enfermero', 'medico', 'tes_conductor'],
+};
+
+// Permiso que crea la v69 (los CV del buzón de RRHH) y su reparto. Solo el
+// administrador; el superadmin entra por código y además recibe la fila.
+// Nota: NO existe v68 en esta rama (los botiquines van aparte): el runner
+// aplica por NOMBRE, así que el salto v67 → v69 no le importa.
+const PERMISOS_V69 = [
+  ['ver_postulantes', 'Postulantes: ver los CV del buzón de RRHH, cambiar su estado y descargarlos'],
+];
+const REPARTO_V69 = {
+  ver_postulantes: ['administrador'],
 };
 
 const TODAS_LAS_MIGRACIONES = [
@@ -2456,6 +2467,89 @@ const TODAS_LAS_MIGRACIONES = [
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
     },
   },
+  // Postulantes (§2.15): los CV que llegan a rrhh@ se copian a la BD (cuerpo y
+  // adjuntos en MEDIUMBLOB, nunca en uploads/) y se anonimizan a los 9 meses.
+  // Estas tres tablas quedan FUERA del backup de Drive (scripts/backup).
+  {
+    version: 69,
+    name: 'v69_postulantes',
+    description: 'Postulantes: CV del buzón de RRHH (candidatos, adjuntos, estado del buzón) y permiso ver_postulantes',
+    async run() {
+      const estados = POSTULANTE_ESTADOS.map(e => `'${e}'`).join(',');
+      await query(`
+        CREATE TABLE IF NOT EXISTS postulantes (
+          id                   INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          message_id_hash      CHAR(64)     NOT NULL COMMENT 'SHA-256 del Message-ID; se queda tras anonimizar',
+          imap_uidvalidity     BIGINT UNSIGNED NULL DEFAULT NULL,
+          imap_uid             INT UNSIGNED NULL DEFAULT NULL,
+          remitente            VARCHAR(190) NULL DEFAULT NULL COMMENT 'From',
+          nombre               VARCHAR(150) NOT NULL COMMENT '«Anonimizado» tras anonimizar',
+          email                VARCHAR(190) NULL DEFAULT NULL COMMENT 'Reply-To o From',
+          telefono             VARCHAR(30)  NULL DEFAULT NULL COMMENT 'heurístico',
+          asunto               VARCHAR(255) NULL DEFAULT NULL,
+          cuerpo               MEDIUMTEXT   NULL DEFAULT NULL COMMENT 'solo texto, hasta 100 000 caracteres',
+          recibido_at          DATETIME     NOT NULL COMMENT 'UTC; fecha del correo',
+          estado               ENUM(${estados}) NOT NULL DEFAULT 'nuevo',
+          notas                TEXT         NULL DEFAULT NULL,
+          adjuntos_descartados TINYINT UNSIGNED NOT NULL DEFAULT 0,
+          aviso                VARCHAR(40)  NULL DEFAULT NULL COMMENT 'correo_demasiado_grande',
+          estado_por           INT UNSIGNED NULL DEFAULT NULL,
+          estado_at            DATETIME     NULL DEFAULT NULL COMMENT 'UTC',
+          anonimizado_at       DATETIME     NULL DEFAULT NULL COMMENT 'UTC',
+          created_at           DATETIME     NOT NULL COMMENT 'UTC',
+          updated_at           DATETIME     NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (id),
+          UNIQUE KEY uq_postulante_msg (message_id_hash),
+          INDEX idx_postulante_estado_fecha (estado, recibido_at),
+          INDEX idx_postulante_recibido (recibido_at),
+          INDEX idx_postulante_anon (anonimizado_at, recibido_at),
+          CONSTRAINT fk_postulante_estado_por FOREIGN KEY (estado_por) REFERENCES users (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+      await query(`
+        CREATE TABLE IF NOT EXISTS postulante_adjuntos (
+          id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          postulante_id  INT UNSIGNED NOT NULL,
+          nombre_fichero VARCHAR(255) NOT NULL,
+          tipo           ENUM('pdf','doc','docx') NOT NULL,
+          tamano         INT UNSIGNED NOT NULL,
+          contenido      MEDIUMBLOB   NOT NULL,
+          created_at     DATETIME     NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (id),
+          INDEX idx_postulante_adj (postulante_id),
+          CONSTRAINT fk_postulante_adj FOREIGN KEY (postulante_id) REFERENCES postulantes (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+      await query(`
+        CREATE TABLE IF NOT EXISTS postulantes_buzon (
+          carpeta          VARCHAR(100) NOT NULL,
+          uidvalidity      BIGINT UNSIGNED NULL DEFAULT NULL,
+          ultimo_uid       INT UNSIGNED NOT NULL DEFAULT 0,
+          ultima_pasada_at DATETIME     NULL DEFAULT NULL COMMENT 'UTC',
+          ultimo_ok_at     DATETIME     NULL DEFAULT NULL COMMENT 'UTC',
+          ultimo_error     VARCHAR(300) NULL DEFAULT NULL,
+          ultimo_resumen   JSON         NULL DEFAULT NULL,
+          PRIMARY KEY (carpeta)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      // Permiso: reparto solo si ningún rol lo tiene aún (no resucitar lo que
+      // alguien revoque a mano) y fila explícita del superadmin (§6.4).
+      for (const [nombre, descripcion] of PERMISOS_V69) {
+        await query('INSERT IGNORE INTO permissions (nombre, descripcion) VALUES (?, ?)', [nombre, descripcion]);
+      }
+      for (const [permiso, roles] of Object.entries(REPARTO_V69)) {
+        const [ya] = await query(
+          `SELECT COUNT(*) AS c FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
+            WHERE p.nombre = ?`, [permiso]);
+        if (Number(ya[0]?.c) > 0) continue;
+        await query(
+          `INSERT IGNORE INTO role_permissions (role_id, permission_id)
+           SELECT r.id, p.id FROM roles r JOIN permissions p ON p.nombre = ?
+            WHERE r.nombre IN (${roles.map(() => '?').join(',')})`, [permiso, ...roles]);
+      }
+      await query(`INSERT IGNORE INTO role_permissions (role_id, permission_id)
+                   SELECT r.id, p.id FROM roles r, permissions p
+                    WHERE r.nombre = 'superadmin' AND p.nombre = 'ver_postulantes'`);
+    },
+  },
 ];
 
 // Las ubicaciones de la v64, en el orden en que se crean (y se enseñan).
@@ -2532,4 +2626,4 @@ async function runMigrations(lista = MIGRATIONS) {
   return { aplicadas, fallida: null };
 }
 
-module.exports = { runMigrations, MIGRATIONS, TODAS_LAS_MIGRACIONES, PENDIENTES_DE_TANDA, ensureColumn, REPARTO_V55, PERMISOS_V55 };
+module.exports = { runMigrations, MIGRATIONS, TODAS_LAS_MIGRACIONES, PENDIENTES_DE_TANDA, ensureColumn, REPARTO_V55, PERMISOS_V55, REPARTO_V69, PERMISOS_V69 };

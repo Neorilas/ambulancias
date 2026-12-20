@@ -96,6 +96,9 @@ tablas() { # tablas de la BD que cumplen la condición $1
     ORDER BY table_name"
 }
 CHAT=$(tablas "LEFT(table_name, 5) = 'chat_'")
+# Postulantes (v69): CV y datos personales con retención de 9 meses. Los dumps de
+# Drive no se borran nunca, así que irían fuera: solo la estructura (docs/BACKUPS.md §1.3).
+POSTULANTES=$(tablas "LEFT(table_name, 10) = 'postulante'")
 FACTURAS=$(tablas "table_name = 'facturas'")
 
 if [ -n "$FACTURAS" ]; then
@@ -124,13 +127,14 @@ SQL
 fi
 
 IGNORAR=""
-for t in $CHAT $FACTURAS; do IGNORAR="$IGNORAR --ignore-table=$BD.$t"; done
+for t in $CHAT $POSTULANTES $FACTURAS; do IGNORAR="$IGNORAR --ignore-table=$BD.$t"; done
 # $IGNORAR sin comillas a propósito: son varios argumentos
 mysqldump -uroot \
   --single-transaction --quick --routines --triggers --events \
   --no-tablespaces --set-gtid-purged=OFF $IGNORAR "$BD"
-if [ -n "$CHAT" ]; then
-  mysqldump -uroot --no-data --no-tablespaces --set-gtid-purged=OFF "$BD" $CHAT
+if [ -n "$CHAT$POSTULANTES" ]; then
+  # --no-data de las dos familias: la estructura entra, las filas no
+  mysqldump -uroot --no-data --no-tablespaces --set-gtid-purged=OFF "$BD" $CHAT $POSTULANTES
 fi
 EN_EL_CONTENEDOR
 

@@ -348,6 +348,34 @@ Decisiones de diseño con su porqué:
   las que no cuadren (campo del Resumen). `scripts/seed-local.js` repite el
   cálculo porque siembra después de las migraciones.
 
+## §2.15 Postulantes: los CV del buzón de RRHH (2026-12-20, v69, v15.0.0)
+
+Funcionamiento actual: mapa §2.15. Decisiones del usuario (2026-12-20), que
+mandan sobre el primer plan:
+
+- **Buzón en solo lectura, siempre**: la app nunca borra, mueve ni marca
+  correos de `rrhh@`; los originales los gestiona RRHH a mano. Consecuencia
+  que se aceptó: la política de 9 meses solo se cumple dentro de la app.
+- **Fuera de las copias de Drive**: los dumps no se borran nunca y un CV dentro
+  viviría para siempre. Coste: tras restaurar se reimporta del buzón y se
+  pierden estados y notas.
+- **Sin estado «contratado»** y sin excepción en la retención: se anonimiza
+  todo a los 9 meses desde la recepción. No se lleva el control de quién
+  acabó contratado.
+- **Una lectura al día** (7:00 Madrid) en vez de cada 15 min: no hace falta
+  más para unos CV, y un deploy no dispara pasadas (solo si la última tiene
+  más de 24 h).
+- **Primera importación de 6 meses** (la retención sigue siendo de 9), y solo
+  `INBOX`.
+
+Numeración: los botiquines iban a ser la v68 (otra sesión, sin commitear). En
+esta rama la migración es la **v69** y no hay v68; el runner aplica por nombre,
+así que el salto no molesta. Si la v68 se descarta, no hace falta renumerar.
+
+Descartado: guardar los CV en `uploads/` (se sirve estático con URL firmada),
+pintar el HTML del correo, push de «nuevo postulante» y contador en el menú
+(no se pidieron; se pueden añadir).
+
 ## §3.3 Página → servicios que usa → endpoint
 
 <a id="sesion-colgada-con-mala-cobertura-refresco-sin-timeout"></a>

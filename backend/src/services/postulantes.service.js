@@ -1,0 +1,182 @@
+/**
+ * services/postulantes.service.js
+ * Listado, detalle, cambios y anonimización de los postulantes (los CV que
+ * llegan a rrhh@; docs/MAPA_CODIGO.md §2.15).
+ *
+ * El listado nombra las columnas una a una: nunca `SELECT *` ni el cuerpo ni
+ * los adjuntos (son MEDIUMBLOB). La retención es de 9 meses desde que llegó
+ * el correo (`recibido_at`) y alcanza a TODOS los postulantes, sea cual sea su
+ * estado (decisión del usuario, 2026-12-20).
+ */
+
+'use strict';
+
+const { query, transaction } = require('../config/database');
+const { ahora } = require('../utils/fecha.utils');
+const logger = require('../utils/logger.utils');
+const { logAudit } = require('./auditoria.service');
+const { haceMeses } = require('./limpiezaRegistros.service');
+const { POSTULANTE_ESTADOS, POSTULANTES_RETENCION_MESES } = require('../config/constants');
+
+const POR_PAGINA = 20;
+const TANDA = 200;
+const TANDAS_MAX = 50;
+
+const COLUMNAS = `p.id, p.nombre, p.email, p.telefono, p.asunto, p.recibido_at, p.estado,
+  p.anonimizado_at, p.adjuntos_descartados, p.aviso,
+  (SELECT COUNT(*) FROM postulante_adjuntos a WHERE a.postulante_id = p.id) AS num_adjuntos`;
+
+/** Un error con código HTTP, que el controlador traduce. */
+function fallo(status, message) {
+  return Object.assign(new Error(message), { status });
+}
+
+const escaparLike = (s) => String(s).replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/**
+ * Página de postulantes, el más reciente primero. `estado` puede ser uno de
+ * POSTULANTE_ESTADOS o 'anonimizado' (que no es un valor del ENUM: es
+ * `anonimizado_at IS NOT NULL`). Sin `estado`, los anonimizados no salen.
+ */
+async function listar({ q, estado, page } = {}) {
+  const pagina = Math.max(1, parseInt(page, 10) || 1);
+  const donde = [];
+  const params = [];
+  if (estado === 'anonimizado') donde.push('p.anonimizado_at IS NOT NULL');
+  else {
+    donde.push('p.anonimizado_at IS NULL');
+    if (estado && POSTULANTE_ESTADOS.includes(estado)) { donde.push('p.estado = ?'); params.push(estado); }
+  }
+  const texto = String(q || '').trim().slice(0, 100);
+  if (texto) {
+    const like = `%${escaparLike(texto)}%`;
+    donde.push('(p.nombre LIKE ? OR p.email LIKE ? OR p.telefono LIKE ? OR p.asunto LIKE ?)');
+    params.push(like, like, like, like);
+  }
+  const where = `WHERE ${donde.join(' AND ')}`;
+  const [filas] = await query(
+    `SELECT ${COLUMNAS} FROM postulantes p ${where}
+      ORDER BY p.recibido_at DESC, p.id DESC LIMIT ${POR_PAGINA} OFFSET ${(pagina - 1) * POR_PAGINA}`,
+    params
+  );
+  const [cuenta] = await query(`SELECT COUNT(*) AS total FROM postulantes p ${where}`, params);
+  const total = Number(cuenta[0]?.total) || 0;
+  return { items: filas, total, page: pagina, pages: Math.max(1, Math.ceil(total / POR_PAGINA)) };
+}
+
+/** La ficha con el cuerpo y la lista de adjuntos (sin su contenido), o null. */
+async function detalle(id) {
+  const [filas] = await query(
+    `SELECT p.id, p.nombre, p.remitente, p.email, p.telefono, p.asunto, p.cuerpo, p.recibido_at, p.estado,
+            p.notas, p.adjuntos_descartados, p.aviso, p.estado_por, p.estado_at, p.anonimizado_at
+       FROM postulantes p WHERE p.id = ?`, [id]);
+  if (!filas[0]) return null;
+  const [adjuntos] = await query(
+    'SELECT id, nombre_fichero, tipo, tamano FROM postulante_adjuntos WHERE postulante_id = ? ORDER BY id', [id]);
+  return { ...filas[0], adjuntos };
+}
+
+const CAMPOS_EDITABLES = ['nombre', 'email', 'telefono', 'notas'];
+
+/**
+ * Cambia solo los campos que vengan. Un anonimizado no se toca (409).
+ * Devuelve lo que cambió para la auditoría: el estado con antes/despues y, de
+ * los demás, solo el NOMBRE del campo (nunca valores personales).
+ * @returns {Promise<{cambios: object}|null>} null si no existe
+ */
+async function actualizar(id, datos = {}, usuario = null) {
+  const [filas] = await query('SELECT id, estado, anonimizado_at FROM postulantes WHERE id = ?', [id]);
+  const actual = filas[0];
+  if (!actual) return null;
+  if (actual.anonimizado_at) throw fallo(409, 'El postulante está anonimizado y no se puede modificar');
+
+  const sets = [];
+  const params = [];
+  const cambios = {};
+  if (datos.estado !== undefined && datos.estado !== actual.estado) {
+    if (!POSTULANTE_ESTADOS.includes(datos.estado)) throw fallo(422, 'Estado no válido');
+    sets.push('estado = ?', 'estado_por = ?', 'estado_at = ?');
+    params.push(datos.estado, usuario?.id ?? null, ahora());
+    cambios.estado = { antes: actual.estado, despues: datos.estado };
+  }
+  for (const campo of CAMPOS_EDITABLES) {
+    if (datos[campo] === undefined) continue;
+    const valor = datos[campo] === null || String(datos[campo]).trim() === '' ? null : String(datos[campo]).trim();
+    if (campo === 'nombre' && valor === null) throw fallo(422, 'El nombre no puede estar vacío');
+    sets.push(`${campo} = ?`);
+    params.push(valor);
+    cambios[campo] = true;
+  }
+  if (!sets.length) return { cambios: {} };
+  sets.push('updated_at = ?');
+  params.push(ahora(), id);
+  // Repite la condición: si se anonimizó entre la consulta y el UPDATE, no escribe.
+  const [r] = await query(`UPDATE postulantes SET ${sets.join(', ')} WHERE id = ? AND anonimizado_at IS NULL`, params);
+  if (r && r.affectedRows === 0) throw fallo(409, 'El postulante está anonimizado y no se puede modificar');
+  return { cambios };
+}
+
+/** El contenido de un adjunto, comprobando que es de ese postulante. null si no. */
+async function adjunto(postulanteId, adjuntoId) {
+  const [filas] = await query(
+    `SELECT a.id, a.nombre_fichero, a.tipo, a.tamano, a.contenido, p.id AS postulante_id, p.nombre, p.email
+       FROM postulante_adjuntos a JOIN postulantes p ON p.id = a.postulante_id
+      WHERE a.id = ? AND a.postulante_id = ?`, [adjuntoId, postulanteId]);
+  return filas[0] || null;
+}
+
+/**
+ * Anonimiza uno: borra sus adjuntos y deja solo id, fecha, estado y el hash
+ * del Message-ID (sin él, un cambio de UIDVALIDITY lo volvería a importar).
+ * @returns {Promise<boolean>} true si lo anonimizó ahora
+ */
+async function anonimizarUno(id, instante = ahora()) {
+  return transaction(async (conn) => {
+    const [r] = await conn.query(
+      `UPDATE postulantes
+          SET nombre = 'Anonimizado', remitente = NULL, email = NULL, telefono = NULL, asunto = NULL,
+              cuerpo = NULL, notas = NULL, anonimizado_at = ?, updated_at = ?
+        WHERE id = ? AND anonimizado_at IS NULL`,
+      [instante, instante, id]);
+    if (!r || r.affectedRows === 0) return false;
+    await conn.query('DELETE FROM postulante_adjuntos WHERE postulante_id = ?', [id]);
+    return true;
+  });
+}
+
+/**
+ * Anonimiza todo postulante recibido hace más de 9 meses, sea cual sea su
+ * estado. Por tandas y uno a uno. Un solo `logAudit` con el recuento. Nunca lanza.
+ */
+async function anonimizarVencidos(instante = ahora()) {
+  try {
+    const corte = haceMeses(POSTULANTES_RETENCION_MESES, instante);
+    let n = 0;
+    for (let i = 0; i < TANDAS_MAX; i++) {
+      const [filas] = await query(
+        `SELECT id FROM postulantes WHERE anonimizado_at IS NULL AND recibido_at < ?
+          ORDER BY id LIMIT ${TANDA}`, [corte]);
+      for (const f of filas) {
+        try { if (await anonimizarUno(f.id, instante)) n++; }
+        catch (err) { logger.error(`Anonimización de postulantes: fallo en un registro: ${err.code || 'error'}`); }
+      }
+      if (filas.length < TANDA) break;
+    }
+    if (n > 0) {
+      logger.info(`Anonimización de postulantes: ${n} anonimizados`);
+      await logAudit({
+        userId: null, userInfo: 'sistema (retención de postulantes)', action: 'anonimizar_postulantes',
+        entityType: 'postulante', entityId: null, details: { n, corte: corte.toISOString() },
+      });
+    }
+    return { anonimizados: n };
+  } catch (err) {
+    logger.error(`Anonimización de postulantes: ${err.code || 'error'}`);
+    return { anonimizados: 0, error: err.code || 'error' };
+  }
+}
+
+module.exports = {
+  listar, detalle, actualizar, adjunto, anonimizarUno, anonimizarVencidos,
+  POR_PAGINA, TANDA,
+};
