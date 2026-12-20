@@ -744,3 +744,29 @@ de baja admitido solo al devolver.
 Descartado: reutilizar `material_productos` (sus lotes y tipos no encajan y
 arrastra el import del AppSheet) y una tabla de lotes por talla (no hay
 caducidad: la clave del stock es prenda + talla).
+
+## §2.16 Presupuestos y clientes (2026-12, v69, v15.0.0)
+
+### 2026-12-20 — Presupuestos: decisiones y lo que se descartó
+
+Funcionamiento actual: mapa §2.16. Decisiones del usuario, a propósito:
+
+- **Solo administración** (administrador y superadmin), como Facturas: el gestor no ve
+  nada y la ruta le da 404.
+- **Número `PR n/aaaa` desde el borrador**, con contador por año editable (`ultimo`) y
+  suelo propio (`max_usado`): ya hay presupuestos hechos fuera de la app y la numeración
+  debe seguir desde ahí. Un número borrado no se reutiliza.
+- **El presupuesto guarda su copia del cliente y de la empresa**: lo enviado no cambia
+  porque se edite la ficha después. La ficha es una por documento, no por nombre.
+- **Retención de 2 meses** (datos de terceros sin relación laboral); lo aceptado se
+  anonimiza, no se borra.
+- **El PDF se genera en el navegador** (jsPDF) y copia la maqueta aprobada
+  (`docs/planes/presupuestos/presupuesto-maqueta.html`).
+
+Descartado: generar el PDF en el servidor (un binario o Chromium en el contenedor para un
+documento que ya se ve en pantalla), enviar el presupuesto por correo desde la app y un
+estado «caducado» guardado (se calcula: guardarlo exigiría un proceso que lo actualice y
+sería otra fuente de verdad).
+
+Decisión de implementación: la v68 se deja libre (otra rama); la migración es la v69 y
+copia el patrón de permisos de la v55 (no resucita un permiso que un rol ya tenga revocado).

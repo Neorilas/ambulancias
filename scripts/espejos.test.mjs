@@ -39,6 +39,7 @@ const bRol = requireBack('./src/middleware/roles.middleware.js');
 const bCmp = requireBack('./src/services/comprobacionesFin.service.js');
 const bGas = requireBack('./src/utils/gastoTexto.utils.js');
 const bGm  = requireBack('./src/utils/gastoMaterial.js');
+const bPre = requireBack('./src/utils/presupuestos.utils.js');
 
 const fC   = await front('utils/constants.js');
 const fKm  = await front('utils/kmUtils.js');
@@ -47,6 +48,7 @@ const fMap = await front('utils/mapas.js');
 const fMat = await front('utils/matricula.js');
 const fCmp = await front('utils/comprobacionesFin.js');
 const fGas = await front('utils/gastoServicio.js');
+const fPre = await front('utils/presupuestos.js');
 
 const ordenado = (lista) => [...lista].sort();
 const claves = (tipos) => tipos.map(t => t.key);
@@ -99,6 +101,19 @@ describe('constantes', () => {
     assert.deepEqual(fC.TALLAS_ROPA, bC.TALLAS_ROPA);
     assert.deepEqual(fC.TIPOS_MOV_ROPA, bC.TIPOS_MOV_ROPA);
     assert.deepEqual(Object.keys(fC.TIPO_MOV_ROPA_LABELS), bC.TIPOS_MOV_ROPA);
+  });
+
+  test('presupuestos: estados, topes y tipos de documento', () => {
+    assert.deepEqual(fC.PRESUPUESTO_ESTADOS, bC.PRESUPUESTO_ESTADOS);
+    assert.deepEqual(fC.TIPOS_DOCUMENTO_CLIENTE, bC.TIPOS_DOCUMENTO_CLIENTE);
+    for (const k of ['PRESUPUESTO_PREFIJO', 'PRESUPUESTO_VALIDEZ_DIAS', 'PRESUPUESTO_MAX_LINEAS',
+      'PRESUPUESTO_NUMERO_MAX', 'PRESUPUESTO_RETENCION_MESES']) {
+      assert.equal(fC[k], bC[k], k);
+    }
+    // El texto en pantalla: los 4 guardados y el calculado
+    assert.deepEqual(Object.keys(fC.PRESUPUESTO_ESTADO_LABELS), [...bC.PRESUPUESTO_ESTADOS, 'caducado']);
+    // El número usa el mismo prefijo en las dos copias
+    assert.equal(bPre.numeroPresupuesto(1, 2026).startsWith(`${bC.PRESUPUESTO_PREFIJO} `), true);
   });
 
   test('estados del mapa de flota', () => assert.deepEqual(fC.FLOTA_ESTADOS, bFlo.ESTADOS));
@@ -240,5 +255,58 @@ describe('gasto durante el servicio', () => {
   });
   test('mismo «Sin gasto de material»', () => {
     assert.equal(fGas.SIN_GASTO, bGm.SIN_GASTO);
+  });
+});
+
+// Presupuestos (v69): importes, número y documento del cliente. Lo que valida
+// el formulario tiene que ser lo mismo que acepta la API.
+describe('presupuestos', () => {
+  const importes = [0, 1, 2.5, 100, 1000, 1234.56, 0.1 + 0.2, -50.25, 999999.99, '12,5'.replace(',', '.')];
+  for (const iva of [null, undefined, 0, 7.5, 10, 21]) {
+    test(`totales con IVA ${iva}`, () => {
+      const lineas = importes.map(importe => ({ importe }));
+      assert.deepEqual(fPre.totalesPresupuesto(lineas, iva), bPre.totalesPresupuesto(lineas, iva));
+    });
+  }
+  test('céntimos: igual, y lanza con lo que no es un número', () => {
+    for (const v of [0, 1.005, '3.10', -2.499, 19.99]) assert.equal(fPre.aCentimos(v), bPre.aCentimos(v));
+    assert.throws(() => fPre.aCentimos('abc'));
+    assert.throws(() => bPre.aCentimos('abc'));
+  });
+  test('número, validez y años editables', () => {
+    assert.equal(fPre.numeroPresupuesto(311, 2026), bPre.numeroPresupuesto(311, 2026));
+    assert.equal(bPre.numeroPresupuesto(311, 2026), 'PR 311/2026');
+    for (const [f, d] of [['2026-12-18', 7], ['2026-12-31', 1], ['2028-02-28', 1], ['2026-03-01', -1], ['2026-01-01', 365]]) {
+      assert.equal(fPre.sumarDiasIso(f, d), bPre.sumarDiasIso(f, d));
+    }
+    assert.equal(bPre.sumarDiasIso('2026-12-18', 7), '2026-12-25');
+    assert.deepEqual(fPre.aniosContadorEditables('2026-12-20'), bPre.aniosContadorEditables('2026-12-20'));
+    assert.deepEqual(bPre.aniosContadorEditables('2026-12-20'), [2026, 2027]);
+  });
+
+  const DOCUMENTOS = [
+    ['dni', '12345678Z'], ['dni', '12345678A'], ['dni', ' 12.345.678-z '], ['dni', 'X1234567L'], ['dni', 'X1234567A'],
+    ['dni', 'Y1234567X'], ['dni', 'Z1234567R'], ['dni', '1234567Z'], ['dni', ''], ['dni', 'B12345674'],
+    ['cif', 'B12345674'], ['cif', 'A58818501'], ['cif', 'B12345678'], ['cif', 'B-12.345.674'], ['cif', 'P1234567D'],
+    ['cif', 'P12345674'], ['cif', 'Q2826000H'], ['cif', 'X1234567L'], ['cif', 'B1234567'], ['cif', ''],
+    ['cif', 'GB123456789'], ['cif', 'I12345674'], ['cif', null], ['dni', undefined],
+  ];
+  for (const [tipo, doc] of DOCUMENTOS) {
+    for (const extranjero of [false, true]) {
+      test(`documento ${tipo} ${JSON.stringify(doc)} extranjero=${extranjero}`, () => {
+        assert.equal(fPre.errorDocumento(tipo, doc, extranjero), bPre.errorDocumento(tipo, doc, extranjero));
+        assert.equal(fPre.normalizarDocumento(doc), bPre.normalizarDocumento(doc));
+        assert.equal(fPre.etiquetaDocumento(tipo, doc), bPre.etiquetaDocumento(tipo, doc));
+      });
+    }
+  }
+  test('documentos de ejemplo conocidos', () => {
+    assert.equal(bPre.errorDocumento('dni', '12345678Z', false), null);
+    assert.notEqual(bPre.errorDocumento('dni', '12345678A', false), null);
+    assert.equal(bPre.errorDocumento('dni', 'X1234567L', false), null);
+    assert.equal(bPre.errorDocumento('cif', 'B12345674', false), null);
+    assert.equal(bPre.errorDocumento('cif', 'A58818501', false), null);
+    assert.notEqual(bPre.errorDocumento('cif', 'B12345678', false), null);
+    assert.equal(bPre.errorDocumento('cif', 'GB123456789', true), null);
   });
 });

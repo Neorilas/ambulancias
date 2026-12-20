@@ -82,9 +82,9 @@ saber cuáles ha cambiado de verdad (§2.5).
 
 #### Tareas programadas: candado y registro (v52, 2026-12-06)
 
-Las siete tareas de `server.js` —`auto_activar` (60 s), `limpieza_errores`
+Las ocho tareas de `server.js` —`auto_activar` (60 s), `limpieza_errores`
 (6 h), `anonimizacion_empleados` y `limpieza_registros` (6 h, §6.5), `buzon_facturas` (apagada por env), `retencion_asignaciones` (6 h, si
-está encendida) y `chat_archivo` (15 min, §2.12)— pasan por `programable(nombre, fn)` de
+está encendida) `chat_archivo` (15 min, §2.12) y `retencion_presupuestos` (6 h, §2.16)— pasan por `programable(nombre, fn)` de
 `services/tareasProgramadas.service.js`. Siguen dentro del proceso HTTP con
 `setInterval`, con su lógica y sus intervalos de siempre; el envoltorio añade:
 
@@ -147,6 +147,7 @@ tablas de abajo listan la ruta **sin** ese prefijo.
 | `/push` | `push.routes.js` | `push.controller.js` | GET `/vapid-public-key` · POST `/estado` (el GET con `?endpoint=` se retiró el 2026-10-12: el endpoint en la query acababa en el log de peticiones, y en PRO no se usaba desde el 22-sep) · POST/DELETE `/subscribe` · POST `/test`. Cualquier autenticado (hasta 2026-09-25 exigía `MANAGE_TRABAJOS`); cada endpoint solo toca las suscripciones del propio usuario. **Todo `/push` da 403 impersonando** (§6.3) |
 | `/almacen` | `almacen.routes.js` | `almacen.controller.js` | GET/POST `/productos` · GET/PUT `/productos/:id` · PUT `/lotes/:id` (corregir caducidad) · POST `/lotes/:id/recuento` · POST `/productos/:id/recuento` (todos los lotes de una vez) · GET/POST `/movimientos`. **Permiso `gestionar_almacen` (administrador y superadmin), y oculto para el resto (gestor incluido): 404 como una ruta inexistente** (`ocultarSinPermiso`), como Facturas. §2.10, §6.4 · **Medicación (§2.13, `medicacion.controller.js`, mismo permiso y mismo 404):** GET/POST `/medicamentos` · PUT `/medicamentos/:id` · GET/POST `/medicacion/ubicaciones` · GET/PUT/DELETE `/medicacion/ubicaciones/:id` · POST `/medicacion/ubicaciones/:id/lotes` · POST `/medicacion/lotes/:id/{uso,descarte,recuento,traslado,fecha}` · POST `/medicacion/reposiciones` · POST/DELETE `/medicacion/descartes/:id/cerrar` · POST `/medicacion/sembrar` · GET `/medicacion/{caducidades,pendientes,avisos,movimientos}` · **Ropa (§2.14, `ropa.controller.js`, mismo permiso y mismo 404):** GET/POST `/ropa/prendas` · PUT `/ropa/prendas/:id` · POST `/ropa/prendas/:id/recuento` · GET/POST `/ropa/movimientos` · GET `/ropa/empleados` · GET `/ropa/entregado` |
 | `/reposicion` | `reposicion.routes.js` | `reposicion.controller.js` | GET `/?estado=pendiente|repuesto` · GET `/pendientes` (`{ pendientes }`, contador del menú: gasto + faltas) · GET `/faltas?estado=pendiente|repuesto` · POST/DELETE `/faltas/:id/repuesto` (v51, `:id` = id de la **revisión**; van antes de `/:id/repuesto`) · POST `/faltas/:id/descartado` · POST `/:id/repuesto` · POST `/:id/descartado` (v59) · DELETE `/:id/repuesto` (deshacer, también lo descartado; `:id` = asignación). **Permiso `reponer_material` (administrador, gestor, superadmin); oculto para el resto** (404, `ocultarSinPermiso`; clase `oculta_gestion` en `autorizacion-rutas.test.js`). §2.11 |
+| `/presupuestos` | `presupuestos.routes.js` | `presupuestos.controller.js` → `presupuestos.service` | GET/POST `/` (`?estado` con `caducado`, `?anio`, `?cliente_id`, `?q`, `?page`; devuelve también `anios` y `numeracion`) · GET/PUT/DELETE `/:id` · POST `/:id/estado` · POST `/:id/duplicar` · GET/PUT `/ajustes` · GET `/contadores` · PUT `/contadores/:anio` · GET `/clientes` · GET `/clientes/documento/:doc` · GET/PUT `/clientes/:id`. Las rutas fijas van antes de `/:id`. **Permiso `gestionar_presupuestos` (administrador y superadmin), y oculto para el resto: 404** (`ocultarSinPermiso`). §2.16 |
 | `/chat` | `chat.routes.js` | `chat.controller.js` → `chat.service` | GET `/conversaciones?vista=administracion|trabajos|archivados` · GET `/no-leidos` (`{ total }`, contador del menú) · POST `/trabajos/:trabajoId/conversacion` · POST `/administracion/conversacion` (empleado) · POST `/administracion/:userId/conversacion` (Administración, `requirePermission(chat_administracion)`) · GET/POST `/conversaciones/:id/mensajes` (`?antes=`/`?despues=`; POST con `chatLimiter`, 409 cerrado, 403 impersonando) · GET `/conversaciones/:id/participantes` (`{ participantes }`, v10.1.0) · POST `/conversaciones/:id/leido` (204) · POST `/difusiones` (Administración, `requirePermission(chat_administracion)`, `chatLimiter`). Todas con `requireFeature('menu_chat')`. Sin acceso: **404**, no 403. §2.12 |
 | `/csp-report` | `index.js` (directo) | `csp.controller.js` | POST público: informes de la CSP del frontend (`report-uri` del `.htaccess`). Solo log (`CSP: <directiva> ha bloqueado …`; la CSP es obligatoria desde 2026-10-12, §9), sin BD, URLs sin query, cada violación una vez por hora |
 | `/errores-cliente` | `index.js` (directo) | `erroresCliente.controller.js` | POST con sesión (`authenticate` + `erroresClienteLimiter`, 4/min por usuario, cuerpo ≤ 256 KB → 413, medido sobre el cuerpo **ya parseado** (`topeErroresCliente`): mirar `content-length` se esquivaba con `Transfer-Encoding: chunked`; un `express.json` en la ruta no valdría, el global de 10 MB ya ha parseado). **Tope diario: `TOPE_DIARIO` = 200 filas por usuario en 24 h**, contadas en `error_logs`; lo que pasa se descarta con 202 (un 429/503 haría que la app reintentase sin fin). Sin él, una cuenta metía ~1,3 GB al día y la tabla entra entera en cada backup. Stack recortado a 4000: lote de hasta 20 errores de la app → `error_logs` con `origen = 'cliente'`, el usuario, el user-agent y `ocurrido_at` (reloj del móvil, solo si cae en los últimos 7 días). URL sin query también en el servidor. Lo inválido se descarta (202); si había algo válido y la BD no guardó nada, **503** para que la app conserve la cola |
@@ -1776,6 +1777,84 @@ el chunk lazy `Almacen-*.js`: no importar nada de ropa desde el bundle común.
 
 ---
 
+### 2.16 Presupuestos y clientes (2026-12, v69, v15.0.0)
+
+Pantalla `/presupuestos` (pestañas **Presupuestos** y **Clientes**), editor
+`/presupuestos/nuevo` y `/presupuestos/:id`, PDF generado en el navegador.
+Solo administrador y superadmin (permiso `gestionar_presupuestos`); para el
+resto, 404 como una ruta inexistente (`ocultarSinPermiso`), igual que Facturas.
+(La numeración salta de §2.14 a §2.16 porque la §2.15 es de otra rama, la v68.)
+
+**Dónde está.** Backend: `routes/presupuestos.routes.js` → `controllers/presupuestos.controller.js`
+→ `services/presupuestos.service.js` (numeración, ficha de cliente, líneas, ajustes,
+`ErrorDeNegocio`) y `utils/presupuestos.utils.js` (importes en céntimos, número,
+documentos, fechas: puras, **con espejo en el frontend**). Retención:
+`services/retencionPresupuestos.service.js`. Frontend: `pages/presupuestos/{Presupuestos,PresupuestoEditor}.jsx`,
+`components/presupuestos/*` (`PresupuestoVista` = vista previa HTML; `PresupuestoAjustes`;
+`PresupuestoClientes`; `PresupuestoCliente`, `PresupuestoLineas`, `PresupuestoEstado`),
+`services/presupuestos.service.js`, lógica pura en `utils/presupuestos.js` y PDF en
+`utils/pdfPresupuesto.js`.
+
+**Modelo (v69).** `presupuesto_contadores` (por año: `ultimo`, `max_usado`, quién y
+cuándo), `clientes` (una ficha por documento normalizado, UNIQUE),
+`presupuestos` (lleva **su copia** del cliente y el `emisor` en JSON),
+`presupuesto_lineas`, `presupuesto_ajustes` (clave/valor; la fila de la empresa se
+siembra con CIF y dirección a NULL). Importes en **céntimos** (enteros); el
+frontend los pasa a euros solo para pintar.
+
+**Reglas y trampas.**
+- **Número `PR n/aaaa`** (`numeroPresupuesto`): se da AL CREAR, también en borrador, con
+  `INSERT … ON DUPLICATE KEY UPDATE ultimo = LAST_INSERT_ID(ultimo + 1), max_usado = GREATEST(max_usado, ultimo)`
+  en la **misma transacción** que el alta (si el alta falla, no se gasta el número).
+  **`ultimo` y `max_usado` no son lo mismo:** `ultimo` es lo que el administrador
+  dice que existe fuera de la app y es lo único que puede bajar; `max_usado` es lo
+  más alto que la app ha dado y es el suelo (409 `ContadorPorDebajoError` si se
+  intenta fijar por debajo). Un número borrado **no se reutiliza**.
+- **Año sin numeración:** `configurado = false`. La lista avisa (franja ámbar,
+  «Indicar el último número») y el editor pide confirmar el primer alta del año
+  («Será el PR 1/aaaa…»). Solo se editan el año en curso y el siguiente
+  (`aniosContadorEditables`).
+- **Una ficha por documento** (`normalizarDocumento`: mayúsculas, sin espacios, puntos ni
+  guiones). CIF/DNI/NIE con letra de control; «Documento de otro país» salta la
+  validación. Tipo (`cif`/`dni`) y etiqueta («CIF», «DNI», «NIE») no es lo mismo: `etiquetaDocumento`.
+- **El presupuesto guarda su copia** del cliente y del emisor: editar la ficha o los
+  ajustes **no cambia** un presupuesto enviado o aceptado (los borradores sí toman los
+  ajustes al guardarse). Editar la ficha desde un presupuesto la actualiza al guardar.
+- **Estados:** `borrador`, `enviado`, `aceptado`, `rechazado`. **«Caducado» no existe en
+  BD**: es un `enviado` con `valido_hasta` pasada (`SQL_CADUCADO` en SQL, `estadoEfectivo`
+  en el front). El filtro `enviado` de la lista solo trae los vigentes. Un `aceptado` es
+  solo lectura (409); para cambiarlo se duplica. Solo se borra un borrador.
+- **Espejos:** `utils/presupuestos.utils.js` ↔ `frontend/src/utils/presupuestos.js`
+  (totales, céntimos, número, fechas, documento). `scripts/espejos.test.mjs` los compara;
+  tocar uno sin el otro rompe la CI.
+- **IBAN** se guarda sin espacios y con mod-97; se muestra agrupado de 4 en 4.
+- **PDF = vista previa:** los dos pintan el mismo objeto `documentoPresupuesto()`. El PDF
+  (`jsPDF` + `jspdf-autotable`, importados con `import()` dentro de `descargarPdfPresupuesto`)
+  copia la maqueta aprobada. Líneas que **no salen** si no hay dato (CIF, dirección,
+  contacto…): nunca «[pendiente]». `rowPageBreak: 'avoid'` (una fila no se parte entre
+  páginas) y pie «PR n/aaaa · Pág. X de Y» en todas. El logo SVG pasa a PNG por un canvas
+  (`logoComoPng`): si falla, el PDF sale sin logo.
+- **Chunks fuera del precache:** `Presupuesto*-*.js` y `pdfPresupuesto-*.js` van en
+  `globIgnores` de `vite.config.js` (solo administración, como Facturas). `index-*.js` no
+  debe importarlos de forma estática.
+- **Auditoría** (`create_presupuesto`, `update_presupuesto`, `estado_presupuesto`,
+  `duplicar_presupuesto`, `delete_presupuesto`, `update_ajustes_presupuestos`,
+  `contador_presupuestos`, `update_cliente`): **nunca** lleva contacto, cargo, correo
+  ni teléfono; solo ids, números y los nombres de los campos tocados.
+- **Retención (2 meses):** tarea `retencion_presupuestos` (6 h, `programable`).
+  Borra borradores y enviados con la validez pasada hace más de 2 meses y los
+  rechazados; **anonimiza** (vacía contacto, cargo, correo, teléfono, web) los
+  aceptados; borra la ficha de un cliente sin presupuestos y anonimiza la que se
+  quedó sin uso. Los datos viven aún en los backups hasta que caduquen (§6.5).
+  Tandas de 500.
+- **URL:** `?vista=presupuestos|clientes`, `?q`, `?estado`, `?anio`, `?pagina`, `?qc`
+  (búsqueda de clientes), paneles `?ajustes=<apartado>` y `?cliente=<id>`; en el editor
+  `?vista=previa` (pestaña móvil) y `?cliente=<id>` (alta con la ficha ya elegida).
+- Los ajustes se guardan **por apartado** (Numeración, Empresa, Pago, Condiciones): cada
+  uno manda solo sus claves a `PUT /presupuestos/ajustes`.
+
+---
+
 ## 3. Frontend
 
 ### 3.1 Arranque
@@ -1865,6 +1944,7 @@ e `images-cache` al cerrar sesión (`AuthContext.logout` y `clearAuth` de
 | `/mis-trabajos` | `MisTrabajos.jsx`: la portada del técnico (v33, D7). Tarjetas por trabajo (hoy arriba, próximos debajo y **finalizados al final**, del más reciente al más antiguo, 2026-10-11: pide `misTrab` con `finalizados: 1`, de 50 en 50 con «Ver más») con «Tu ambulancia» y su estado, «Coordinas este trabajo» o «Estás en el equipo de este trabajo» (`en_equipo`); **un único botón, «Ver trabajo»**: la tarjeta no ejecuta nada. **«Lista | Calendario»** (2026-10-11): el calendario es `components/calendar/CalendarioPersonal.jsx` (`GET /trabajos/mi-calendario`), lo suyo del mes **también ya cerrado**; vista y día van en la URL (`?vista=calendario&dia=yyyy-MM-dd`, con `replace`) para que «‹» desde la ficha vuelva al mismo día, y la vista elegida se recuerda en el dispositivo (`vistaMisTrabajos` de `sessionStorage.js`, se borra al cerrar sesión). En calendario no se pide `misTrab`. Mes del ancho de un móvil y, desde `lg`, el día a la derecha, como `CalendarioTrab` | **cualquiera** (el backend filtra) | — |
 | `/trabajos` | `trabajos/TrabajoList.jsx`: ordenado por fecha (en curso, luego del más próximo al más lejano, cerrados al final; `ORDEN_LISTADO_TRABAJOS`, §8) y con las fechas como dato destacado de cada tarjeta, con jerarquía título > fecha > resto (2026-10-10: título 16 px negrita; fecha 13 px `font-medium` `neutral-800` en mono; resto 12 px gris. Un primer intento a 15 px en negrita pesaba tanto como el título, porque la mono es más ancha). Bajo el identificador, **solo** quién coordina y qué ambulancias van (2026-10-17, lo pidió el usuario: «Carla Ruiz · UVI-04 y UVI-03»), a 13 px en `neutral-900`; los recuentos «N ambulancia(s) · N persona(s)» y la etiqueta «Coordina» se quitaron. Los nombres los manda `listTrabajos` en `vehiculos_nombres` (asignaciones vivas, `COALESCE(alias, matrícula)`) separados por `|` porque un alias puede llevar coma; `ambulanciasDeFila` (`utils/trabajos.js`) quita repetidas —la misma ambulancia en dos turnos— y las une con «y». Sin coordinador ni ambulancias, la línea no se pinta. Tras crear, a la ficha nueva con `recienCreado`. Vista, página, filtros y el mes y el día del calendario van en la URL (`?vista=calendario&mes=yyyy-MM&dia=yyyy-MM-dd`, `?page`, `?search`, `?estado`, `?tipo`; 2026-10-11): «‹» desde la ficha vuelve a la misma página filtrada o al mismo día del calendario —antes volvía a «Lista», página 1—, y el `/trabajos?estado=activo` del Dashboard filtra de verdad, que antes se ignoraba. La vista «Calendario» es `components/calendar/CalendarioTrab.jsx` (`GET /trabajos/calendario`), **controlado**: el mes y el día se los pasa `TrabajoList`; la cuadrícula va limitada a `max-w-md` y desde `lg` los trabajos del día pinchado salen en una columna a su derecha. Las celdas son `aspect-square` y, a todo el ancho del contenido (`max-w-7xl`), en el PC el mes salía de casi 1000 px de alto (2026-10-11): quien toque las celdas o quite el tope tiene que saber que el alto crece con el ancho | admin, gestor, super | — |
 | `/trabajos/:id` | `trabajos/TrabajoDetail.jsx` (v33): ficha, aviso de pendiente de cierre con «Cerrar trabajo» (`puede_cerrar`), bloque «Tu ambulancia» con el siguiente paso (`siguientePaso`) y una tarjeta por ambulancia; ambos abren `AsignacionDetalle` (con `desdeTrabajo`, en `?ver=<id>` con push: el atrás del móvil lo cierra y deja en el trabajo), que es donde se opera. `?asignacion=<id>` **resalta** esa ambulancia y la lleva a la vista, no la abre (D10: que se vea en qué trabajo está). Gestión: «Editar» y «+ Añadir ambulancia» (`AsignacionForm` con `trabajo`). Tarjeta «Equipo del trabajo»; sin ambulancias, «Aún no lleva ninguna ambulancia», y quien está en el equipo sin ambulancia lo ve explicado (`solo-equipo`). Si `puede_cerrar` fuera de pendiente de cierre (trabajo empezado sin ambulancias en marcha), tarjeta con «Cerrar trabajo». «‹» es `useVolver`: abierta desde un aviso push o un enlace no hay pantalla anterior y va a `/trabajos` (gestión) o a la portada; antes no hacía nada. | **cualquiera** (el backend da 403 o recorta) | — |
+| `/presupuestos`, `/presupuestos/nuevo` y `/presupuestos/:id` | `presupuestos/Presupuestos.jsx` (lista y clientes) y `presupuestos/PresupuestoEditor.jsx` (alta y edición; los dos lazy y fuera del precache) | **admin, super** (permiso `gestionar_presupuestos`) | — |
 | `/chat` | `chat/Chat.jsx`: lista + conversación; la abierta en `?c=<id>` (`usePanelEnUrl`, el atrás del móvil vuelve a la lista) y la pestaña de Administración en `?vista=` (`useEstadoEnUrl`). Piezas en `components/chat/` (`ListaConversaciones`, `Conversacion`, `Participantes`, `CajaMensaje`, `DifusionForm`), lógica pura en `utils/chat.js`. Botón «Chat» también en la cabecera de `TrabajoDetail` (no en la ficha de un trabajo sin ambulancias) | cualquiera | `menu_chat` (**on de serie**, v53; §2.12) |
 
 Guardia: `components/common/ProtectedRoute.jsx` (`requiredPermission`,
@@ -1906,6 +1986,7 @@ añada su fila a la tabla «menú por rol» de
 | `MapaFlota` (+ `components/flota/MapaLeaflet`) | `flota.service` + `utils/flota.js` | `GET /flota/ubicaciones` |
 | `AdminPanel` | `admin.service` + `features.service` | `/admin/*`, `/features` |
 | `Informes` | `informes.service` + `utils/informes.js` + `utils/pdfInformeTecnico.js` | `GET /informes/mensual`, `GET /informes/tecnico/:id` |
+| `Presupuestos` / `PresupuestoEditor` (+ `components/presupuestos/*`, `pdfPresupuesto`) | `presupuestos.service` (todo: lista, ficha, estado, duplicar, ajustes, contadores, clientes; `clientePorDocumento` da `null` en 404) | `/presupuestos/*` (§2.2) |
 | `Facturas` (+ `components/facturas/SubirFactura`) | `facturas.service` (`leer` y `subir`, los dos pasos de la subida, §2.8; `subir` con el timeout de las fotos, `SUBIDA_FOTO_TIMEOUT_MS`; `descargar` como blob) | `/facturas` |
 | `Login`, `AuthContext` | `auth.service` | `/auth/*` |
 | `Perfil` → `AvisosPush` (todos; hasta 2026-09-25 solo `MANAGE_TRABAJOS`) | `push.service` + `utils/push.js` | `/push/*` |
@@ -2533,6 +2614,8 @@ asignaciones_libres 1─N asignacion_material N─1 material_productos (gastado 
 asignaciones_libres 1─N asignacion_gasto_tandas 1─N asignacion_medicacion N─1 medicacion_lotes (gasto durante el servicio; movimiento_id → el `uso`, ajuste_id → la vuelta al quitarla, v67, §2.10)
 medicamentos 1─N medicacion_lotes N─1 medicacion_ubicaciones N─1 vehicles (v60; vehicle_id NULL = Enfermería o ampulario (v64, con `nombre`); UNIQUE vehicle_id; lote UNIQUE ubicación+medicamento+cad_clave)
 ropa_prendas 1─N ropa_movimientos (cantidad con signo; talla ENUM; empleado_id → users o destino texto, v66, §2.14)
+clientes 1─N presupuestos 1─N presupuesto_lineas (importes en céntimos; el presupuesto guarda su copia del cliente y del emisor; v69, §2.16)
+presupuesto_contadores (año → `ultimo` / `max_usado`) · presupuesto_ajustes (clave/valor: empresa, pago, validez, condiciones)
 medicacion_lotes 1─N medicacion_movimientos (cantidad con signo); medicacion_movimientos.repone_id → el descarte que repone, relacionado_id → la otra mitad de un traslado / cambio de fecha (v60, §2.13)
 asignaciones_libres 1─N asignacion_revisiones_material (UNIQUE asignación+momento 'inicio'|'fin', ON DELETE CASCADE) 1─N asignacion_revision_material_items N─1 revision_material_productos (v50, revisión de material: §6.1; el item copia el nombre del producto; v51: la cabecera lleva `repuesto_at`/`repuesto_por`, §2.11 «Faltas de la revisión»)
 vehicles 1─N facturas (vehicle_id, v36: de mantenimiento; NULL = de proveedor) ─N:1 vehicle_revisiones (revision_id, opcional)
@@ -4126,6 +4209,7 @@ las PWA sin actualizar preguntan por ellos.
 | `ver_informes` | `/informes` | sí | — | — |
 | `ver_facturas` | `/facturas` (oculta), facturas en la ficha | sí | — | — |
 | `gestionar_almacen` | `/almacen` (oculto) | sí | — | — |
+| `gestionar_presupuestos` | `/presupuestos` (oculto) | sí | — | — |
 | `ver_mapa_flota` | `/flota` y recorrido | sí | — | — |
 | `inicio_en_trabajos` | La portada es «Trabajos» (preferencia, solo frontend; `rutaPortada` exige además `ver_panel_gestion`, la guardia de `/trabajos`, o habría bucle, §3.2) | sí | — | — |
 | `ver_panel_gestion` | Menú de gestión, `/dashboard`, `/trabajos` (solo frontend) | sí | sí | — |
@@ -4313,6 +4397,8 @@ puede salir alguna fila de más, que es aceptable para un rastro. Las etiquetas
 están en `ACTION_LABEL` de `AdminPanel`. Un endpoint nuevo que enseñe
 ubicación, horas o datos personales de alguien debería llamarlo igual.
 
+**Presupuestos y clientes (v69, 2 meses).** La tarea `retencion_presupuestos` borra o anonimiza lo que lleva más de 2 meses sin uso: borradores, enviados con la validez pasada y rechazados se borran; los aceptados se anonimizan; la ficha sin presupuestos se borra y la que lleva tiempo sin uso se anonimiza. Anonimizar vacía contacto, cargo, correo, teléfono y web, no la razón social ni el documento. **Los backups conservan el dato hasta que caducan**, como con el resto de retenciones. Detalle y trampas: §2.16.
+
 
 ## 7. Feature flags
 
@@ -4451,6 +4537,7 @@ El `personal` de las asignaciones es el EQUIPO de la ambulancia: en BD sigue `pe
 | Las facturas (quién las ve, qué se acepta, cómo llegan) | `routes/facturas.routes.js` (`ocultarSinPermiso`) + `FLAG_PERMISO` de `features.controller` + `lazy()` en `App.jsx` y `globIgnores` en `vite.config.js` (las tres cosas: está oculta, no solo prohibida) → `controllers/facturas.controller.js` (validación, `esPdf`, `COLUMNAS` sin el PDF, `nombreDescarga`) → lo que se lee del PDF en el paso 1: `services/lectorFacturas.service.js` (`datosDelTexto`, `ALIAS`; usa `importeValido`/`fechaValida` del controlador) → `facturas.service.js` → `pages/facturas/Facturas.jsx` (que repite `nombreDescarga` y la regla del importe). Acciones `create_factura`/`delete_factura` en `ACTION_LABEL` de `AdminPanel`. Lo que llega por correo: `services/buzonFacturas.service.js` (`datosDeFactura`, `FACTURAS_REMITENTES`) + variables `FACTURAS_*` en `docker-compose.yml` **y** el `.env` del servidor + cron en `server.js`; `import_factura` en `ACTION_LABEL` (§2.8) |
 | La medicación (stock, descarte, reposición) | `services/medicacion.service.js` (SQL compartido: `STOCK_LOTES_MED`, `bloquearLoteMed`, `apuntar`, `loteDe`, `repartirReposicion`, `pendientesReponer`, `contarAvisos`) → `controllers/medicacion.controller.js` → rutas en `almacen.routes.js` (+ `ACCESO` `oculta` en `autorizacion-rutas.test.js`) → `almacen.service` + `utils/medicacion.js` → componentes de `components/almacen/` → `Almacen.jsx`. Constantes en los **dos** `constants.js` (`TIPOS_DOSIS`, `TIPOS_MOV_MEDICACION`; espejo en `scripts/espejos.test.mjs`). Un tipo de movimiento nuevo es un ENUM: migración. §2.13 |
 | El contador del menú de Almacén | `GET /almacen/medicacion/avisos` (`contarAvisos`) → `avisosMedicacion.service` → `useAvisosMedicacion` en `Sidebar.jsx`; se refresca con `EVENTO_MEDICACION` (lo emite `almacen.service` tras cada escritura). Las pestañas de Almacén cogen sus números de `GET /medicacion/ubicaciones`, no de este. §2.13 |
+| Los presupuestos (un campo, la numeración, el PDF, quién los ve) | Migración nueva (§5) + `presupuestos.service` (`COLUMNAS`) + `presupuestos.controller` (validación, auditoría **sin datos de contacto**) + `presupuestos.routes` (`ocultarSinPermiso`, `autorizacion-rutas.test.js`). **Importes, número, fechas y documentos tienen espejo** (`utils/presupuestos.utils.js` ↔ `frontend/src/utils/presupuestos.js`, `scripts/espejos.test.mjs`). Lo que sale en el PDF y en la vista previa es `documentoPresupuesto()`: se toca ahí, no en `PresupuestoVista` ni en `pdfPresupuesto` por separado. Un campo del cliente nuevo: ficha (`clientes`), copia en `presupuestos`, `retencionPresupuestos.service` (si es personal), `formDesdeFicha` y `ACTION_LABEL` si hay acción. Chunks nuevos de administración a `globIgnores` (§2.16) |
 | La ropa (tallas, stock, entregas) | `TALLAS_ROPA`/`TIPOS_MOV_ROPA` en los **dos** `constants.js` (espejo en `scripts/espejos.test.mjs`) **y** el ENUM de la v66 (una talla nueva = migración `MODIFY COLUMN` + las dos constantes) → `controllers/ropa.controller.js` → rutas en `almacen.routes.js` (+ `ACCESO` `oculta`) → `almacen.service` (`ropa*`) + `utils/ropa.js` → `RopaAlmacen`/`HistorialRopa`/`FormulariosRopa` → `Almacen.jsx`; acciones en `ACTION_LABEL`. §2.14 |
 | El almacén (quién lo ve, cómo se calcula el stock, la importación) | `routes/almacen.routes.js` (`ocultarSinPermiso`) + `FLAG_PERMISO` de `features.controller` + `lazy()` en `App.jsx` y `Almacen-*.js` en `globIgnores` de `vite.config.js` + rutas `oculta` en `autorizacion-rutas.test.js` → `controllers/almacen.controller.js` (`STOCK_LOTES`/`COLUMNAS_PRODUCTO`: el stock es la suma de movimientos; `bloquearLote` para las salidas y el recuento) → `services/almacen.service.js` → `pages/almacen/Almacen.jsx` + `components/almacen/FormulariosAlmacen.jsx` + `utils/almacen.js` (avisos, filtros, `CADUCA_PRONTO_DIAS`). Importación: `services/importacionAlmacen.service.js` + `scripts/importar-almacen.js`. Acciones en `ACTION_LABEL` de `AdminPanel` (§2.10) |
 | Qué cuenta como «gasto de material» (pantalla Reposición) | `backend/src/utils/gastoMaterial.js` (`huboGastoMaterial`) → `finalizarAsignacion` guarda `gasto_material` → `reposicion.controller` (lista, contador) → `Reposicion.jsx` y contador de `Sidebar.jsx`. Añadir el texto real al test `gastoMaterial.test.js`. Los cierres ya guardados no se reclasifican solos (§2.11) |

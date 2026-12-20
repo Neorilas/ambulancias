@@ -67,6 +67,8 @@ vi.mock('../../../pages/chat/Chat.jsx', () => ({ default: () => 'pantalla:Chat' 
 vi.mock('../../../pages/facturas/Facturas.jsx', () => ({ default: () => 'pantalla:Facturas' }));
 vi.mock('../../../pages/almacen/Almacen.jsx', () => ({ default: () => 'pantalla:Almacen' }));
 vi.mock('../../../pages/reposicion/Reposicion.jsx', () => ({ default: () => 'pantalla:Reposicion' }));
+vi.mock('../../../pages/presupuestos/Presupuestos.jsx', () => ({ default: () => 'pantalla:Presupuestos' }));
+vi.mock('../../../pages/presupuestos/PresupuestoEditor.jsx', () => ({ default: () => 'pantalla:PresupuestoEditor' }));
 
 import App from '../../../App.jsx';
 
@@ -86,6 +88,10 @@ const RUTAS = {
   '/alertas': ADMIN,
   '/informes': ADMIN,
   '/facturas': ADMIN,
+  // Presupuestos (v69): solo administrador y superadmin; el gestor, no
+  '/presupuestos': ADMIN,
+  '/presupuestos/nuevo': ADMIN,
+  '/presupuestos/7': ADMIN,
   '/almacen': ADMIN,
   '/reposicion': GESTION,
   '/flota': ADMIN,

@@ -36,6 +36,10 @@ const Facturas = lazy(() => import('./pages/facturas/Facturas.jsx'));
 const Almacen = lazy(() => import('./pages/almacen/Almacen.jsx'));
 // Reposición de material: solo gestión, también fuera del precache
 const Reposicion = lazy(() => import('./pages/reposicion/Reposicion.jsx'));
+// Presupuestos: solo administración, su propio fichero y fuera del precache
+// (globIgnores de vite.config.js: `Presupuesto*-*.js` y `pdfPresupuesto-*.js`)
+const Presupuestos = lazy(() => import('./pages/presupuestos/Presupuestos.jsx'));
+const PresupuestoEditor = lazy(() => import('./pages/presupuestos/PresupuestoEditor.jsx'));
 
 /**
  * La portada: «Trabajos» para administración y «Mis trabajos» para los demás,
@@ -227,6 +231,34 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredPermission={PERMISSIONS.VER_FACTURAS}>
                     <Suspense fallback={<PageLoading />}><Facturas /></Suspense>
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Presupuestos y clientes (v69). Solo admin y superadmin, y OCULTOS
+                  para el resto, gestor incluido; el backend da 404
+                  (presupuestos.routes.js). `nuevo` va antes de `:id`. */}
+              <Route
+                path="/presupuestos"
+                element={
+                  <ProtectedRoute requiredPermission={PERMISSIONS.GESTIONAR_PRESUPUESTOS}>
+                    <Suspense fallback={<PageLoading />}><Presupuestos /></Suspense>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/presupuestos/nuevo"
+                element={
+                  <ProtectedRoute requiredPermission={PERMISSIONS.GESTIONAR_PRESUPUESTOS}>
+                    <Suspense fallback={<PageLoading />}><PresupuestoEditor /></Suspense>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/presupuestos/:id"
+                element={
+                  <ProtectedRoute requiredPermission={PERMISSIONS.GESTIONAR_PRESUPUESTOS}>
+                    <Suspense fallback={<PageLoading />}><PresupuestoEditor /></Suspense>
                   </ProtectedRoute>
                 }
               />

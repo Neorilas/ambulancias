@@ -113,6 +113,15 @@ const ACTION_LABEL = {
   download_backup:     'Descargó un backup de la BD',
   create_factura:      'Subió una factura',
   delete_factura:      'Eliminó una factura',
+  // Presupuestos y clientes (v69)
+  create_presupuesto:           'Crear presupuesto',
+  update_presupuesto:           'Editar presupuesto',
+  estado_presupuesto:           'Cambiar estado de presupuesto',
+  duplicar_presupuesto:         'Duplicar presupuesto',
+  delete_presupuesto:           'Borrar presupuesto',
+  update_ajustes_presupuestos:  'Cambiar ajustes de presupuestos',
+  contador_presupuestos:        'Cambiar numeración de presupuestos',
+  update_cliente:               'Editar cliente',
   // Almacén de material (v44)
   create_material_producto: 'Añadió un producto al almacén',
   update_material_producto: 'Cambió un producto del almacén',

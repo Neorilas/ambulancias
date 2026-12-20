@@ -332,6 +332,14 @@ async function startServer() {
   pasadaRegistros();
   setInterval(pasadaRegistros, 6 * 60 * 60 * 1000);
 
+  // Retención de presupuestos y clientes: 2 meses (mapa §2.16 y §6.5). Borra
+  // borradores, rechazados y caducados; anonimiza aceptados y fichas. Siempre
+  // encendida, al arrancar y cada 6 h.
+  const retencionPresupuestos = require('./src/services/retencionPresupuestos.service');
+  const pasadaPresupuestos = programable('retencion_presupuestos', () => retencionPresupuestos.purgarPresupuestos(ahora()));
+  pasadaPresupuestos();
+  setInterval(pasadaPresupuestos, 6 * 60 * 60 * 1000);
+
   // Chat: sella los chats de trabajos cerrados y borra los archivados hace
   // más de 7 días. Al arrancar y cada 15 min; con candado (programable).
   const chatService = require('./src/services/chat.service');
