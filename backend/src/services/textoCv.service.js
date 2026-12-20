@@ -1,7 +1,7 @@
 /**
  * services/textoCv.service.js
  * El texto de un CV adjunto (PDF o DOCX) para sacar de él nombre, email y
- * teléfono (docs/MAPA_CODIGO.md §2.15). Todo en el servidor.
+ * teléfono (docs/MAPA_CODIGO.md §2.16). Todo en el servidor.
  *
  *   - PDF: unpdf (el mismo lector de facturas), 3 primeras páginas, 10 s.
  *     Un PDF escaneado no tiene texto: devuelve '' (no hay OCR).

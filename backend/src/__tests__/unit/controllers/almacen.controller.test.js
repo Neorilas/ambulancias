@@ -571,8 +571,20 @@ describe('almacen.controller', () => {
 
     it('«salida» son las dos salidas, sin descartes ni recuentos', async () => {
       const { sql, params } = await sqlDe({ tipo: 'salida' });
-      expect(sql).toContain("WHERE m.tipo IN ('salida_ambulancia', 'salida_otros')");
+      expect(sql).toContain("WHERE m.tipo IN ('salida_ambulancia', 'salida_otros', 'salida_botiquin')");
       expect(params).toEqual([50, 0]);
+    });
+
+    it('a botiquín (v68): las salidas del traspaso, con el nombre del botiquín', async () => {
+      const { sql, params } = await sqlDe({ tipo: 'salida', destino: 'botiquin' });
+      expect(sql).toContain("WHERE m.tipo = 'salida_botiquin'");
+      expect(sql).toContain('LEFT JOIN botiquines b ON b.id = m.botiquin_id');
+      expect(sql).toContain('b.nombre AS botiquin_nombre');
+      expect(params).toEqual([50, 0]);
+      query.mockReset();
+      const r = await sqlDe({ tipo: 'devolucion_botiquin' });
+      expect(r.sql).toContain('WHERE m.tipo = ?');
+      expect(r.params).toEqual(['devolucion_botiquin', 50, 0]);
     });
 
     it('«ajuste» es el recuento', async () => {

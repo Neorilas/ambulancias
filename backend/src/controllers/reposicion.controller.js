@@ -17,6 +17,10 @@
  * POST   /reposicion/faltas/:id/repuesto         marca la revisión repuesta (:id = id de la revisión)
  * POST   /reposicion/faltas/:id/descartado       la descarta: sale de pendientes sin reponer nada (v59)
  * DELETE /reposicion/faltas/:id/repuesto         deshace la marca (repuesto o descartado)
+ * GET    /reposicion/botiquines?estado=...       lista (botiquines con gasto, una tarjeta por asignación y botiquín; v68)
+ * POST   /reposicion/botiquines/:id/repuesto     marca repuesto (:id = fila de asignacion_botiquines)
+ * POST   /reposicion/botiquines/:id/descartado   la descarta
+ * DELETE /reposicion/botiquines/:id/repuesto     deshace la marca
  * POST   /reposicion/:id/repuesto                marca repuesto (:id = asignación)
  * POST   /reposicion/:id/descartado              la descarta (v59)
  * DELETE /reposicion/:id/repuesto                deshace la marca (pulsado por error)
@@ -33,6 +37,7 @@ const { success, error, notFound } = require('../utils/response.utils');
 const { ahora } = require('../utils/fecha.utils');
 const { logAudit } = require('../services/auditoria.service');
 const { huboGastoMaterial } = require('../utils/gastoMaterial');
+const { WHERE_BOTIQUIN } = require('../services/botiquines.service');
 
 const LIMITE_REPUESTOS = 100;
 
@@ -88,7 +93,13 @@ async function contarPendientes() {
        FROM asignacion_revisiones_material rm
        JOIN asignaciones_libres al ON al.id = rm.asignacion_id
       WHERE ${WHERE_FALTA} AND rm.repuesto_at IS NULL AND NOT (${ES_FALTA_REPETIDA})`);
-  return Number(rows[0]?.n || 0) + Number(faltas[0]?.n || 0);
+  // El gasto de los botiquines (v68), al final: los tests encolan por orden
+  const [botiquines] = await query(
+    `SELECT COUNT(*) AS n
+       FROM asignacion_botiquines ab
+       JOIN asignaciones_libres al ON al.id = ab.asignacion_id
+      WHERE ${WHERE_BOTIQUIN} AND ab.repuesto_at IS NULL`);
+  return Number(rows[0]?.n || 0) + Number(faltas[0]?.n || 0) + Number(botiquines?.[0]?.n || 0);
 }
 
 // GET /reposicion/pendientes
@@ -310,6 +321,140 @@ async function cambiarMarcaFalta(req, res, next, marca) {
   } catch (err) { next(err); }
 }
 
+// GET /reposicion/botiquines?estado=pendiente|repuesto — una tarjeta por
+// (asignación, botiquín) con gasto. Lo leído de los datos estructurados: el
+// texto del cierre (`material_usado`) solo lleva lo de la ambulancia.
+async function listBotiquines(req, res, next) {
+  try {
+    const estado = req.query.estado || 'pendiente';
+    if (!['pendiente', 'repuesto'].includes(estado)) return error(res, 'estado tiene que ser pendiente o repuesto', 400);
+    const repuesto = estado === 'repuesto';
+
+    const [rows] = await query(
+      `SELECT ab.id, ab.asignacion_id, ab.botiquin_id, ab.repuesto_at, ab.descartado,
+              b.nombre AS botiquin_nombre,
+              al.trabajo_id, al.vehicle_id, al.finalizado_at,
+              v.matricula, v.alias AS vehiculo_alias,
+              t.identificador AS trabajo_identificador, t.nombre AS trabajo_nombre,
+              fp.nombre AS cerrado_por_nombre, fp.apellidos AS cerrado_por_apellidos,
+              rp.nombre AS repuesto_por_nombre, rp.apellidos AS repuesto_por_apellidos
+         FROM asignacion_botiquines ab
+         JOIN asignaciones_libres al ON al.id = ab.asignacion_id
+         JOIN botiquines b ON b.id = ab.botiquin_id
+         LEFT JOIN vehicles v  ON v.id  = al.vehicle_id
+         LEFT JOIN trabajos t  ON t.id  = al.trabajo_id
+         LEFT JOIN users    fp ON fp.id = al.finalizado_por
+         LEFT JOIN users    rp ON rp.id = ab.repuesto_por
+        WHERE ${WHERE_BOTIQUIN}
+          AND ab.repuesto_at IS ${repuesto ? 'NOT NULL' : 'NULL'}
+        ORDER BY ${repuesto ? 'ab.repuesto_at DESC, ab.id DESC' : 'al.finalizado_at DESC, ab.id DESC'}
+        ${repuesto ? `LIMIT ${LIMITE_REPUESTOS}` : ''}`);
+
+    const textos = new Map();
+    const lineas = new Map();
+    if (rows.length) {
+      const asigs = [...new Set(rows.map(r => r.asignacion_id))];
+      const marcas = asigs.map(() => '?').join(',');
+      const [tandas] = await query(
+        `SELECT g.asignacion_id, g.botiquin_id, g.material
+           FROM asignacion_gasto_tandas g
+          WHERE g.asignacion_id IN (${marcas}) AND g.botiquin_id IS NOT NULL
+            AND TRIM(COALESCE(g.material, '')) <> ''
+          ORDER BY g.apuntado_at, g.id`, asigs);
+      for (const t of tandas || []) {
+        const k = `${t.asignacion_id}:${t.botiquin_id}`;
+        if (!textos.has(k)) textos.set(k, []);
+        textos.get(k).push(t.material.trim());
+      }
+      const [items] = await query(
+        `SELECT g.asignacion_id, abm.botiquin_id, abm.lote_id, abm.producto_id, p.nombre, p.presentacion,
+                DATE_FORMAT(abm.caducidad, '%Y-%m-%d') AS caducidad, SUM(abm.cantidad) AS cantidad
+           FROM asignacion_botiquin_material abm
+           JOIN asignacion_gasto_tandas g ON g.id = abm.tanda_id
+           JOIN material_productos p ON p.id = abm.producto_id
+          WHERE g.asignacion_id IN (${marcas}) AND abm.quitada_at IS NULL
+          GROUP BY g.asignacion_id, abm.botiquin_id, abm.lote_id, abm.producto_id, p.nombre, p.presentacion, abm.caducidad
+          ORDER BY p.nombre, abm.caducidad`, asigs);
+      for (const it of items || []) {
+        const k = `${it.asignacion_id}:${it.botiquin_id}`;
+        if (!lineas.has(k)) lineas.set(k, []);
+        lineas.get(k).push({
+          lote_id: it.lote_id, producto_id: it.producto_id, nombre: it.nombre, presentacion: it.presentacion,
+          caducidad: it.caducidad || null, cantidad: Number(it.cantidad),
+        });
+      }
+    }
+
+    const nombre = (n, a) => [n, a].filter(Boolean).join(' ') || null;
+    return success(res, rows.map(r => {
+      const k = `${r.asignacion_id}:${r.botiquin_id}`;
+      return {
+        id:            r.id,
+        botiquin:      { id: r.botiquin_id, nombre: r.botiquin_nombre },
+        asignacion_id: r.asignacion_id,
+        trabajo:       r.trabajo_id ? { id: r.trabajo_id, identificador: r.trabajo_identificador, nombre: r.trabajo_nombre } : null,
+        vehiculo:      r.vehicle_id ? { id: r.vehicle_id, matricula: r.matricula, alias: r.vehiculo_alias } : null,
+        solo_personal: !r.vehicle_id,
+        finalizado_at: r.finalizado_at,
+        cerrado_por:   nombre(r.cerrado_por_nombre, r.cerrado_por_apellidos),
+        textos:        textos.get(k) || [],
+        lineas:        lineas.get(k) || [],
+        repuesto_at:   r.repuesto_at,
+        repuesto_por:  r.repuesto_at ? nombre(r.repuesto_por_nombre, r.repuesto_por_apellidos) : null,
+        descartado:    !!r.descartado,
+      };
+    }));
+  } catch (err) { next(err); }
+}
+
+const ACCION_BOTIQUIN = { repuesto: 'botiquin_repuesto', descartado: 'botiquin_descartado_reposicion' };
+
+// :id = fila de asignacion_botiquines (asignación + botiquín). No toca stock:
+// reponer de verdad es «Añadir del almacén» en la ficha del botiquín.
+async function cambiarMarcaBotiquin(req, res, next, marca) {
+  const repuesto = !!marca;
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id < 1) return error(res, 'Id no válido', 400);
+
+    const [filas] = await query(
+      `SELECT ab.id, ab.asignacion_id, ab.botiquin_id, b.nombre AS botiquin_nombre, al.trabajo_id, v.matricula
+         FROM asignacion_botiquines ab
+         JOIN asignaciones_libres al ON al.id = ab.asignacion_id
+         JOIN botiquines b ON b.id = ab.botiquin_id
+         LEFT JOIN vehicles v ON v.id = al.vehicle_id
+        WHERE ab.id = ? AND ${WHERE_BOTIQUIN}`, [id]);
+    if (!filas.length) return notFound(res, 'No hay material gastado de ese botiquín en esa asignación');
+
+    // La condición va en el WHERE: dos «Repuesto» a la vez no pisan quién lo marcó
+    const [r] = repuesto
+      ? await query(
+          `UPDATE asignacion_botiquines SET repuesto_at = ?, repuesto_por = ?, descartado = ?
+            WHERE id = ? AND repuesto_at IS NULL`, [ahora(), req.user.id, marca === 'descartado' ? 1 : 0, id])
+      : await query(
+          `UPDATE asignacion_botiquines SET repuesto_at = NULL, repuesto_por = NULL, descartado = 0
+            WHERE id = ? AND repuesto_at IS NOT NULL`, [id]);
+
+    if (r?.affectedRows) {
+      logAudit({
+        userId:     req.user.id,
+        userInfo:   req.user.username,
+        action:     ACCION_BOTIQUIN[marca] || 'botiquin_repuesto_deshecho',
+        entityType: 'botiquin', entityId: filas[0].botiquin_id,
+        details:    { botiquin: filas[0].botiquin_nombre, asignacion_id: filas[0].asignacion_id,
+          trabajo_id: filas[0].trabajo_id, vehiculo: filas[0].matricula || null },
+        ip:         req.ip,
+      });
+    }
+    return success(res, { id, repuesto, descartado: marca === 'descartado', pendientes: await contarPendientes() },
+      MENSAJE[marca] || 'Vuelve a estar pendiente');
+  } catch (err) { next(err); }
+}
+
+const marcarBotiquinRepuesto    = (req, res, next) => cambiarMarcaBotiquin(req, res, next, 'repuesto');
+const descartarBotiquin         = (req, res, next) => cambiarMarcaBotiquin(req, res, next, 'descartado');
+const desmarcarBotiquinRepuesto = (req, res, next) => cambiarMarcaBotiquin(req, res, next, null);
+
 const marcarFaltaRepuesta    = (req, res, next) => cambiarMarcaFalta(req, res, next, 'repuesto');
 const descartarFalta         = (req, res, next) => cambiarMarcaFalta(req, res, next, 'descartado');
 const desmarcarFaltaRepuesta = (req, res, next) => cambiarMarcaFalta(req, res, next, null);
@@ -321,4 +466,5 @@ const desmarcarRepuesto = (req, res, next) => cambiarMarca(req, res, next, null)
 module.exports = {
   listReposicion, pendientes, marcarRepuesto, descartar, desmarcarRepuesto, contarPendientes,
   listFaltas, marcarFaltaRepuesta, descartarFalta, desmarcarFaltaRepuesta,
+  listBotiquines, marcarBotiquinRepuesto, descartarBotiquin, desmarcarBotiquinRepuesto,
 };

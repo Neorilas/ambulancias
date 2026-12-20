@@ -53,3 +53,16 @@ export function agruparFaltas(faltas) {
   }
   return grupos;
 }
+
+/** El nombre del botiquín de una tarjeta de Reposición (v68). */
+export function nombreBotiquinReposicion(r) {
+  return r?.botiquin?.nombre || 'Botiquín sin nombre';
+}
+
+/** «3 × Gasas · cad. 05/2028» (o «sin fecha»), una línea de lo gastado de un botiquín. */
+export function lineasBotiquin(r) {
+  return (r?.lineas || []).map((l) => {
+    const cad = l.caducidad ? `cad. ${String(l.caducidad).slice(5, 7)}/${String(l.caducidad).slice(0, 4)}` : 'sin fecha';
+    return `${l.cantidad} × ${l.nombre} · ${cad}`;
+  });
+}

@@ -3,7 +3,7 @@
 /**
  * utils/extraccionCv.utils.js
  * Las REGLAS con que se sacan nombre, email y teléfono del texto de un CV
- * (docs/MAPA_CODIGO.md §2.15). Funciones puras, sin BD: un sitio único para
+ * (docs/MAPA_CODIGO.md §2.16). Funciones puras, sin BD: un sitio único para
  * ajustarlas cuando la revisión de `postulante_correcciones` diga qué falla.
  *
  * Para ajustar: las listas de abajo (PALABRAS_NO_NOMBRE, ENCABEZADOS,

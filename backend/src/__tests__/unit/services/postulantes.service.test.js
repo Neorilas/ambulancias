@@ -149,7 +149,7 @@ describe('postulantes.service', () => {
     });
   });
 
-  describe('origen de los datos y reextraer (§2.15)', () => {
+  describe('origen de los datos y reextraer (§2.16)', () => {
     it('un dato que cambia una persona (PATCH) queda con origen «manual»', async () => {
       query.mockResolvedValueOnce([[{ id: 1, estado: 'nuevo', anonimizado_at: null }]]).mockResolvedValueOnce([{ affectedRows: 1 }]);
       await s.actualizar(1, { telefono: '+34 600 000 000', notas: 'x' }, { id: 1 });

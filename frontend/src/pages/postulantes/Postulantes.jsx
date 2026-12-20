@@ -2,7 +2,7 @@
  * pages/postulantes/Postulantes.jsx
  *
  * Los CV que llegan al buzón de RRHH (rrhh@), para verlos, cambiar su estado
- * y apuntar notas (MAPA_CODIGO.md §2.15). Solo `ver_postulantes`
+ * y apuntar notas (MAPA_CODIGO.md §2.16). Solo `ver_postulantes`
  * (administrador; superadmin por código): el backend da 404 a los demás.
  *
  * El backend lee el buzón una vez al día (a las 7:00) y aquí se puede pedir

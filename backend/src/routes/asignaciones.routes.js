@@ -247,6 +247,12 @@ router.delete('/:id/gasto/medicacion/:lineaId',
   handleValidation,
   gasto.deleteLineaMedicacion
 );
+// Línea de material de un botiquín (v68): igual que la de medicación
+router.delete('/:id/gasto/botiquin/:lineaId',
+  [param('id').isInt({ min: 1 }), param('lineaId').isInt({ min: 1 })],
+  handleValidation,
+  gasto.deleteLineaBotiquin
+);
 
 // POST /asignaciones/:id/incidencias
 // Un responsable puede registrar incidencias en su propia asignación (el

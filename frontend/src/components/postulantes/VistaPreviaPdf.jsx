@@ -1,6 +1,6 @@
 /**
  * components/postulantes/VistaPreviaPdf.jsx
- * Vista previa de un CV en PDF dentro de la ficha (MAPA_CODIGO.md §2.15).
+ * Vista previa de un CV en PDF dentro de la ficha (MAPA_CODIGO.md §2.16).
  *
  * Con pdf.js pintando en <canvas>, NO con <iframe> ni <object>: la CSP no
  * tiene `frame-src` y tiene `object-src 'none'`, y Chrome de Android no pinta

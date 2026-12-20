@@ -1,6 +1,6 @@
 /**
  * components/postulantes/DetallePostulante.jsx
- * La ficha de un postulante, en un panel (MAPA_CODIGO.md §2.15): contacto
+ * La ficha de un postulante, en un panel (MAPA_CODIGO.md §2.16): contacto
  * editable, estado, notas, el texto del correo, los CV para descargar y
  * «Anonimizar ahora».
  *

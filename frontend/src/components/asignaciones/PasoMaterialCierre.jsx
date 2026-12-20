@@ -28,9 +28,9 @@ export default function PasoMaterialCierre({ g, valor, onChange, ambulancia }) {
   const hay = hayTandas || g.pendientes.length > 0;
   const set = (cambios) => onChange({ ...valor, ...cambios });
 
-  const guardar = async ({ material, medicacion }) => {
+  const guardar = async (tanda) => {
     if (formulario?.corrige) g.descartar(formulario.corrige);
-    const r = await g.guardarTanda({ material, medicacion, momento: 'cierre' });
+    const r = await g.guardarTanda({ ...tanda, momento: 'cierre' });
     avisarEnvio(notify, r);
     setFormulario(null);
     // Lo nuevo también hay que revisarlo
@@ -97,6 +97,7 @@ export default function PasoMaterialCierre({ g, valor, onChange, ambulancia }) {
         tandas={g.tandas} pendientes={g.pendientes} ocupado={ocupado}
         onEditar={(id, material) => conAviso(() => g.corregirTexto(id, material))}
         onQuitar={(lineaId) => conAviso(() => g.quitarLinea(lineaId))}
+        onQuitarBotiquin={(lineaId) => conAviso(() => g.quitarLineaBotiquin(lineaId))}
         onCorregir={(p) => setFormulario({ inicial: p, corrige: p.cliente_id })}
         onDescartar={g.descartar}
       />

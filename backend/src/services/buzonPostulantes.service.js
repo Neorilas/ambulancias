@@ -2,7 +2,7 @@
  * services/buzonPostulantes.service.js
  * Lee el buzón de RRHH (rrhh@vapss.net, en Hostalia) por IMAP y guarda cada
  * correo como un postulante, con su CV adjunto en la BD (docs/MAPA_CODIGO.md
- * §2.15). Estructura copiada de buzonFacturas.service.js, que no se toca.
+ * §2.16). Estructura copiada de buzonFacturas.service.js, que no se toca.
  *
  * Reglas:
  *   - SOLO LECTURA, siempre: el buzón se abre con `readOnly: true` (EXAMINE) y
@@ -128,7 +128,7 @@ async function importarCorreo(source, ctx = {}) {
     });
   }
 
-  // Cada dato, del CV primero y, si el CV no lo da, del correo (§2.15)
+  // Cada dato, del CV primero y, si el CV no lo da, del correo (§2.16)
   const datos = elegirDatos(adjuntos.map(a => a.texto).filter(Boolean),
     { nombre: nombreCorreo, email: emailCorreo, telefono: telefonoCorreo });
   const { nombre, email, telefono } = datos;

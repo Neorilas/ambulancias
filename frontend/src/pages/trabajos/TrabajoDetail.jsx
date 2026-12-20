@@ -24,6 +24,7 @@ import TrabajoForm from './TrabajoForm.jsx';
 import AsignacionForm from '../asignaciones/AsignacionForm.jsx';
 import TrabajoEncadenadoForm from '../../components/trabajos/TrabajoEncadenadoForm.jsx';
 import { useGastosTrabajo, GastoAmbulancia, ResumenGastoTrabajo } from '../../components/trabajos/GastoTrabajo.jsx';
+import BotiquinesAmbulancia from '../../components/trabajos/BotiquinesAmbulancia.jsx';
 import { puedeEncadenar } from '../../utils/encadenados.js';
 import AsignacionDetalle from '../asignaciones/AsignacionDetalle.jsx';
 import { useVolver, usePanelEnUrl } from '../../hooks/useNavegacion.js';
@@ -63,6 +64,11 @@ function TuAmbulancia({ a, onAbrir }) {
       )}
       {/* Los mismos pasos que arriba de su ficha, para ver qué toca sin abrirla */}
       {a.detalle && <div className="pt-1"><PasosAsignacion asig={a} /></div>}
+      {a.botiquines?.length > 0 && (
+        <p className="text-sm text-neutral-700" data-testid="tu-ambulancia-botiquines">
+          Botiquines: {a.botiquines.map(b => b.nombre).join(', ')}
+        </p>
+      )}
       {a.mi_rol === 'equipo' && (
         // El equipo ve lo mismo sin botón de acción, para que no parezca que
         // falla: la operan sus responsables (§5 del plan).
@@ -510,6 +516,11 @@ export default function TrabajoDetail() {
           <div key={a.id} className="space-y-1">
             <Ambulancia a={a} resaltada={a.id === resaltada} refResaltada={refResaltada}
               onAbrir={() => abrirDetalle(a.id)} />
+            {/* Fuera del botón de `Ambulancia`: un botón dentro de otro es HTML inválido */}
+            {a.detalle && (
+              <BotiquinesAmbulancia asignacion={a} cerrado={cerrado} onCambio={load}
+                puedeGestionar={hasPermission(PERMISSIONS.GESTIONAR_BOTIQUINES)} />
+            )}
             {gastos[a.id] && <GastoAmbulancia gasto={gastos[a.id]} plegado={cerrado} />}
           </div>
         ))}

@@ -67,6 +67,7 @@ export const PERMISSIONS = {
   VER_INFORMES:         'ver_informes',
   VER_FACTURAS:         'ver_facturas',
   GESTIONAR_ALMACEN:    'gestionar_almacen',
+  GESTIONAR_BOTIQUINES: 'gestionar_botiquines',
   VER_MAPA_FLOTA:       'ver_mapa_flota',
   INICIO_EN_TRABAJOS:   'inicio_en_trabajos',
   VER_PANEL_GESTION:    'ver_panel_gestion',
@@ -231,7 +232,7 @@ export const TALLAS_ROPA = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'];
 export const TIPOS_MOV_ROPA = ['entrada', 'entrega', 'devolucion', 'ajuste'];
 export const TIPO_MOV_ROPA_LABELS = { entrada: 'Entrada', entrega: 'Entrega', devolucion: 'Devolución', ajuste: 'Recuento' };
 
-// ── Postulantes (MAPA_CODIGO.md §2.15). Espejo de backend/src/config/constants.js ──
+// ── Postulantes (MAPA_CODIGO.md §2.16). Espejo de backend/src/config/constants.js ──
 export const POSTULANTE_ESTADOS = ['nuevo', 'interesante', 'descartado', 'contactado'];
 export const POSTULANTE_ESTADO_LABELS = {
   nuevo: 'Nuevo', interesante: 'Interesante', descartado: 'Descartado', contactado: 'Contactado',

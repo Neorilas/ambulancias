@@ -1,7 +1,7 @@
 /**
  * components/postulantes/ListaCorrecciones.jsx
  * Los avisos de «dato mal sacado» de todos los postulantes (MAPA_CODIGO.md
- * §2.15), con filtro pendientes / revisadas y «Marcar revisada». Es el
+ * §2.16), con filtro pendientes / revisadas y «Marcar revisada». Es el
  * registro que se mira (a mano o en una sesión con Claude) para ajustar
  * `postulantes.utils.js`.
  */

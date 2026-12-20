@@ -178,7 +178,7 @@ describe('buzonPostulantes.service', () => {
     expect(JSON.stringify(logAudit.mock.calls)).not.toContain('ana@');
   });
 
-  describe('datos del CV (§2.15)', () => {
+  describe('datos del CV (§2.16)', () => {
     const CV = 'María Peñalara Soto\nTécnico de prueba\nmaria.cv@ejemplo.test\nTel. 699 11 22 33\n';
     const importa = async (adjuntos, texto) => {
       textoDeAdjunto.mockResolvedValue(texto);

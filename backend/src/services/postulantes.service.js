@@ -1,7 +1,7 @@
 /**
  * services/postulantes.service.js
  * Listado, detalle, cambios y anonimización de los postulantes (los CV que
- * llegan a rrhh@; docs/MAPA_CODIGO.md §2.15).
+ * llegan a rrhh@; docs/MAPA_CODIGO.md §2.16).
  *
  * El listado nombra las columnas una a una: nunca `SELECT *` ni el cuerpo ni
  * los adjuntos (son MEDIUMBLOB). La retención es de 9 meses desde que llegó
@@ -115,7 +115,7 @@ async function actualizar(id, datos = {}, usuario = null) {
     if (campo === 'nombre' && valor === null) throw fallo(422, 'El nombre no puede estar vacío');
     sets.push(`${campo} = ?`);
     params.push(valor);
-    // Lo cambia una persona: la reextracción ya no lo pisa (§2.15). Solo si el
+    // Lo cambia una persona: la reextracción ya no lo pisa (§2.16). Solo si el
     // valor cambia de verdad: la pantalla manda los tres datos aunque se toque uno.
     if (ORIGENES[campo] && (actual[campo] ?? null) !== valor) sets.push(`${ORIGENES[campo]} = 'manual'`);
     cambios[campo] = true;

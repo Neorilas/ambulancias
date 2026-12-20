@@ -1,6 +1,6 @@
 /**
  * controllers/postulantes.controller.js
- * Los CV que llegan al buzón de RRHH (docs/MAPA_CODIGO.md §2.15). Traduce
+ * Los CV que llegan al buzón de RRHH (docs/MAPA_CODIGO.md §2.16). Traduce
  * HTTP: la lógica está en services/postulantes.service.js y el buzón en
  * services/buzonPostulantes.service.js.
  *

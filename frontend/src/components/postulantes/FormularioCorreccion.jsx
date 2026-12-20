@@ -1,7 +1,7 @@
 /**
  * components/postulantes/FormularioCorreccion.jsx
  * «Este dato está mal»: el formulario corto de la ficha (MAPA_CODIGO.md
- * §2.15). Campo ya elegido, valor correcto opcional y motivo obligatorio. Lo
+ * §2.16). Campo ya elegido, valor correcto opcional y motivo obligatorio. Lo
  * que se apunta es el registro con el que se ajustan las reglas de extracción
  * de `postulantes.utils.js`; la app no aprende sola.
  */

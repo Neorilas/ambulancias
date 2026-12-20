@@ -4,7 +4,7 @@ import { nombreDescargaCv } from '../utils/postulantes.js';
 
 /**
  * services/postulantes.service.js
- * Los CV que llegan al buzón de RRHH (MAPA_CODIGO.md §2.15). Solo
+ * Los CV que llegan al buzón de RRHH (MAPA_CODIGO.md §2.16). Solo
  * administrador y superadmin: cualquier otro se lleva el 404 del backend.
  */
 

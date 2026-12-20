@@ -3,7 +3,7 @@
 /**
  * utils/postulantes.utils.js
  * Funciones puras (sin BD ni req/res) de los postulantes: las usan el buzón
- * de RRHH y el controlador (MAPA_CODIGO.md §2.15).
+ * de RRHH y el controlador (MAPA_CODIGO.md §2.16).
  */
 
 const crypto = require('crypto');

@@ -67,6 +67,8 @@ vi.mock('../../../pages/chat/Chat.jsx', () => ({ default: () => 'pantalla:Chat' 
 vi.mock('../../../pages/facturas/Facturas.jsx', () => ({ default: () => 'pantalla:Facturas' }));
 vi.mock('../../../pages/postulantes/Postulantes.jsx', () => ({ default: () => 'pantalla:Postulantes' }));
 vi.mock('../../../pages/almacen/Almacen.jsx', () => ({ default: () => 'pantalla:Almacen' }));
+vi.mock('../../../pages/botiquines/Botiquines.jsx', () => ({ default: () => 'pantalla:Botiquines' }));
+vi.mock('../../../pages/botiquines/BotiquinDetalle.jsx', () => ({ default: () => 'pantalla:BotiquinDetalle' }));
 vi.mock('../../../pages/reposicion/Reposicion.jsx', () => ({ default: () => 'pantalla:Reposicion' }));
 
 import App from '../../../App.jsx';
@@ -89,6 +91,8 @@ const RUTAS = {
   '/facturas': ADMIN,
   '/postulantes': ADMIN,
   '/almacen': ADMIN,
+  '/botiquines': GESTION,
+  '/botiquines/1': GESTION,
   '/reposicion': GESTION,
   '/flota': ADMIN,
   '/admin': ['superadmin'],

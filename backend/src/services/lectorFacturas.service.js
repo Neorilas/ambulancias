@@ -85,7 +85,7 @@ function renglones(items) {
  * El texto de las primeras páginas, un renglón visual por línea (ver
  * `renglones`). '' si no tiene texto, está cifrado o no se puede abrir.
  * `opciones.paginas` / `opciones.timeoutMs` cambian los topes (los CV de
- * postulantes, §2.15, usan 3 páginas y 10 s).
+ * postulantes, §2.16, usan 3 páginas y 10 s).
  */
 async function textoDePdf(buffer, { paginas = MAX_PAGINAS, timeoutMs = TIMEOUT_MS } = {}) {
   let pdf;

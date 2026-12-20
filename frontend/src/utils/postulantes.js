@@ -1,7 +1,7 @@
 /**
  * utils/postulantes.js
  * Lo que comparten la pantalla de Postulantes y su detalle (MAPA_CODIGO.md
- * §2.15). Sin imports: lo vigila scripts/espejos.test.mjs.
+ * §2.16). Sin imports: lo vigila scripts/espejos.test.mjs.
  */
 
 /** Color del badge de cada estado (clases de index.css). */
@@ -45,7 +45,7 @@ export const CAMPO_CORRECCION_LABELS = {
   nombre: 'Nombre', email: 'Email', telefono: 'Teléfono', otro: 'Otro dato',
 };
 
-/** De dónde salió un dato de contacto (columnas `*_origen`, MAPA_CODIGO.md §2.15). */
+/** De dónde salió un dato de contacto (columnas `*_origen`, MAPA_CODIGO.md §2.16). */
 export const ORIGEN_DATO_LABELS = {
   cv: 'del CV', correo: 'del correo', manual: 'corregido a mano',
 };

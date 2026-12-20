@@ -79,6 +79,19 @@ const ACTION_LABEL = {
   gasto_apuntado: 'Material gastado apuntado (tanda)',
   gasto_texto_corregido: 'Material gastado corregido',
   gasto_linea_quitada: 'Medicación quitada del gasto',
+  gasto_linea_botiquin_quitada: 'Material de un botiquín quitado del gasto',
+  // Botiquines (v68, mapa §2.15)
+  create_botiquin:       'Creó un botiquín',
+  update_botiquin:       'Cambió un botiquín',
+  botiquin_carga:        'Añadió material del almacén a un botiquín',
+  botiquin_devolucion:   'Devolvió material de un botiquín al almacén',
+  botiquin_descarte:     'Descartó material de un botiquín',
+  botiquin_recuento:     'Corrigió con un recuento el material de un botiquín',
+  asignar_botiquin:      'Asignó un botiquín a una ambulancia',
+  quitar_botiquin:       'Quitó un botiquín de una ambulancia',
+  botiquin_repuesto:     'Marcó como repuesto el material gastado de un botiquín',
+  botiquin_descartado_reposicion: 'Descartó el aviso de material gastado de un botiquín',
+  botiquin_repuesto_deshecho:     'Devolvió a pendiente el material gastado de un botiquín',
   end_service_asignacion: 'Registró el fin del evento/servicio',
   start_jornada: 'Inició una jornada',
   end_jornada: 'Terminó una jornada',
@@ -143,7 +156,7 @@ const ACTION_LABEL = {
   recuento_ropa:              'Apuntó un recuento de ropa',
   // La hace el buzón de facturas@ (user_info «sistema (buzón de facturas)»).
   import_factura:      'Llegó una factura por correo',
-  // Postulantes (v71, mapa §2.15). Las dos primeras las hace el buzón de RRHH
+  // Postulantes (v71, mapa §2.16). Las dos primeras las hace el buzón de RRHH
   // y la retención (user_info «sistema …»).
   import_postulante:       'Llegaron CV por correo (buzón de RRHH)',
   anonimizar_postulantes:  'Anonimizó postulantes pasados 9 meses',

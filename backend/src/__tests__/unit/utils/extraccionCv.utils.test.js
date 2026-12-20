@@ -2,7 +2,7 @@
 
 /**
  * Reglas para sacar nombre, email y teléfono del texto de un CV
- * (utils/extraccionCv.utils.js, §2.15). Todos los CV son inventados. Cuando la
+ * (utils/extraccionCv.utils.js, §2.16). Todos los CV son inventados. Cuando la
  * revisión semanal de `postulante_correcciones` ajuste una regla, el caso que
  * falló entra aquí.
  */

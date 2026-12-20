@@ -1,6 +1,6 @@
 /**
  * routes/postulantes.routes.js
- * Los CV del buzón de RRHH (docs/MAPA_CODIGO.md §2.15).
+ * Los CV del buzón de RRHH (docs/MAPA_CODIGO.md §2.16).
  *
  * Solo quien tiene `ver_postulantes` (administrador; superadmin por código), y
  * OCULTO para el resto: el mismo 404 que una ruta que no existe, no un 403

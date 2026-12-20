@@ -81,7 +81,7 @@ describe('reposicion.controller', () => {
   });
 
   it('pendientes: cuenta solo los cierres con gasto sin reponer', async () => {
-    query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ n: 4 }]]).mockResolvedValueOnce([[{ n: 2 }]]);
+    query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ n: 4 }]]).mockResolvedValueOnce([[{ n: 2 }]]).mockResolvedValueOnce([[{ n: 0 }]]);
     const res = mockRes();
     await ctrl.pendientes(mockReq({ user: GESTOR }), res, mockNext());
     expect(query.mock.calls[1][0]).toMatch(/gasto_material = 1.*material_repuesto_at IS NULL/s);
@@ -91,7 +91,7 @@ describe('reposicion.controller', () => {
   });
 
   it('pendientes: una revisión de fin que repite lo que faltaba al iniciar no suma otra vez', async () => {
-    query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ n: 0 }]]).mockResolvedValueOnce([[{ n: 1 }]]);
+    query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ n: 0 }]]).mockResolvedValueOnce([[{ n: 1 }]]).mockResolvedValueOnce([[{ n: 0 }]]);
     await ctrl.pendientes(mockReq({ user: GESTOR }), mockRes(), mockNext());
     const sql = query.mock.calls[2][0];
     expect(sql).toMatch(/NOT \(rm\.momento = 'fin' AND EXISTS/);
@@ -110,7 +110,8 @@ describe('reposicion.controller', () => {
       .mockResolvedValueOnce([{ affectedRows: 1 }])
       .mockResolvedValueOnce([{ affectedRows: 1 }])
       .mockResolvedValueOnce([[{ n: 1 }]])
-      .mockResolvedValueOnce([[{ n: 0 }]]);
+      .mockResolvedValueOnce([[{ n: 0 }]])
+      .mockResolvedValueOnce([[{ n: 0 }]]); // botiquines (v68)
     const res = mockRes();
     await ctrl.pendientes(mockReq({ user: GESTOR }), res, mockNext());
     const updates = query.mock.calls.filter(([sql]) => sql.includes('SET gasto_material = ?'));
@@ -125,7 +126,8 @@ describe('reposicion.controller', () => {
         .mockResolvedValueOnce([{ affectedRows: 1 }])
         .mockResolvedValueOnce([[]])
         .mockResolvedValueOnce([[{ n: 3 }]])
-        .mockResolvedValueOnce([[{ n: 0 }]]);
+        .mockResolvedValueOnce([[{ n: 0 }]])
+        .mockResolvedValueOnce([[{ n: 0 }]]); // botiquines (v68)
       const res = mockRes();
       await ctrl.marcarRepuesto(mockReq({ user: GESTOR, params: { id: '501' } }), res, mockNext());
 
@@ -144,7 +146,8 @@ describe('reposicion.controller', () => {
         .mockResolvedValueOnce([{ affectedRows: 1 }])
         .mockResolvedValueOnce([[]])
         .mockResolvedValueOnce([[{ n: 2 }]])
-        .mockResolvedValueOnce([[{ n: 0 }]]);
+        .mockResolvedValueOnce([[{ n: 0 }]])
+        .mockResolvedValueOnce([[{ n: 0 }]]); // botiquines (v68)
       const res = mockRes();
       await ctrl.descartar(mockReq({ user: GESTOR, params: { id: '501' } }), res, mockNext());
       const [sql, params] = query.mock.calls[1];
@@ -160,7 +163,8 @@ describe('reposicion.controller', () => {
         .mockResolvedValueOnce([{ affectedRows: 0 }])
         .mockResolvedValueOnce([[]])
         .mockResolvedValueOnce([[{ n: 3 }]])
-        .mockResolvedValueOnce([[{ n: 0 }]]);
+        .mockResolvedValueOnce([[{ n: 0 }]])
+        .mockResolvedValueOnce([[{ n: 0 }]]); // botiquines (v68)
       const res = mockRes();
       await ctrl.marcarRepuesto(mockReq({ user: GESTOR, params: { id: '501' } }), res, mockNext());
       expect(logAudit).not.toHaveBeenCalled();
@@ -173,7 +177,8 @@ describe('reposicion.controller', () => {
         .mockResolvedValueOnce([{ affectedRows: 1 }])
         .mockResolvedValueOnce([[]])
         .mockResolvedValueOnce([[{ n: 4 }]])
-        .mockResolvedValueOnce([[{ n: 0 }]]);
+        .mockResolvedValueOnce([[{ n: 0 }]])
+        .mockResolvedValueOnce([[{ n: 0 }]]); // botiquines (v68)
       const res = mockRes();
       await ctrl.desmarcarRepuesto(mockReq({ user: GESTOR, params: { id: '501' } }), res, mockNext());
       expect(query.mock.calls[1][0]).toMatch(/SET material_repuesto_at = NULL, material_repuesto_por = NULL/);
@@ -246,7 +251,8 @@ describe('reposicion.controller', () => {
         .mockResolvedValueOnce([{ affectedRows: 1 }])
         .mockResolvedValueOnce([[]])
         .mockResolvedValueOnce([[{ n: 1 }]])
-        .mockResolvedValueOnce([[{ n: 2 }]]);
+        .mockResolvedValueOnce([[{ n: 2 }]])
+        .mockResolvedValueOnce([[{ n: 0 }]]); // botiquines (v68)
       const res = mockRes();
       await ctrl.marcarFaltaRepuesta(mockReq({ user: GESTOR, params: { id: '77' } }), res, mockNext());
       const [sql, params] = query.mock.calls[1];
@@ -267,7 +273,8 @@ describe('reposicion.controller', () => {
         .mockResolvedValueOnce([{ affectedRows: 1 }])
         .mockResolvedValueOnce([[]])
         .mockResolvedValueOnce([[{ n: 0 }]])
-        .mockResolvedValueOnce([[{ n: 1 }]]);
+        .mockResolvedValueOnce([[{ n: 1 }]])
+        .mockResolvedValueOnce([[{ n: 0 }]]); // botiquines (v68)
       const res = mockRes();
       await ctrl.descartarFalta(mockReq({ user: GESTOR, params: { id: '77' } }), res, mockNext());
       const [sql, params] = query.mock.calls[1];
@@ -284,7 +291,8 @@ describe('reposicion.controller', () => {
         .mockResolvedValueOnce([{ affectedRows: 1 }])
         .mockResolvedValueOnce([[]])
         .mockResolvedValueOnce([[{ n: 0 }]])
-        .mockResolvedValueOnce([[{ n: 2 }]]);
+        .mockResolvedValueOnce([[{ n: 2 }]])
+        .mockResolvedValueOnce([[{ n: 0 }]]); // botiquines (v68)
       await ctrl.desmarcarFaltaRepuesta(mockReq({ user: GESTOR, params: { id: '77' } }), mockRes(), mockNext());
       expect(query.mock.calls[1][0]).toMatch(/descartado = 0/);
       expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'falta_material_repuesta_deshecha' }));
@@ -296,7 +304,8 @@ describe('reposicion.controller', () => {
         .mockResolvedValueOnce([{ affectedRows: 0 }])
         .mockResolvedValueOnce([[]])
         .mockResolvedValueOnce([[{ n: 0 }]])
-        .mockResolvedValueOnce([[{ n: 1 }]]);
+        .mockResolvedValueOnce([[{ n: 1 }]])
+        .mockResolvedValueOnce([[{ n: 0 }]]); // botiquines (v68)
       const res = mockRes();
       await ctrl.marcarFaltaRepuesta(mockReq({ user: GESTOR, params: { id: '77' } }), res, mockNext());
       expect(logAudit).not.toHaveBeenCalled();
@@ -308,7 +317,8 @@ describe('reposicion.controller', () => {
         .mockResolvedValueOnce([{ affectedRows: 1 }])
         .mockResolvedValueOnce([[]])
         .mockResolvedValueOnce([[{ n: 0 }]])
-        .mockResolvedValueOnce([[{ n: 1 }]]);
+        .mockResolvedValueOnce([[{ n: 1 }]])
+        .mockResolvedValueOnce([[{ n: 0 }]]); // botiquines (v68)
       const res = mockRes();
       await ctrl.desmarcarFaltaRepuesta(mockReq({ user: GESTOR, params: { id: '77' } }), res, mockNext());
       expect(query.mock.calls[1][0]).toMatch(/SET repuesto_at = NULL, repuesto_por = NULL/);
@@ -324,6 +334,98 @@ describe('reposicion.controller', () => {
       const res2 = mockRes();
       await ctrl.marcarFaltaRepuesta(mockReq({ user: GESTOR, params: { id: 'abc' } }), res2, mockNext());
       expect(res2.status).toHaveBeenCalledWith(400);
+    });
+  });
+
+  describe('botiquines (v68)', () => {
+    const FILA_B = {
+      id: 31, asignacion_id: 501, botiquin_id: 4, repuesto_at: null, descartado: 0, botiquin_nombre: 'Carreras',
+      trabajo_id: 12, vehicle_id: 3, finalizado_at: '2026-12-20 17:41:01',
+      matricula: '1234ABC', vehiculo_alias: 'UVI 5', trabajo_identificador: 'TRB-2026-0012', trabajo_nombre: 'Carrera',
+      cerrado_por_nombre: 'Ana', cerrado_por_apellidos: 'Pérez', repuesto_por_nombre: null, repuesto_por_apellidos: null,
+    };
+
+    it('lista una tarjeta por (asignación, botiquín) con sus textos y líneas sumadas', async () => {
+      query.mockResolvedValueOnce([[FILA_B]])
+        .mockResolvedValueOnce([[{ asignacion_id: 501, botiquin_id: 4, material: ' 3 gasas ' }]])
+        .mockResolvedValueOnce([[{ asignacion_id: 501, botiquin_id: 4, lote_id: 8, producto_id: 3, nombre: 'Gasas', presentacion: 'Caja', caducidad: '2028-05-31', cantidad: '3' }]]);
+      const res = mockRes();
+      await ctrl.listBotiquines(mockReq({ user: GESTOR, query: {} }), res, mockNext());
+      const [sql] = query.mock.calls[0];
+      expect(sql).toMatch(/al\.estado = 'finalizada'/);
+      expect(sql).toMatch(/ab\.repuesto_at IS NULL/);
+      expect(sql).toMatch(/LEFT JOIN vehicles v/);
+      expect(query.mock.calls[2][0]).toMatch(/abm\.quitada_at IS NULL/);
+      expect(res.json.mock.calls[0][0].data).toEqual([expect.objectContaining({
+        id: 31, botiquin: { id: 4, nombre: 'Carreras' }, asignacion_id: 501, textos: ['3 gasas'], solo_personal: false,
+        lineas: [expect.objectContaining({ nombre: 'Gasas', cantidad: 3, caducidad: '2028-05-31' })],
+        trabajo: expect.objectContaining({ id: 12 }), cerrado_por: 'Ana Pérez', descartado: false,
+      })]);
+    });
+
+    it('repuestos: los últimos marcados, con tope; estado raro, 400; sin filas no pide más', async () => {
+      query.mockResolvedValueOnce([[]]);
+      await ctrl.listBotiquines(mockReq({ user: GESTOR, query: { estado: 'repuesto' } }), mockRes(), mockNext());
+      expect(query.mock.calls[0][0]).toMatch(/ab\.repuesto_at IS NOT NULL/);
+      expect(query.mock.calls[0][0]).toMatch(/ORDER BY ab\.repuesto_at DESC/);
+      expect(query.mock.calls[0][0]).toMatch(/LIMIT 100/);
+      expect(query).toHaveBeenCalledTimes(1);
+      const res = mockRes();
+      await ctrl.listBotiquines(mockReq({ user: GESTOR, query: { estado: 'otro' } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(400);
+    });
+
+    it('«Repuesto» con la condición en el WHERE, audita y devuelve el contador (suma los botiquines)', async () => {
+      query.mockResolvedValueOnce([[{ id: 31, asignacion_id: 501, botiquin_id: 4, botiquin_nombre: 'Carreras', trabajo_id: 12, matricula: '1234ABC' }]])
+        .mockResolvedValueOnce([{ affectedRows: 1 }])
+        .mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ n: 1 }]]).mockResolvedValueOnce([[{ n: 0 }]]).mockResolvedValueOnce([[{ n: 2 }]]);
+      const res = mockRes();
+      await ctrl.marcarBotiquinRepuesto(mockReq({ user: GESTOR, params: { id: '31' } }), res, mockNext());
+      expect(query.mock.calls[1][0]).toMatch(/UPDATE asignacion_botiquines SET repuesto_at = \?.*repuesto_at IS NULL/s);
+      expect(query.mock.calls[1][1]).toEqual([expect.any(Date), 9, 0, 31]);
+      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'botiquin_repuesto', entityType: 'botiquin', entityId: 4 }));
+      expect(res.json.mock.calls[0][0].data).toEqual({ id: 31, repuesto: true, descartado: false, pendientes: 3 });
+      // No toca stock ni la marca de la asignación
+      expect(query.mock.calls.some(([sql]) => /botiquin_movimientos|UPDATE asignaciones_libres/.test(sql))).toBe(false);
+    });
+
+    it('descartar y deshacer usan sus acciones; sin gasto de botiquín, 404; id raro, 400', async () => {
+      const fila = [[{ id: 31, asignacion_id: 501, botiquin_id: 4, botiquin_nombre: 'Carreras', trabajo_id: 12, matricula: null }]];
+      query.mockResolvedValueOnce(fila).mockResolvedValueOnce([{ affectedRows: 1 }])
+        .mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ n: 0 }]]).mockResolvedValueOnce([[{ n: 0 }]]).mockResolvedValueOnce([[{ n: 0 }]]);
+      await ctrl.descartarBotiquin(mockReq({ user: GESTOR, params: { id: '31' } }), mockRes(), mockNext());
+      expect(query.mock.calls[1][1]).toEqual([expect.any(Date), 9, 1, 31]);
+      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'botiquin_descartado_reposicion' }));
+      query.mockReset(); logAudit.mockReset();
+      query.mockResolvedValueOnce(fila).mockResolvedValueOnce([{ affectedRows: 1 }])
+        .mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ n: 0 }]]).mockResolvedValueOnce([[{ n: 0 }]]).mockResolvedValueOnce([[{ n: 1 }]]);
+      await ctrl.desmarcarBotiquinRepuesto(mockReq({ user: GESTOR, params: { id: '31' } }), mockRes(), mockNext());
+      expect(query.mock.calls[1][0]).toMatch(/repuesto_at = NULL, repuesto_por = NULL, descartado = 0/);
+      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'botiquin_repuesto_deshecho' }));
+      query.mockReset();
+      query.mockResolvedValueOnce([[]]);
+      const res = mockRes();
+      await ctrl.marcarBotiquinRepuesto(mockReq({ user: GESTOR, params: { id: '99' } }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(404);
+      const res2 = mockRes();
+      await ctrl.marcarBotiquinRepuesto(mockReq({ user: GESTOR, params: { id: 'x' } }), res2, mockNext());
+      expect(res2.status).toHaveBeenCalledWith(400);
+    });
+
+    it('un segundo «Repuesto» (affectedRows 0) no audita', async () => {
+      query.mockResolvedValueOnce([[{ id: 31, asignacion_id: 501, botiquin_id: 4, botiquin_nombre: 'C', trabajo_id: 1, matricula: null }]])
+        .mockResolvedValueOnce([{ affectedRows: 0 }])
+        .mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ n: 0 }]]).mockResolvedValueOnce([[{ n: 0 }]]).mockResolvedValueOnce([[{ n: 0 }]]);
+      await ctrl.marcarBotiquinRepuesto(mockReq({ user: GESTOR, params: { id: '31' } }), mockRes(), mockNext());
+      expect(logAudit).not.toHaveBeenCalled();
+    });
+
+    it('el contador suma el gasto, las faltas y los botiquines pendientes', async () => {
+      query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ n: 4 }]]).mockResolvedValueOnce([[{ n: 2 }]]).mockResolvedValueOnce([[{ n: 5 }]]);
+      const res = mockRes();
+      await ctrl.pendientes(mockReq({ user: GESTOR }), res, mockNext());
+      expect(query.mock.calls[3][0]).toMatch(/asignacion_botiquines ab.*ab\.repuesto_at IS NULL/s);
+      expect(res.json.mock.calls[0][0].data).toEqual({ pendientes: 11 });
     });
   });
 });

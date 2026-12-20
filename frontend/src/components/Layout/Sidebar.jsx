@@ -187,6 +187,7 @@ export default function Sidebar({ isOpen, onClose }) {
             { to: '/postulantes', label: 'Postulantes', show: hasPermission(PERMISSIONS.VER_POSTULANTES) },
             { to: '/almacen',  label: 'Almacén',    show: veAlmacen,
               unidad: ['aviso', 'avisos'], contador: textoContador(avisosMedicacion) },
+            { to: '/botiquines', label: 'Botiquines', show: hasPermission(PERMISSIONS.GESTIONAR_BOTIQUINES) },
             { to: '/reposicion', label: 'Reposición', show: veReposicion,
               contador: textoContador(pendientesReposicion) },
             { to: '/admin',    label: 'Superadmin', show: isSuperAdmin() },

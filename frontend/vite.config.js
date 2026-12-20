@@ -113,7 +113,7 @@ export default defineConfig(({ mode }) => {
           // las facturas de mantenimiento). Lo mismo el PDF de
           // Informes (chunks `pdf-*`, ~800 kB con lo que jsPDF carga por su
           // cuenta): solo lo usa quien lo descarga.
-          globIgnores:  ['**/deteccion-*.js', '**/Facturas-*.js', '**/Postulantes-*.js', '**/Almacen-*.js', '**/Reposicion-*.js', '**/SubirFactura-*.js', '**/pdf-*.js', '**/pdf.worker*', '**/pdfInformeTecnico-*.js'],
+          globIgnores:  ['**/deteccion-*.js', '**/Facturas-*.js', '**/Postulantes-*.js', '**/Almacen-*.js', '**/Reposicion-*.js', '**/Botiquines-*.js', '**/BotiquinDetalle-*.js', '**/SubirFactura-*.js', '**/pdf-*.js', '**/pdf.worker*', '**/pdfInformeTecnico-*.js'],
         },
         devOptions: {
           enabled: true,   // habilitar SW en desarrollo para testing
