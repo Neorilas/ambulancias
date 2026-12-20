@@ -577,6 +577,14 @@ describe('presupuesto', () => {
       expect(cuenta.sql).toContain('(p.numero = ? AND p.anio = ?)');
       expect(cuenta.params.slice(-2)).toEqual([311, 2026]);
     });
+
+    it('una búsqueda que normaliza a documento vacío («-») no filtra por documento', async () => {
+      const { fuera } = montarBD({ 'COUNT(*) AS total FROM presupuestos': [[{ total: 0 }]] });
+      await llamar(ctrl.list, { query: { q: '-' } });
+      const cuenta = fuera.find(c => c.sql.includes('COUNT(*) AS total FROM presupuestos'));
+      expect(cuenta.sql).not.toContain('p.cliente_documento LIKE');
+      expect(cuenta.params).not.toContain('%%');
+    });
   });
 
   it('GET /:id devuelve el presupuesto con sus líneas', async () => {

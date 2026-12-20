@@ -25,11 +25,31 @@ router.use(authenticate);
 router.use(ocultarSinPermiso(PERMISSIONS.GESTIONAR_PRESUPUESTOS));
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
-const esFecha = (v) => FECHA.test(String(v)) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
+// Date.parse desborda (2026-02-31 → 3 de marzo): se compara el día que vuelve
+const esFecha = (v) => {
+  if (!FECHA.test(String(v))) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === String(v);
+};
 const opcionalTexto = (campo, max) =>
   body(campo).optional({ nullable: true }).isString().isLength({ max }).withMessage(`${campo}: máximo ${max} caracteres`);
 // Importe con 2 decimales como mucho (el JSON lo manda como número)
 const dosDecimales = (v) => Math.abs(Number(v) * 100 - Math.round(Number(v) * 100)) < 1e-6;
+
+// La ficha del cliente (PUT /clientes/:id): mismos límites que la copia del presupuesto
+const validarFichaCliente = [
+  body('tipo_documento').isIn(TIPOS_DOCUMENTO_CLIENTE).withMessage('Tipo de documento no válido'),
+  body('documento').isString().trim().notEmpty().isLength({ max: 40 }).withMessage('Falta el documento'),
+  body('documento_extranjero').optional().isBoolean({ strict: true }).withMessage('documento_extranjero debe ser true o false'),
+  body('razon_social').isString().trim().notEmpty().isLength({ max: 200 }).withMessage('Falta la razón social (máximo 200 caracteres)'),
+  opcionalTexto('direccion', 300),
+  opcionalTexto('web', 150),
+  opcionalTexto('contacto', 150),
+  opcionalTexto('cargo', 150),
+  body('email').optional({ nullable: true, checkFalsy: true }).isEmail().isLength({ max: 150 }).withMessage('El correo no es válido'),
+  opcionalTexto('telefono', 40),
+  opcionalTexto('notas', 500),
+];
 
 const validarCliente = [
   body('cliente_tipo_documento').isIn(TIPOS_DOCUMENTO_CLIENTE).withMessage('Tipo de documento no válido'),
@@ -83,7 +103,7 @@ router.put('/contadores/:anio', ctrl.putContador);
 router.get('/clientes', ctrl.listClientes);
 router.get('/clientes/documento/:doc', ctrl.clientePorDocumento);
 router.get('/clientes/:id', ctrl.getCliente);
-router.put('/clientes/:id', ctrl.updateCliente);
+router.put('/clientes/:id', validarFichaCliente, handleValidation, ctrl.updateCliente);
 
 router.get('/', ctrl.list);
 router.post('/', validarPresupuesto, handleValidation, ctrl.create);

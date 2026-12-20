@@ -157,8 +157,10 @@ async function list(req, res, next) {
       const sinPr = busca.replace(/^pr\s*/i, '');
       const comoNumero = /^(\d{1,7})(?:\/(\d{4}))?$/.exec(sinPr);
       const like = `%${escaparLike(busca)}%`;
-      let cond = `(p.cliente_nombre LIKE ? OR p.cliente_documento LIKE ? OR p.servicio LIKE ? OR p.lugar LIKE ?`;
-      params.push(like, `%${escaparLike(normalizarDocumento(busca))}%`, like, like);
+      // Un «-» o «.» normaliza a vacío: sin esto, LIKE '%%' sobre el documento lo trae todo
+      const doc = normalizarDocumento(busca);
+      let cond = `(p.cliente_nombre LIKE ? OR ${doc ? 'p.cliente_documento LIKE ? OR ' : ''}p.servicio LIKE ? OR p.lugar LIKE ?`;
+      params.push(like, ...(doc ? [`%${escaparLike(doc)}%`] : []), like, like);
       if (comoNumero) {
         cond += comoNumero[2] ? ' OR (p.numero = ? AND p.anio = ?)' : ' OR p.numero = ?';
         params.push(Number(comoNumero[1]));

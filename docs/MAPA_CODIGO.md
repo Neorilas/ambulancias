@@ -1916,6 +1916,9 @@ siembra con CIF y dirección a NULL). Importes en **céntimos** (enteros); el
 frontend los pasa a euros solo para pintar.
 
 **Reglas y trampas.**
+- **Validación antes de la BD** (`presupuestos.routes.js`): todo lo que MySQL rechazaría (fecha inexistente como 2026-02-31, texto más largo que la columna, tipo de documento fuera del ENUM) se para con 422, también en `PUT /clientes/:id` (`validarFichaCliente`); un 500 metería el texto del cliente en `error_logs`. `esFecha` compara el día que vuelve, porque `Date.parse` desborda en vez de fallar. Probado en `integration/presupuestos-validacion.test.js`.
+- **Búsqueda de la lista**: si `q` normaliza a documento vacío («-», «.»), no se filtra por documento (un `LIKE '%%'` lo traería todo).
+- **Validado en MySQL real (20-dic)**: tres altas simultáneas dan números seguidos sin repetir; tras borrar el último borrador el número no se reutiliza; `PUT /contadores` por debajo de `max_usado` da error.
 - **Número `PR n/aaaa`** (`numeroPresupuesto`): se da AL CREAR, también en borrador, con
   `INSERT … ON DUPLICATE KEY UPDATE ultimo = LAST_INSERT_ID(ultimo + 1), max_usado = GREATEST(max_usado, ultimo)`
   en la **misma transacción** que el alta (si el alta falla, no se gasta el número).
@@ -1956,7 +1959,7 @@ frontend los pasa a euros solo para pintar.
   ni teléfono; solo ids, números y los nombres de los campos tocados.
 - **Retención (2 meses):** tarea `retencion_presupuestos` (6 h, `programable`).
   Borra borradores y enviados con la validez pasada hace más de 2 meses y los
-  rechazados; **anonimiza** (vacía contacto, cargo, correo, teléfono, web) los
+  rechazados; **anonimiza** (vacía contacto, cargo, correo y teléfono; la web y la dirección se quedan) los
   aceptados; borra la ficha de un cliente sin presupuestos y anonimiza la que se
   quedó sin uso. Los datos viven aún en los backups hasta que caduquen (§6.5).
   Tandas de 500.
@@ -4514,7 +4517,7 @@ puede salir alguna fila de más, que es aceptable para un rastro. Las etiquetas
 están en `ACTION_LABEL` de `AdminPanel`. Un endpoint nuevo que enseñe
 ubicación, horas o datos personales de alguien debería llamarlo igual.
 
-**Presupuestos y clientes (v69, 2 meses).** La tarea `retencion_presupuestos` borra o anonimiza lo que lleva más de 2 meses sin uso: borradores, enviados con la validez pasada y rechazados se borran; los aceptados se anonimizan; la ficha sin presupuestos se borra y la que lleva tiempo sin uso se anonimiza. Anonimizar vacía contacto, cargo, correo, teléfono y web, no la razón social ni el documento. **Los backups conservan el dato hasta que caducan**, como con el resto de retenciones. Detalle y trampas: §2.16.
+**Presupuestos y clientes (v69, 2 meses).** La tarea `retencion_presupuestos` borra o anonimiza lo que lleva más de 2 meses sin uso: borradores, enviados con la validez pasada y rechazados se borran; los aceptados se anonimizan; la ficha sin presupuestos se borra y la que lleva tiempo sin uso se anonimiza. Anonimizar vacía contacto, cargo, correo y teléfono; la razón social, el documento, la dirección y la web se quedan (decisión del usuario). **Los backups conservan el dato hasta que caducan**, como con el resto de retenciones. Detalle y trampas: §2.16.
 
 
 ## 7. Feature flags
