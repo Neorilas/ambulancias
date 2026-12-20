@@ -362,6 +362,38 @@ async function startServer() {
       : 'Buzón de facturas: apagado (FACTURAS_BUZON_ACTIVO no es 1)');
   }
 
+  // Postulantes (§2.16). La anonimización a los 9 meses corre SIEMPRE (aunque
+  // el buzón esté apagado), al arrancar y cada 6 h. Alcanza a todos.
+  const postulantes = require('./src/services/postulantes.service');
+  const pasadaAnonimizarPostulantes = programable('anonimizacion_postulantes', () => postulantes.anonimizarVencidos(ahora()));
+  pasadaAnonimizarPostulantes();
+  setInterval(pasadaAnonimizarPostulantes, 6 * 60 * 60 * 1000);
+
+  // Buzón de RRHH (rrhh@vapss.net): UNA lectura al día, a las
+  // POSTULANTES_BUZON_HORA (7, hora de Madrid). Solo si está configurado. Al
+  // arrancar NO se lee salvo que la última pasada (guardada en BD) tenga más
+  // de 24 h o no exista: un deploy no dispara pasadas de más. Cada 10 min se
+  // mira si toca; el botón «Revisar ahora» de la pantalla lee cuando se quiera.
+  const buzonPostulantes = require('./src/services/buzonPostulantes.service');
+  if (buzonPostulantes.configurado()) {
+    const pasadaPostulantes = programable('buzon_postulantes', () => buzonPostulantes.revisarBuzon().then((r) => {
+      if (r.ok && r.importados) logger.info(`Buzón de postulantes: ${r.importados} nuevos`);
+      if (!r.ok) throw new Error(r.error || 'pasada del buzón fallida');
+    }));
+    setTimeout(async () => {
+      const u = await buzonPostulantes.ultimaPasadaAt();
+      if (!u || ahora() - u > 24 * 60 * 60 * 1000) pasadaPostulantes();
+    }, 2 * 60 * 1000);
+    setInterval(async () => {
+      if (buzonPostulantes.toca(await buzonPostulantes.ultimaPasadaAt())) pasadaPostulantes();
+    }, 10 * 60 * 1000);
+    logger.info(`Buzón de postulantes: ${buzonPostulantes.config().usuario}, una lectura al día a las ${buzonPostulantes.horaDeLectura()}:00 (Madrid)`);
+  } else {
+    logger.info(process.env.POSTULANTES_BUZON_ACTIVO === '1'
+      ? 'Buzón de postulantes: apagado (POSTULANTES_IMAP_USUARIO / POSTULANTES_IMAP_CONTRASENA sin definir)'
+      : 'Buzón de postulantes: apagado (POSTULANTES_BUZON_ACTIVO no es 1)');
+  }
+
   // Retención: borra las asignaciones cerradas hace más de N meses con sus
   // fotos. Apagada si RETENCION_ASIGNACIONES_MESES no está en el .env (ver
   // docs/BACKUPS.md §8: solo se enciende con el backup externo funcionando).

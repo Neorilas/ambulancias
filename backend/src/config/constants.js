@@ -55,6 +55,12 @@ module.exports = {
   TALLAS_ROPA: ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'],
   TIPOS_MOV_ROPA: ['entrada', 'entrega', 'devolucion', 'ajuste'],
 
+  // ---- Postulantes: los CV del buzón de RRHH (MAPA_CODIGO.md §2.16) ----
+  // Mismo orden que el ENUM de postulantes.estado (v71). Sin «contratado»:
+  // no se lleva ese control y la retención alcanza a todos.
+  POSTULANTE_ESTADOS: ['nuevo', 'interesante', 'descartado', 'contactado'],
+  POSTULANTES_RETENCION_MESES: 9,
+
   // ---- Tipos de imágenes de vehículo ----
   // ENUM completo de la columna `vehicle_images.tipo_imagen` (incluye 'niveles_liquidos' histórico)
   IMAGEN_TIPOS: [
@@ -259,6 +265,8 @@ module.exports = {
     CHAT_ADMINISTRACION:  'chat_administracion',
     REVISAR_FIN_EVENTO:   'revisar_fin_evento',
     TRABAJO_DE_CAMPO:     'trabajo_de_campo',
+    // v71: los CV del buzón de RRHH (solo administrador)
+    VER_POSTULANTES:      'ver_postulantes',
   },
 
   // Permisos que NO hacen «de mando» a quien los tiene: el personal de campo
