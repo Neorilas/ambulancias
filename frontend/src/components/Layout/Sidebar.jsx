@@ -178,19 +178,29 @@ export default function Sidebar({ isOpen, onClose }) {
           ],
         },
         {
-          label: 'Administración',
+          label: 'Oficina',
           items: [
-            { to: '/usuarios', label: 'Usuarios',   show: canManageUsers() },
-            { to: '/alertas',  label: 'Alertas',    show: hasPermission(PERMISSIONS.VER_ALERTAS) },
-            { to: '/informes', label: 'Informes',   show: hasPermission(PERMISSIONS.VER_INFORMES) },
-            { to: '/facturas', label: 'Facturas',   show: hasPermission(PERMISSIONS.VER_FACTURAS) },
             { to: '/presupuestos', label: 'Presupuestos', show: hasPermission(PERMISSIONS.GESTIONAR_PRESUPUESTOS) },
             { to: '/postulantes', label: 'Postulantes', show: hasPermission(PERMISSIONS.VER_POSTULANTES) },
+            { to: '/informes', label: 'Informes',   show: hasPermission(PERMISSIONS.VER_INFORMES) },
+            { to: '/facturas', label: 'Facturas',   show: hasPermission(PERMISSIONS.VER_FACTURAS) },
+          ],
+        },
+        {
+          label: 'Almacén',
+          items: [
             { to: '/almacen',  label: 'Almacén',    show: veAlmacen,
               unidad: ['aviso', 'avisos'], contador: textoContador(avisosMedicacion) },
             { to: '/botiquines', label: 'Botiquines', show: hasPermission(PERMISSIONS.GESTIONAR_BOTIQUINES) },
             { to: '/reposicion', label: 'Reposición', show: veReposicion,
               contador: textoContador(pendientesReposicion) },
+          ],
+        },
+        {
+          label: 'Administración',
+          items: [
+            { to: '/usuarios', label: 'Usuarios',   show: canManageUsers() },
+            { to: '/alertas',  label: 'Alertas',    show: hasPermission(PERMISSIONS.VER_ALERTAS) },
             { to: '/admin',    label: 'Superadmin', show: isSuperAdmin() },
           ],
         },
