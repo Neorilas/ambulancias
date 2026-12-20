@@ -20,6 +20,36 @@ import { cruzaDias, horarioDentro, etiquetaDia, textoTramos } from '../../utils/
 import { TRABAJO_TIPOS, TIPO_LABELS } from '../../utils/constants.js';
 
 /**
+ * «Del presupuesto PR …» (v70): lo que dice el presupuesto, como referencia para
+ * poner la salida y la vuelta a base, y lo contratado.
+ */
+function RecuadroPresupuesto({ referencia: r }) {
+  return (
+    <div className="rounded-lg border border-primary-200 bg-primary-50 px-3 py-2.5 text-sm space-y-1.5"
+      data-testid="recuadro-presupuesto">
+      <p className="font-medium text-neutral-900">Del presupuesto {r.numero}</p>
+      <p className="text-neutral-700">
+        {r.fechas ? `Servicio: ${r.fechas}` : 'Servicio sin fecha'}
+        {r.horario ? ` · ${r.horario}` : ''}
+      </p>
+      {r.varios_dias && (
+        <p className="text-xs text-warn-700" data-testid="aviso-varios-dias">
+          Es de varios días: pon la salida del primer día y la vuelta del último, y se abrirá el horario por días.
+        </p>
+      )}
+      <p className="text-xs text-neutral-500">
+        Pon la salida y la vuelta a base de la ambulancia: no son las horas del servicio.
+      </p>
+      {r.conceptos?.length > 0 && (
+        <ul className="list-disc pl-5 text-xs text-neutral-700 space-y-0.5">
+          {r.conceptos.map((c, i) => <li key={i}>{c}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/**
  * Alta y edición de un trabajo (v33, el trabajo padre).
  *
  * Se rellena el trabajo, quién lo coordina (1..N, v35) y su EQUIPO (la gente asignada al
@@ -32,8 +62,14 @@ import { TRABAJO_TIPOS, TIPO_LABELS } from '../../utils/constants.js';
  * PREVISTO (v41): un trabajo que entra a semanas vista se puede dar de alta
  * sin coordinador ni ambulancias. Pasa a programado solo, cuando tiene
  * coordinador y al menos una ambulancia (lo decide el backend).
+ *
+ * DESDE UN PRESUPUESTO (v70, solo en el alta): `inicial` trae los valores ya
+ * puestos (`trabajoDesdePresupuesto`) y `presupuesto` ({ id, referencia }) el
+ * recuadro «Del presupuesto» y el enlace que se guarda. La salida y la vuelta
+ * a base se dejan en blanco A PROPÓSITO: el servicio del presupuesto no es la
+ * salida de la ambulancia, y se piden a mano.
  */
-export default function TrabajoForm({ trabajo, onSaved, onClose }) {
+export default function TrabajoForm({ trabajo, onSaved, onClose, inicial, presupuesto }) {
   const isEdit = !!trabajo;
   const alta   = !isEdit;
   const { notify } = useNotification();
@@ -42,7 +78,7 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
   const [users,    setUsers]    = useState([]);
   const [saving,   setSaving]   = useState(false);
   const [errors,   setErrors]   = useState({});
-  const [form,     setForm]     = useState(() => formularioInicial(trabajo));
+  const [form,     setForm]     = useState(() => formularioInicial(trabajo, inicial));
   // Al cambiarle el fin a un trabajo, sus ambulancias abiertas que acababan
   // con él se mueven con él salvo que se desmarque (2026-10-19: alargado un
   // día, el día nuevo no llegaba a ninguna ambulancia)
@@ -148,7 +184,7 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
     setSaving(true);
     try {
       const payload = {
-        ...payloadTrabajo(form, { alta }),
+        ...payloadTrabajo(form, { alta, presupuestoId: alta ? presupuesto?.id : null }),
         ...(ofrecerMoverFin && moverFin ? { mover_fin_ambulancias: true } : {}),
       };
       const guardado = isEdit
@@ -209,6 +245,8 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
       }
     >
       <form onSubmit={handleSubmit} className="space-y-5">
+        {alta && presupuesto?.referencia && <RecuadroPresupuesto referencia={presupuesto.referencia} />}
+
         {/* Previsto (v41): en el alta lo elige quien lo crea; al editar uno
             previsto, se recuerda qué le falta para pasar a programado */}
         {alta ? (
@@ -373,7 +411,9 @@ export default function TrabajoForm({ trabajo, onSaved, onClose }) {
               último. Todas las ambulancias siguen este horario salvo que se les ponga uno propio.
             </p>
             <HorarioJornadas value={form.horario} onChange={setHorario}
-              fechaInicio={form.fecha_inicio} fechaFin={form.fecha_fin} error={errors.horario} />
+              fechaInicio={form.fecha_inicio} fechaFin={form.fecha_fin} error={errors.horario}
+              horasSugeridas={presupuesto && inicial?.evento_desde && inicial?.evento_hasta
+                ? { desde: inicial.evento_desde, hasta: inicial.evento_hasta } : undefined} />
           </div>
         )}
 

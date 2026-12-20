@@ -115,5 +115,8 @@ router.post('/:id/estado',
   body('estado').isIn(PRESUPUESTO_ESTADOS).withMessage('Estado no válido'),
   handleValidation, ctrl.cambiarEstado);
 router.post('/:id/duplicar', validarId, handleValidation, ctrl.duplicar);
+// Trabajos del presupuesto (v70)
+router.post('/:id/trabajos/:trabajoId', validarId, param('trabajoId').isInt({ min: 1 }), handleValidation, ctrl.vincularTrabajo);
+router.delete('/:id/trabajos/:trabajoId', validarId, param('trabajoId').isInt({ min: 1 }), handleValidation, ctrl.desvincularTrabajo);
 
 module.exports = router;

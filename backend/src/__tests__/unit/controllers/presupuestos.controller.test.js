@@ -528,6 +528,86 @@ describe('presupuesto', () => {
     });
   });
 
+  // v70: los trabajos que cuelgan del presupuesto
+  describe('trabajos del presupuesto (v70)', () => {
+    const TRABAJOS = [{ id: 3, identificador: 'TRB-2026-0003', nombre: 'Concierto', estado: 'previsto', fecha_inicio: new Date() }];
+
+    it('GET /:id los trae, sin los borrados', async () => {
+      const { fuera } = montarBD({ 'FROM trabajos': [TRABAJOS] });
+      const { res } = await llamar(ctrl.get, { params: { id: '50' } });
+      expect(res._json.data.trabajos).toEqual(TRABAJOS);
+      const q = sqlDe(fuera, 'FROM trabajos');
+      expect(q.sql).toContain('deleted_at IS NULL');
+      expect(q.params).toEqual([50]);
+    });
+
+    it('cambiar el estado de un aceptado con trabajos no los toca y los devuelve', async () => {
+      const { dentro } = montarBD({
+        'FROM trabajos': [TRABAJOS],
+        'FROM presupuestos p WHERE p.id = ?': [[{ id: 50, anio: ANIO, numero: 312, estado: 'aceptado', condiciones: [], emisor: {} }]],
+      });
+      const { res } = await llamar(ctrl.cambiarEstado, { params: { id: '50' }, body: { estado: 'borrador' } });
+      expect(res.statusCode).toBe(200);
+      expect(res._json.data.trabajos).toEqual(TRABAJOS);
+      expect(dentro.some(c => c.sql.includes('trabajos'))).toBe(false);
+    });
+
+    describe('vincular', () => {
+      const PRES = [[{ id: 50, anio: ANIO, numero: 312 }]];
+
+      it('un trabajo sin presupuesto se vincula y se audita (sin datos de contacto)', async () => {
+        const { dentro } = montarBD({
+          'SELECT id, anio, numero FROM presupuestos': PRES,
+          'SELECT id, identificador, presupuesto_id FROM trabajos': [[{ id: 3, identificador: 'TRB-2026-0003', presupuesto_id: null }]],
+          'FROM trabajos WHERE presupuesto_id': [TRABAJOS],
+        });
+        const { res } = await llamar(ctrl.vincularTrabajo, { params: { id: '50', trabajoId: '3' } });
+        expect(res.statusCode).toBe(200);
+        expect(sqlDe(dentro, 'UPDATE trabajos SET presupuesto_id = ? WHERE id = ?').params).toEqual([50, 3]);
+        expect(auditorias('vincular_trabajo_presupuesto')[0].details)
+          .toEqual({ numero: `PR 312/${ANIO}`, trabajo_id: 3, trabajo: 'TRB-2026-0003' });
+      });
+
+      it('si el trabajo ya tiene presupuesto, 409 y no escribe', async () => {
+        const { dentro } = montarBD({
+          'SELECT id, anio, numero FROM presupuestos': PRES,
+          'SELECT id, identificador, presupuesto_id FROM trabajos': [[{ id: 3, identificador: 'TRB-2026-0003', presupuesto_id: 9 }]],
+        });
+        const { res } = await llamar(ctrl.vincularTrabajo, { params: { id: '50', trabajoId: '3' } });
+        expect(res.statusCode).toBe(409);
+        expect(dentro.some(c => c.sql.startsWith('UPDATE trabajos'))).toBe(false);
+        expect(auditorias('vincular_trabajo_presupuesto')).toHaveLength(0);
+      });
+
+      it('presupuesto o trabajo que no existen → 404', async () => {
+        montarBD({ 'SELECT id, anio, numero FROM presupuestos': [[]] });
+        expect((await llamar(ctrl.vincularTrabajo, { params: { id: '50', trabajoId: '3' } })).res.statusCode).toBe(404);
+        montarBD({ 'SELECT id, anio, numero FROM presupuestos': PRES, 'SELECT id, identificador, presupuesto_id FROM trabajos': [[]] });
+        expect((await llamar(ctrl.vincularTrabajo, { params: { id: '50', trabajoId: '3' } })).res.statusCode).toBe(404);
+      });
+    });
+
+    describe('desvincular', () => {
+      it('pone presupuesto_id a NULL y lo audita', async () => {
+        const { dentro } = montarBD({
+          'SELECT id, identificador FROM trabajos': [[{ id: 3, identificador: 'TRB-2026-0003' }]],
+          'FROM trabajos WHERE presupuesto_id': [[]],
+        });
+        const { res } = await llamar(ctrl.desvincularTrabajo, { params: { id: '50', trabajoId: '3' } });
+        expect(res.statusCode).toBe(200);
+        expect(sqlDe(dentro, 'SET presupuesto_id = NULL').params).toEqual([3]);
+        expect(auditorias('desvincular_trabajo_presupuesto')[0].details).toEqual({ trabajo_id: 3, trabajo: 'TRB-2026-0003' });
+      });
+
+      it('un trabajo que no es de ese presupuesto → 404', async () => {
+        const { dentro } = montarBD({ 'SELECT id, identificador FROM trabajos': [[]] });
+        const { res } = await llamar(ctrl.desvincularTrabajo, { params: { id: '50', trabajoId: '3' } });
+        expect(res.statusCode).toBe(404);
+        expect(dentro.some(c => c.sql.startsWith('UPDATE trabajos'))).toBe(false);
+      });
+    });
+  });
+
   describe('listado', () => {
     it('devuelve filas, total, años y la numeración, y calcula el estado efectivo en SQL con la fecha de hoy', async () => {
       const { fuera } = montarBD({

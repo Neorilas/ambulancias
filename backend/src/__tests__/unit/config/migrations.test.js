@@ -13,7 +13,7 @@ const COLUMNAS_V58 = ['users.ultimo_acceso_at', 'users.baja_at', 'users.aviso_an
                       'asignaciones_libres.tramo_de', 'trabajos.trabajo_padre_id',
                       'asignaciones_libres.comprobaciones_fin', 'users.avisos_chat_todos',
                       'medicacion_ubicaciones.nombre', 'trabajos.coordinador_como_conductor',
-                      'medicamentos.es_suero',
+                      'medicamentos.es_suero', 'trabajos.presupuesto_id',
                       // v68 corre la última
                       'material_movimientos.botiquin_id', 'asignacion_gasto_tandas.botiquin_id'];
 /** Las columnas de v37, para los tests de «no repite» que la ejecutan de paso. */
@@ -33,7 +33,7 @@ const COLUMNAS_V42 = ['trabajos.evento_inicio', 'trabajos.evento_fin', ...COLUMN
 const COLUMNAS_V57 = ['users.ultimo_acceso_at', 'refresh_tokens.rotado_a',
                       // v63 y v64 corren detrás de todas; para los «no repite» van aquí
                       'users.avisos_chat_todos', 'medicacion_ubicaciones.nombre',
-                      'trabajos.coordinador_como_conductor', 'medicamentos.es_suero',
+                      'trabajos.coordinador_como_conductor', 'medicamentos.es_suero', 'trabajos.presupuesto_id',
                       'material_movimientos.botiquin_id', 'asignacion_gasto_tandas.botiquin_id'];
 const COLUMNAS_V37 = ['vehicles.km_proximo_mantenimiento', 'vehicle_revisiones.km', 'vehicle_revisiones.km_proximo',
                       // v38, v39 y v42 corren detrás; para los «no repite» van con ellas
@@ -972,7 +972,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v36_facturas_mantenimiento', 'v37_mantenimiento_km', 'v38_aviso_mantenimiento_km', 'v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v36_facturas_mantenimiento', 'v37_mantenimiento_km', 'v38_aviso_mantenimiento_km', 'v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     const vehiculo = ejecutadas.find(q => q.includes('ADD COLUMN vehicle_id'));
     expect(vehiculo).toContain('ALTER TABLE facturas');
     expect(vehiculo).toContain('NULL DEFAULT NULL');
@@ -997,7 +997,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v37_mantenimiento_km', 'v38_aviso_mantenimiento_km', 'v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v37_mantenimiento_km', 'v38_aviso_mantenimiento_km', 'v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     const veh = ejecutadas.find(q => q.includes('ADD COLUMN km_proximo_mantenimiento'));
     expect(veh).toContain('ALTER TABLE vehicles');
     expect(veh).toContain('INT UNSIGNED NULL DEFAULT NULL');
@@ -1030,7 +1030,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v38_aviso_mantenimiento_km', 'v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v38_aviso_mantenimiento_km', 'v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     const col = ejecutadas.find(q => q.includes('ADD COLUMN aviso_mantenimiento_km'));
     expect(col).toContain('ALTER TABLE vehicles');
     expect(col).toContain('INT UNSIGNED NULL DEFAULT NULL');
@@ -1052,7 +1052,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v39_jornadas', 'v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     const plantilla = ejecutadas.find(q => q.includes('CREATE TABLE IF NOT EXISTS trabajo_jornadas'));
     expect(plantilla).toContain('REFERENCES trabajos(id) ON DELETE CASCADE');
     const jornadas = ejecutadas.find(q => q.includes('CREATE TABLE IF NOT EXISTS asignacion_jornadas'));
@@ -1080,7 +1080,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     expect(ejecutadas).toContain('DROP VIEW IF EXISTS v_users_roles');
     expect(ejecutadas).toContain('DROP VIEW IF EXISTS v_trabajos_activos');
     const reparto = ejecutadas.findIndex(q => q.includes('DELETE rp FROM role_permissions'));
@@ -1138,7 +1138,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v40_limpieza_esquema', 'v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     expect(ejecutadas).toContain('DROP VIEW IF EXISTS v_trabajos_activos');
     expect(ejecutadas.some(q => q.includes("DELETE FROM permissions WHERE nombre = 'access_admin'"))).toBe(true);
   });
@@ -1156,7 +1156,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v41_trabajo_previsto', 'v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     const estado = ejecutadas.find(q => q.includes('MODIFY COLUMN estado'));
     expect(estado).toContain('ALTER TABLE trabajos');
     for (const e of ['previsto', 'programado', 'activo', 'pendiente_cierre', 'finalizado', 'finalizado_anticipado']) {
@@ -1182,7 +1182,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v42_trabajo_evento', 'v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     for (const c of ['evento_inicio', 'evento_fin']) {
       const col = ejecutadas.find(q => q.includes(`ADD COLUMN ${c}`));
       expect(col).toContain('ALTER TABLE trabajos');
@@ -1210,7 +1210,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v43_asignacion_solo_personal', 'v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     const col = ejecutadas.find(q => q.includes('ADD COLUMN solo_personal'));
     expect(col).toContain('ALTER TABLE asignaciones_libres');
     expect(col).toContain('NOT NULL DEFAULT 0');
@@ -1234,7 +1234,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v44_almacen', 'v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     const productos = ejecutadas.find(q => q.includes('CREATE TABLE IF NOT EXISTS material_productos'));
     expect(productos).toContain("ENUM('producto','medicacion')");
     expect(productos).toContain('UNIQUE KEY uq_material_producto_origen (codigo_origen)');
@@ -1257,7 +1257,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v45_asignacion_material', 'v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     const tabla = ejecutadas.find(q => q.includes('CREATE TABLE IF NOT EXISTS asignacion_material'));
     expect(tabla).toMatch(/cantidad\s+INT UNSIGNED NOT NULL/);
     expect(tabla).toContain('REFERENCES asignaciones_libres (id) ON DELETE CASCADE');
@@ -1269,7 +1269,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v47_aviso_cierre_trabajo', 'v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     const col = ejecutadas.find(q => q.includes('ADD COLUMN aviso_cierre_olvidado_at'));
     expect(col).toContain('ALTER TABLE trabajos');
     const marca = updates.find(u => u.sql.includes('SET aviso_cierre_olvidado_at = ?'));
@@ -1302,7 +1302,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v48_reposicion_material', 'v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     expect(ejecutadas.some(q => q.includes('ADD COLUMN gasto_material'))).toBe(true);
     expect(ejecutadas.some(q => q.includes('ADD INDEX idx_asig_reposicion'))).toBe(true);
     const marcas = updates.filter(u => u.sql.includes('SET gasto_material = ?'))
@@ -1331,7 +1331,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v49_trabajo_tipos_botiquin_logistica', 'v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     const tipo = ejecutadas.find(q => q.includes('MODIFY COLUMN tipo'));
     expect(tipo).toContain('ALTER TABLE trabajos');
     for (const t of ['traslado', 'cobertura_evento', 'botiquin', 'logistica_nave', 'otro']) {
@@ -1356,7 +1356,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v50_revision_material', 'v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     const prods = ejecutadas.find(q => q.includes('CREATE TABLE IF NOT EXISTS revision_material_productos'));
     expect(prods).toContain('UNIQUE KEY uq_rev_mat_nombre');
     const cab = ejecutadas.find(q => q.includes('CREATE TABLE IF NOT EXISTS asignacion_revisiones_material'));
@@ -1388,7 +1388,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v51_revision_material_repuesto', 'v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     expect(ejecutadas.some(q => q.includes('ADD COLUMN repuesto_at DATETIME'))).toBe(true);
     const por = ejecutadas.find(q => q.includes('ADD COLUMN repuesto_por'));
     expect(por).toContain('FOREIGN KEY (repuesto_por)');
@@ -1414,7 +1414,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v52_tareas_programadas', 'v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     const tabla = ejecutadas.find(q => q.includes('tareas_programadas ('));
     expect(tabla).toContain('CREATE TABLE IF NOT EXISTS tareas_programadas');
     expect(tabla).toContain('PRIMARY KEY (nombre)');
@@ -1429,7 +1429,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     const { aplicadas, fallida } = await runMigrations();
 
     expect(fallida).toBeNull();
-    expect(aplicadas).toEqual(['v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+    expect(aplicadas).toEqual(['v53_chat', 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     const conv = ejecutadas.find(q => q.includes('CREATE TABLE IF NOT EXISTS chat_conversaciones'));
     expect(conv).toContain('UNIQUE KEY uq_chat_trabajo (trabajo_id)');
     expect(conv).toContain('UNIQUE KEY uq_chat_empleado (empleado_id)');
@@ -1465,7 +1465,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
       const { aplicadas, fallida } = await runMigrations();
 
       expect(fallida).toBeNull();
-      expect(aplicadas).toEqual(['v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+      expect(aplicadas).toEqual(['v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
       expect(ledger).toContain('v55_permisos_bd');
       expect(NUEVOS).toHaveLength(13);
       const altas = llamadas().filter(c => c.sql.startsWith('INSERT IGNORE INTO permissions') && NUEVOS.includes(c.params[0]));
@@ -1559,7 +1559,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
       const { aplicadas, fallida } = await runMigrations(TODAS_LAS_MIGRACIONES);
 
       expect(fallida).toBeNull();
-      expect(aplicadas).toEqual(['v54_retirar_v25', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+      expect(aplicadas).toEqual(['v54_retirar_v25', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
       expect(ledger).toContain('v54_retirar_v25');
       const ddl = ejecutadas.filter(q => /^(DROP|ALTER)/.test(q));
       const pos = (frag) => ddl.findIndex(q => q.includes(frag));
@@ -1606,7 +1606,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     });
 
     it('ya retirado (sin tablas ni columnas) se apunta sin ningún DROP ni ALTER', async () => {
-      const { ejecutadas, ledger } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes'] });
+      const { ejecutadas, ledger } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v57_sesiones_accesos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes'] });
       const { aplicadas, fallida } = await runMigrations(TODAS_LAS_MIGRACIONES);
 
       expect(fallida).toBeNull();
@@ -1620,7 +1620,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
   // ── v57: sesiones robadas y último acceso ─────────────────
   describe('v57_sesiones_accesos', () => {
     it('añade users.ultimo_acceso_at y refresh_tokens.rotado_a, opcionales', async () => {
-      const { ejecutadas } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes'] });
+      const { ejecutadas } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes'] });
       const { aplicadas, fallida } = await runMigrations();
 
       expect(fallida).toBeNull();
@@ -1634,7 +1634,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     });
 
     it('no repite las columnas si ya existen', async () => {
-      const { ejecutadas } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes'], columnas: COLUMNAS_V57 });
+      const { ejecutadas } = mockDb({ aplicadas: [...hasta('v53_chat'), 'v54_retirar_v25', 'v55_permisos_bd', 'v56_retirar_flags_decididos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes'], columnas: COLUMNAS_V57 });
       const { fallida } = await runMigrations();
 
       expect(fallida).toBeNull();
@@ -1653,7 +1653,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
       const { aplicadas, fallida } = await runMigrations(TODAS_LAS_MIGRACIONES);
 
       expect(fallida).toBeNull();
-      expect(aplicadas).toEqual(['v56_retirar_flags_decididos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+      expect(aplicadas).toEqual(['v56_retirar_flags_decididos', 'v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
       expect(ledger).toContain('v56_retirar_flags_decididos');
       const borrado = query.mock.calls.find(([sql]) => String(sql).includes('DELETE FROM app_features'));
       expect(borrado).toBeDefined();
@@ -1671,7 +1671,7 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
       const { aplicadas, fallida } = await runMigrations();
 
       expect(fallida).toBeNull();
-      expect(aplicadas).toEqual(['v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+      expect(aplicadas).toEqual(['v58_anonimizacion', 'v59_reposicion_descartar', 'v60_medicacion', 'v61_trabajos_encadenados', 'v62_comprobaciones_fin', 'v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
       for (const col of ['ultimo_acceso_at', 'baja_at', 'aviso_anonimizar_at', 'conservar_hasta', 'anonimizado_at']) {
         expect(ejecutadas).toContain(`ALTER TABLE users ADD COLUMN ${col} DATETIME NULL`);
       }
@@ -1792,14 +1792,14 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
       const { ejecutadas } = mockDb({ aplicadas: previas() });
       const { aplicadas, fallida } = await runMigrations();
       expect(fallida).toBeNull();
-      expect(aplicadas).toEqual(['v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
+      expect(aplicadas).toEqual(['v63_avisos_chat_todos', 'v64_ampularios', 'v65_coordinador_como_conductor', 'v66_ropa', 'v67_gasto_durante_servicio', 'v68_botiquines', 'v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
       const col = ejecutadas.find(q => q.includes('ADD COLUMN avisos_chat_todos'));
       expect(col).toContain('TINYINT(1) NOT NULL DEFAULT 0');
       expect(ejecutadas).toContain("UPDATE users SET avisos_chat_todos = 1 WHERE username = 'fjtamayo'");
     });
 
     it('con la columna ya creada no la repite ni vuelve a encender el flag', async () => {
-      const { ejecutadas } = mockDb({ aplicadas: previas(), columnas: ['users.avisos_chat_todos', 'medicacion_ubicaciones.nombre', 'trabajos.coordinador_como_conductor', 'medicamentos.es_suero', 'material_movimientos.botiquin_id', 'asignacion_gasto_tandas.botiquin_id'] });
+      const { ejecutadas } = mockDb({ aplicadas: previas(), columnas: ['users.avisos_chat_todos', 'medicacion_ubicaciones.nombre', 'trabajos.coordinador_como_conductor', 'medicamentos.es_suero', 'trabajos.presupuesto_id', 'material_movimientos.botiquin_id', 'asignacion_gasto_tandas.botiquin_id'] });
       const { fallida } = await runMigrations();
       expect(fallida).toBeNull();
       expect(ejecutadas.some(q => q.includes('avisos_chat_todos = 1'))).toBe(false);
@@ -1980,14 +1980,36 @@ describe('v16_horas_a_utc · filas a caballo del corte', () => {
     });
   });
 
-  // ── v71: postulantes (mapa §2.16). v69 es Presupuestos y la v70 está reservada a su fase 2 ──
+  // ── v70: el trabajo enlazado a su presupuesto (mapa §2.17, fase 2) ──
+  describe('v70_trabajos_presupuesto', () => {
+    const previas = () => TODAS.filter(n => n !== 'v70_trabajos_presupuesto');
+
+    it('añade trabajos.presupuesto_id con índice y FK ON DELETE SET NULL', async () => {
+      const { ejecutadas } = mockDb({ aplicadas: previas() });
+      const { aplicadas, fallida } = await runMigrations();
+      expect(fallida).toBeNull();
+      expect(aplicadas).toEqual(['v70_trabajos_presupuesto']);
+      const q = ejecutadas.find(s => s.includes('ADD COLUMN presupuesto_id'));
+      expect(q).toContain('INT UNSIGNED NULL DEFAULT NULL');
+      expect(q).toContain('idx_trabajo_presupuesto');
+      expect(q).toContain('REFERENCES presupuestos (id) ON DELETE SET NULL');
+    });
+
+    it('con la columna ya creada no la repite', async () => {
+      const { ejecutadas } = mockDb({ aplicadas: previas(), columnas: ['trabajos.presupuesto_id'] });
+      const { fallida } = await runMigrations();
+      expect(fallida).toBeNull();
+      expect(ejecutadas.some(s => s.includes('ADD COLUMN presupuesto_id'))).toBe(false);
+    });
+  });
+
+  // ── v71: postulantes (mapa §2.16). Va tras la v69 y la v70 ──
   describe('v71_postulantes', () => {
     const previas = () => TODAS.filter(n => n !== 'v71_postulantes');
     const llamadas = () => query.mock.calls.map(([sql, params]) => ({ sql, params: params || [] }));
 
-    it('va tras la v69 (presupuestos), con la v70 reservada a su fase 2', () => {
-      expect(TODAS.slice(-3)).toEqual(['v68_botiquines', 'v69_presupuestos', 'v71_postulantes']);
-      expect(TODAS.some(n => /^v70_/.test(n))).toBe(false);
+    it('va tras la v69 (presupuestos) y la v70 (su fase 2)', () => {
+      expect(TODAS.slice(-3)).toEqual(['v69_presupuestos', 'v70_trabajos_presupuesto', 'v71_postulantes']);
     });
 
     it('crea las tres tablas con el UNIQUE del Message-ID, el ENUM de estados sin «contratado» y el adjunto en BLOB', async () => {

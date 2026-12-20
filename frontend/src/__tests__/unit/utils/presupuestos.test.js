@@ -4,6 +4,7 @@ import {
   errorDocumento, etiquetaDocumento, leerImporte, fmtEuros, fmtFechaIso, estadoEfectivo, nombreFicheroPdf,
   avisoNumeracion, faltanDatosEmpresa, lineaVacia, formularioInicial, payloadPresupuesto, totalesFormulario,
   validarPresupuesto, presupuestoDesdeFormulario, documentoPresupuesto, emisorDeAjustes, fmtIban,
+  leerHorarioTexto, trabajoDesdePresupuesto,
 } from '../../../utils/presupuestos.js';
 
 const AJUSTES = {
@@ -341,5 +342,85 @@ describe('documentoPresupuesto: lo que pintan la vista y el PDF', () => {
     expect(p.valido_hasta).toBe('');
     expect(p.validez_dias).toBe(7);
     expect(p.anio).toBeNull();
+  });
+});
+
+// ── Del presupuesto aceptado al trabajo (v70) ──
+describe('leerHorarioTexto', () => {
+  it.each([
+    ['16:30 – 21:30', '16:30', '21:30'],
+    ['16:30-21:30', '16:30', '21:30'],
+    ['16.30 a 21.30', '16:30', '21:30'],
+    ['de 16:30 a 21:30', '16:30', '21:30'],
+    ['8:05 - 9:00 h', '08:05', '09:00'],
+    ['00:00 — 23:59', '00:00', '23:59'],
+  ])('%s', (texto, desde, hasta) => {
+    expect(leerHorarioTexto(texto)).toEqual({ desde, hasta });
+  });
+
+  it.each(['', null, undefined, 'por la tarde', '16:30', '16 a 21', '24:00 - 25:00', '16:60 - 17:00', '16:30 - 21:75'])(
+    'no se entiende: %s', (texto) => {
+      expect(leerHorarioTexto(texto)).toBeNull();
+    });
+});
+
+describe('trabajoDesdePresupuesto', () => {
+  const P = {
+    id: 9, numero: 312, anio: 2026, cliente_nombre: 'Corotana Commercial Ltd',
+    cliente_contacto: 'Reba Minett', cliente_email: 'secreto@cliente.com', cliente_telefono: '+44 7838 641771',
+    servicio: 'Preventivo Oasiz', lugar: 'Oasiz Madrid', servicio_fecha: '2027-02-13', servicio_fecha_fin: null,
+    servicio_horario: '16:30 – 21:30', descripcion: 'Cobertura del festival',
+    lineas: [
+      { concepto: 'Ambulancia UVI móvil como SVB', detalle: 'Dotación: 2 TES', unidades: '1.00', horas: '5.00', importe: '400.00' },
+      { concepto: 'Vehículo de coordinación', detalle: null, unidades: '3.00', importe: '300.00' },
+      { concepto: 'Servicio global', detalle: 'línea 1\nlínea 2', unidades: null, importe: '99.00' },
+    ],
+  };
+
+  it('rellena nombre, tipo, ubicación, previsto y las horas del evento; la salida y la vuelta, vacías', () => {
+    const { inicial } = trabajoDesdePresupuesto(P);
+    expect(inicial).toMatchObject({
+      nombre: 'Preventivo Oasiz', tipo: 'cobertura_evento', ubicacion: 'Oasiz Madrid', previsto: true,
+      evento_desde: '16:30', evento_hasta: '21:30',
+    });
+    expect(inicial).not.toHaveProperty('fecha_inicio');
+    expect(inicial).not.toHaveProperty('fecha_fin');
+  });
+
+  it('la descripción lleva el texto, el número, la razón social y los conceptos; nunca contacto ni importes', () => {
+    const { inicial } = trabajoDesdePresupuesto(P);
+    expect(inicial.descripcion).toBe([
+      'Cobertura del festival', '',
+      'Presupuesto PR 312/2026 · Corotana Commercial Ltd',
+      '- 1 × Ambulancia UVI móvil como SVB — Dotación: 2 TES',
+      '- 3 × Vehículo de coordinación',
+      '- Servicio global — línea 1 línea 2',
+    ].join('\n'));
+    for (const prohibido of ['Reba', 'secreto@', '7838', '400', '300', '99']) {
+      expect(inicial.descripcion).not.toContain(prohibido);
+    }
+  });
+
+  it('sin servicio usa la razón social; sin descripción empieza por «Presupuesto»; horario ilegible → sin horas', () => {
+    const { inicial } = trabajoDesdePresupuesto({ ...P, servicio: '', descripcion: '', servicio_horario: 'por la tarde', lineas: [] });
+    expect(inicial.nombre).toBe('Corotana Commercial Ltd');
+    expect(inicial.descripcion).toBe('Presupuesto PR 312/2026 · Corotana Commercial Ltd');
+    expect(inicial).toMatchObject({ evento_desde: '', evento_hasta: '' });
+  });
+
+  it('la referencia: número, fecha, horario, conceptos; un día o varios', () => {
+    expect(trabajoDesdePresupuesto(P).referencia).toEqual({
+      numero: 'PR 312/2026', fechas: '13/02/2027', horario: '16:30 – 21:30', varios_dias: false,
+      conceptos: ['1 × Ambulancia UVI móvil como SVB — Dotación: 2 TES', '3 × Vehículo de coordinación', 'Servicio global — línea 1 línea 2'],
+    });
+    const varios = trabajoDesdePresupuesto({ ...P, servicio_fecha_fin: '2027-02-15' }).referencia;
+    expect(varios).toMatchObject({ fechas: '13/02 – 15/02/2027', varios_dias: true });
+    expect(trabajoDesdePresupuesto({ ...P, servicio_fecha: null }).referencia.fechas).toBe('');
+  });
+
+  it('una descripción enorme se recorta al tope del trabajo (5000)', () => {
+    const { inicial } = trabajoDesdePresupuesto({ ...P, descripcion: 'x'.repeat(5000) });
+    expect(inicial.descripcion).toHaveLength(5000);
+    expect(inicial.descripcion.endsWith('…')).toBe(true);
   });
 });

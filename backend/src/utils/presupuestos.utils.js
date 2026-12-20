@@ -116,7 +116,23 @@ function etiquetaDocumento(tipo, documento) {
   return /^[XYZ]/.test(normalizarDocumento(documento)) ? 'NIE' : 'DNI';
 }
 
+/**
+ * El horario del servicio escrito a mano → `{ desde, hasta }` en 'HH:mm', o null si
+ * no se entiende. Acepta «16:30 – 21:30», «16:30-21:30», «16.30 a 21.30» y
+ * «de 16:30 a 21:30». Horas de 00 a 23, minutos de 00 a 59. Pasa al trabajo como
+ * horas del evento (v70, §2.17).
+ */
+function leerHorarioTexto(texto) {
+  const m = /^\s*(?:de\s+)?(\d{1,2})[:.](\d{2})\s*(?:–|—|-|a|hasta)\s*(\d{1,2})[:.](\d{2})\s*(?:h|hs|horas)?\s*$/i
+    .exec(String(texto ?? ''));
+  if (!m) return null;
+  const [h1, m1, h2, m2] = [m[1], m[2], m[3], m[4]].map(Number);
+  if (h1 > 23 || h2 > 23 || m1 > 59 || m2 > 59) return null;
+  const hm = (h, mi) => `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+  return { desde: hm(h1, m1), hasta: hm(h2, m2) };
+}
+
 module.exports = {
   aCentimos, deCentimos, totalesPresupuesto, numeroPresupuesto, sumarDiasIso,
-  aniosContadorEditables, normalizarDocumento, errorDocumento, etiquetaDocumento,
+  aniosContadorEditables, normalizarDocumento, errorDocumento, etiquetaDocumento, leerHorarioTexto,
 };

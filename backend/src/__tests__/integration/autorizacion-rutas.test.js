@@ -211,6 +211,8 @@ const ACCESO = {
   'DELETE /presupuestos/:id':          ['oculta'],
   'POST /presupuestos/:id/estado':     ['oculta'],
   'POST /presupuestos/:id/duplicar':   ['oculta'],
+  'POST /presupuestos/:id/trabajos/:trabajoId':   ['oculta'],
+  'DELETE /presupuestos/:id/trabajos/:trabajoId': ['oculta'],
   'GET /reposicion/':                  ['oculta_gestion'],
   'GET /reposicion/pendientes':        ['oculta_gestion'],
   'GET /reposicion/faltas':            ['oculta_gestion'],

@@ -2794,6 +2794,21 @@ const TODAS_LAS_MIGRACIONES = [
       }
     },
   },
+  // Presupuestos, fase 2 (§2.17): el trabajo que nace de un presupuesto aceptado
+  // guarda su enlace. Solo la ve la administración (lo recorta el controlador).
+  // Va entre la v69 y la v71: el runner aplica por nombre, el orden del array no importa.
+  {
+    version: 70,
+    name: 'v70_trabajos_presupuesto',
+    description: 'trabajos.presupuesto_id: enlace del trabajo con el presupuesto que lo originó',
+    async run() {
+      await ensureColumn('trabajos', 'presupuesto_id',
+        `ALTER TABLE trabajos
+           ADD COLUMN presupuesto_id INT UNSIGNED NULL DEFAULT NULL,
+           ADD INDEX idx_trabajo_presupuesto (presupuesto_id),
+           ADD CONSTRAINT fk_trabajo_presupuesto FOREIGN KEY (presupuesto_id) REFERENCES presupuestos (id) ON DELETE SET NULL`);
+    },
+  },
   // Postulantes (§2.16): los CV que llegan a rrhh@ se copian a la BD (cuerpo y
   // adjuntos en MEDIUMBLOB, nunca en uploads/) y se anonimizan a los 9 meses.
   // Estas tres tablas quedan FUERA del backup de Drive (scripts/backup).

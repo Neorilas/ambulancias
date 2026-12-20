@@ -6,12 +6,25 @@ vi.mock('../../../services/presupuestos.service.js', () => ({
   presupuestosService: {
     ajustes: vi.fn(), contadores: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), estado: vi.fn(), duplicar: vi.fn(),
     remove: vi.fn(), cliente: vi.fn(), clientes: vi.fn(), clientePorDocumento: vi.fn(), guardarAjustes: vi.fn(), fijarContador: vi.fn(),
+    vincularTrabajo: vi.fn(), desvincularTrabajo: vi.fn(),
   },
+}));
+vi.mock('../../../services/trabajos.service.js', () => ({ trabajosService: { list: vi.fn() } }));
+// El formulario tiene sus propios tests (TrabajoForm.presupuesto): aquí solo importa con qué se abre
+vi.mock('../../../pages/trabajos/TrabajoForm.jsx', () => ({
+  default: ({ inicial, presupuesto, onSaved, onClose }) => (
+    <div data-testid="form-trabajo">
+      <p>nuevo trabajo: {inicial.nombre} · {presupuesto.id} · {presupuesto.referencia.numero}</p>
+      <button onClick={() => onSaved({ id: 77 })}>guardar el trabajo</button>
+      <button onClick={onClose}>cerrar el formulario</button>
+    </div>
+  ),
 }));
 vi.mock('../../../utils/pdfPresupuesto.js', () => ({ descargarPdfPresupuesto: vi.fn() }));
 
 import { presupuestosService as s } from '../../../services/presupuestos.service.js';
 import { descargarPdfPresupuesto } from '../../../utils/pdfPresupuesto.js';
+import { trabajosService } from '../../../services/trabajos.service.js';
 import PresupuestoEditor from '../../../pages/presupuestos/PresupuestoEditor.jsx';
 import { montar } from '../../helpers/montar.jsx';
 
@@ -52,7 +65,9 @@ describe('PresupuestoEditor: alta', () => {
     s.clientePorDocumento.mockResolvedValue(null);
   });
 
-  it('crea el presupuesto, pasa a su ruta y enseña el número', async () => {
+  // El primero de la suite paga el arranque en frío del editor (que ahora lleva TrabajoForm): con la
+  // cobertura y la máquina cargada pasaba de los 5 s
+  it('crea el presupuesto, pasa a su ruta y enseña el número', { timeout: 30000 }, async () => {
     s.create.mockResolvedValue(GUARDADO());
     s.get.mockResolvedValue(GUARDADO());
     verEditor('/presupuestos/nuevo');
@@ -235,5 +250,192 @@ describe('PresupuestoEditor: presupuesto guardado', () => {
     const ev = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(true);
+  });
+});
+
+// ── Fase 2: del presupuesto aceptado al trabajo (v70) ──
+describe('PresupuestoEditor: trabajos del presupuesto', () => {
+  const ACEPTADO = (o = {}) => GUARDADO({
+    estado: 'aceptado', estado_efectivo: 'aceptado', lugar: 'Oasiz Madrid', servicio_fecha: '2027-02-13',
+    servicio_horario: '16:30 – 21:30', trabajos: [], ...o,
+  });
+  const TRAB = [
+    { id: 3, identificador: 'TRB-2026-0003', nombre: 'Concierto', estado: 'previsto', fecha_inicio: '2027-02-13T15:00:00Z' },
+    { id: 4, identificador: 'TRB-2026-0004', nombre: 'Concierto (tarde)', estado: 'programado', fecha_inicio: '2027-02-13T16:00:00Z' },
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    s.ajustes.mockResolvedValue(AJUSTES);
+    s.contadores.mockResolvedValue(NUM_OK);
+  });
+
+  it('un aceptado sin trabajos: «Aún no tiene trabajo» y «Crear trabajo» abre el formulario con los datos', async () => {
+    s.get.mockResolvedValue(ACEPTADO());
+    verEditor('/presupuestos/9');
+    expect(await screen.findByText('Aún no tiene trabajo.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Crear trabajo' }));
+    expect(await screen.findByText(`nuevo trabajo: Preventivo · 9 · PR 311/${ANIO}`)).toBeInTheDocument();
+  });
+
+  it('un presupuesto que no está aceptado no ofrece «Crear trabajo»', async () => {
+    s.get.mockResolvedValue(GUARDADO());
+    verEditor('/presupuestos/9');
+    await screen.findByRole('button', { name: 'Duplicar' });
+    expect(screen.queryByRole('button', { name: 'Crear trabajo' })).toBeNull();
+  });
+
+  it('al guardar el trabajo, va a su ficha', async () => {
+    s.get.mockResolvedValue(ACEPTADO());
+    verEditor('/presupuestos/9');
+    fireEvent.click(await screen.findByRole('button', { name: 'Crear trabajo' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'guardar el trabajo' }));
+    await waitFor(() => expect(screen.getByTestId('donde').textContent).toBe('/trabajos/77'));
+  });
+
+  it('cerrar el formulario no cambia nada', async () => {
+    s.get.mockResolvedValue(ACEPTADO());
+    verEditor('/presupuestos/9');
+    fireEvent.click(await screen.findByRole('button', { name: 'Crear trabajo' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'cerrar el formulario' }));
+    expect(screen.queryByTestId('form-trabajo')).toBeNull();
+    expect(s.estado).not.toHaveBeenCalled();
+  });
+
+  it('«Aceptar y crear el trabajo»: acepta y abre el formulario', async () => {
+    s.get.mockResolvedValue(GUARDADO());
+    s.estado.mockResolvedValue(ACEPTADO());
+    verEditor('/presupuestos/9');
+    fireEvent.click(await screen.findByRole('button', { name: 'Aceptado' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Aceptar y crear el trabajo' }));
+    await waitFor(() => expect(s.estado).toHaveBeenCalledWith(9, 'aceptado'));
+    expect(await screen.findByTestId('form-trabajo')).toBeInTheDocument();
+  });
+
+  it('«Marcar aceptado» a secas no abre el formulario', async () => {
+    s.get.mockResolvedValue(GUARDADO());
+    s.estado.mockResolvedValue(ACEPTADO());
+    verEditor('/presupuestos/9');
+    fireEvent.click(await screen.findByRole('button', { name: 'Aceptado' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Marcar aceptado' }));
+    await waitFor(() => expect(s.estado).toHaveBeenCalled());
+    await screen.findByRole('button', { name: 'Crear trabajo' });
+    expect(screen.queryByTestId('form-trabajo')).toBeNull();
+  });
+
+  it('el recuadro «Trabajos» lista cada trabajo con su enlace y su estado', async () => {
+    s.get.mockResolvedValue(ACEPTADO({ trabajos: TRAB }));
+    verEditor('/presupuestos/9');
+    const caja = await screen.findByTestId('presupuesto-trabajos');
+    expect(caja).toHaveTextContent('TRB-2026-0003');
+    expect(caja).toHaveTextContent('Concierto (tarde)');
+    expect(caja).toHaveTextContent('Previsto');
+    expect(caja).toHaveTextContent('Programado');
+    expect(screen.getByRole('link', { name: 'TRB-2026-0003' })).toHaveAttribute('href', '/trabajos/3');
+    expect(caja).not.toHaveTextContent('ya no está aceptado');
+  });
+
+  it('«Desvincular» pide confirmación y deja el recuadro con lo que queda', async () => {
+    s.get.mockResolvedValue(ACEPTADO({ trabajos: TRAB }));
+    s.desvincularTrabajo.mockResolvedValue({ trabajos: [TRAB[1]] });
+    verEditor('/presupuestos/9');
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Desvincular' }))[0]);
+    expect(await screen.findByText('¿Desvincular el trabajo?')).toBeInTheDocument();
+    expect(s.desvincularTrabajo).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Desvincular' }).pop());
+    await waitFor(() => expect(s.desvincularTrabajo).toHaveBeenCalledWith(9, 3));
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'TRB-2026-0003' })).toBeNull());
+    expect(screen.getByRole('link', { name: 'TRB-2026-0004' })).toBeInTheDocument();
+  });
+
+  it('un fallo al desvincular se avisa', async () => {
+    s.get.mockResolvedValue(ACEPTADO({ trabajos: TRAB }));
+    s.desvincularTrabajo.mockRejectedValue(new Error('No se pudo'));
+    verEditor('/presupuestos/9');
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Desvincular' }))[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Desvincular' }).pop());
+    expect(await screen.findByText('No se pudo')).toBeInTheDocument();
+  });
+
+  it('vincular un trabajo existente: busca, solo ofrece los que no tienen presupuesto y vincula', async () => {
+    s.get.mockResolvedValue(ACEPTADO());
+    trabajosService.list.mockResolvedValue({ data: [
+      { id: 5, identificador: 'TRB-2026-0005', nombre: 'Libre', presupuesto_id: null },
+      { id: 6, identificador: 'TRB-2026-0006', nombre: 'Ya enlazado', presupuesto_id: 2 },
+    ] });
+    s.vincularTrabajo.mockResolvedValue({ trabajos: [{ ...TRAB[0], id: 5, identificador: 'TRB-2026-0005', nombre: 'Libre' }] });
+    verEditor('/presupuestos/9');
+    fireEvent.change(await screen.findByLabelText('Vincular un trabajo existente'), { target: { value: 'Libre' } });
+    expect(await screen.findByRole('button', { name: 'Vincular' })).toBeInTheDocument();
+    expect(trabajosService.list).toHaveBeenCalledWith({ search: 'Libre', limit: 10 });
+    expect(screen.queryByText('Ya enlazado')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Vincular' }));
+    await waitFor(() => expect(s.vincularTrabajo).toHaveBeenCalledWith(9, 5));
+    expect(await screen.findByRole('link', { name: 'TRB-2026-0005' })).toBeInTheDocument();
+  });
+
+  it('buscar sin resultados lo dice; un fallo de la búsqueda no rompe', async () => {
+    s.get.mockResolvedValue(ACEPTADO());
+    trabajosService.list.mockResolvedValueOnce({ data: [] }).mockRejectedValueOnce(new Error('red'));
+    verEditor('/presupuestos/9');
+    const campo = await screen.findByLabelText('Vincular un trabajo existente');
+    fireEvent.change(campo, { target: { value: 'nada' } });
+    expect(await screen.findByText('No hay trabajos sin presupuesto con ese texto.')).toBeInTheDocument();
+    fireEvent.change(campo, { target: { value: 'otra' } });
+    await waitFor(() => expect(trabajosService.list).toHaveBeenCalledTimes(2));
+  });
+
+  it('un fallo al vincular se avisa (409: ya tiene presupuesto)', async () => {
+    s.get.mockResolvedValue(ACEPTADO());
+    trabajosService.list.mockResolvedValue({ data: [{ id: 5, identificador: 'TRB-2026-0005', nombre: 'Libre', presupuesto_id: null }] });
+    s.vincularTrabajo.mockRejectedValue(new Error('Ese trabajo ya está enlazado a un presupuesto'));
+    verEditor('/presupuestos/9');
+    fireEvent.change(await screen.findByLabelText('Vincular un trabajo existente'), { target: { value: 'Libre' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Vincular' }));
+    expect(await screen.findByText('Ese trabajo ya está enlazado a un presupuesto')).toBeInTheDocument();
+  });
+
+  it.each([['Marcar enviado', 'enviado'], ['Volver a borrador', 'borrador'], ['Rechazado', 'rechazado']])(
+    'deshacer la aceptación con trabajos (%s) avisa de cuáles seguirán enlazados', async (boton, estado) => {
+      s.get.mockResolvedValue(ACEPTADO({ trabajos: TRAB }));
+      s.estado.mockResolvedValue(GUARDADO({ estado, estado_efectivo: estado, trabajos: TRAB }));
+      verEditor('/presupuestos/9');
+      fireEvent.click(await screen.findByRole('button', { name: boton }));
+      expect(await screen.findByText(/Este presupuesto tiene 2 trabajos: TRB-2026-0003, TRB-2026-0004\. Seguirán como están y enlazados a él/)).toBeInTheDocument();
+      expect(s.estado).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'Cambiar igual' }));
+      await waitFor(() => expect(s.estado).toHaveBeenCalledWith(9, estado));
+      // Los trabajos siguen y el recuadro avisa
+      expect(await screen.findByText('El presupuesto ya no está aceptado.')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'TRB-2026-0003' })).toBeInTheDocument();
+    });
+
+  it('«Cancelar» en el aviso no cambia el estado', async () => {
+    s.get.mockResolvedValue(ACEPTADO({ trabajos: [TRAB[0]] }));
+    verEditor('/presupuestos/9');
+    fireEvent.click(await screen.findByRole('button', { name: 'Volver a borrador' }));
+    expect(await screen.findByText(/Este presupuesto tiene 1 trabajo: TRB-2026-0003\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(s.estado).not.toHaveBeenCalled();
+  });
+
+  it('un aceptado sin trabajos pasa a borrador sin el aviso de trabajos', async () => {
+    s.get.mockResolvedValue(ACEPTADO());
+    s.estado.mockResolvedValue(GUARDADO());
+    verEditor('/presupuestos/9');
+    fireEvent.click(await screen.findByRole('button', { name: 'Volver a borrador' }));
+    await waitFor(() => expect(s.estado).toHaveBeenCalledWith(9, 'borrador'));
+  });
+
+  it('guardar un borrador con trabajos conserva el recuadro (el update no los devuelve)', async () => {
+    s.get.mockResolvedValue(GUARDADO({ trabajos: [TRAB[0]] }));
+    s.update.mockResolvedValue(GUARDADO({ servicio: 'Otro' }));
+    verEditor('/presupuestos/9');
+    await screen.findByRole('link', { name: 'TRB-2026-0003' });
+    fireEvent.change(screen.getByLabelText('Servicio'), { target: { value: 'Otro' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await screen.findByText('Presupuesto guardado');
+    expect(screen.getByRole('link', { name: 'TRB-2026-0003' })).toBeInTheDocument();
+    expect(screen.getByText('El presupuesto ya no está aceptado.')).toBeInTheDocument();
   });
 });

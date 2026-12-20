@@ -12,6 +12,7 @@ import { esDiaValido } from '../../utils/calendario.js';
 import { TRABAJO_TIPOS, TIPO_LABELS, PERMISSIONS } from '../../utils/constants.js';
 import { ambulanciasDeFila, sinCerrar } from '../../utils/trabajos.js';
 import { useEstadoEnUrl, useBuscadorEnUrl, paginaDeUrl } from '../../hooks/useNavegacion.js';
+import MarcaPresupuesto from '../../components/presupuestos/MarcaPresupuesto.jsx';
 import TrabajoForm from './TrabajoForm.jsx';
 
 const MES_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -28,7 +29,7 @@ export default function TrabajoList() {
   // Dashboard, que antes se ignoraba
   const [url, cambiarUrl] = useEstadoEnUrl({
     vista: 'lista', mes: '', dia: '', page: '1', search: '', estado: '', tipo: '', revisar: '',
-    sin_cerrar: '',
+    sin_cerrar: '', con_presupuesto: '',
   });
   // `?revisar=fin_evento`: solo los trabajos con «Tiempos que no cuadran»
   // por el fin del evento (backend, `asignaciones_a_revisar`). Es para la
@@ -41,6 +42,10 @@ export default function TrabajoList() {
   // `?sin_cerrar=1`: solo los que siguen abiertos pasada su vuelta a base
   // prevista (backend, `sin_cerrar_desde`), los que hay que resolver
   const soloSinCerrar = url.sin_cerrar === '1';
+  // `?con_presupuesto=1` (v70): solo los enlazados a un presupuesto; el botón y
+  // el filtro son de quien gestiona presupuestos (el backend lo ignora al resto)
+  const veConPresupuesto = hasPermission(PERMISSIONS.GESTIONAR_PRESUPUESTOS);
+  const soloConPresupuesto = veConPresupuesto && url.con_presupuesto === '1';
   const page    = paginaDeUrl(url.page);
   const filters = { search: url.search, estado: url.estado, tipo: url.tipo };
   // El buscador escribe en local y llega a la URL ya reposado (hook)
@@ -64,12 +69,13 @@ export default function TrabajoList() {
         tipo:   filters.tipo   || undefined,
         revisar: revisarFinEvento ? 'fin_evento' : undefined,
         sin_cerrar: soloSinCerrar ? '1' : undefined,
+        con_presupuesto: soloConPresupuesto ? '1' : undefined,
       });
       setTrabajos(resp.data || []);
       setPagination(resp.pagination);
     } catch { notify.error('Error al cargar trabajos'); }
     finally { setLoading(false); }
-  }, [page, url.search, url.estado, url.tipo, revisarFinEvento, soloSinCerrar]);
+  }, [page, url.search, url.estado, url.tipo, revisarFinEvento, soloSinCerrar, soloConPresupuesto]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -193,6 +199,22 @@ export default function TrabajoList() {
             >
               Previstos
             </button>
+            {veConPresupuesto && (
+              <button
+                type="button"
+                onClick={() => setFilter('con_presupuesto', soloConPresupuesto ? '' : '1')}
+                aria-pressed={soloConPresupuesto}
+                title="Trabajos que nacieron de un presupuesto"
+                data-testid="filtro-con-presupuesto"
+                className={`px-3 py-1.5 rounded-full text-sm font-medium border transition-colors
+                  ${soloConPresupuesto
+                    ? 'bg-neutral-900 text-white border-neutral-900'
+                    : 'bg-white text-neutral-600 border-neutral-300 hover:border-neutral-500'
+                  }`}
+              >
+                Con presupuesto
+              </button>
+            )}
             <button
               type="button"
               onClick={() => cambiarUrl({ revisar: revisarFinEvento ? '' : 'fin_evento', page: 1 })}
@@ -299,7 +321,11 @@ export default function TrabajoList() {
                               {vencido.texto}
                             </p>
                           )}
-                          <p className="text-xs text-neutral-500 mt-0.5 data">{t.identificador}</p>
+                          <p className="text-xs text-neutral-500 mt-0.5 data">
+                            {t.identificador}
+                            {/* Solo con el dato (el backend solo lo manda a la administración) */}
+                            <MarcaPresupuesto presupuesto={t.presupuesto} className="ml-2" />
+                          </p>
                           {/* Bajo el ID, solo quién coordina y qué
                               ambulancias van, en negro (2026-10-17: lo
                               pidió el usuario; los recuentos de ambulancias
