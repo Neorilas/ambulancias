@@ -27,6 +27,30 @@ describe('utils/trabajos', () => {
     expect(estaCerrado('activo')).toBe(false);
   });
 
+  describe('desde un presupuesto (v70)', () => {
+    it('formularioInicial mezcla `inicial` sobre los valores por defecto, solo en el alta', () => {
+      const f = formularioInicial(null, { nombre: 'Preventivo', tipo: 'cobertura_evento', previsto: true, evento_desde: '16:30' });
+      expect(f).toMatchObject({ nombre: 'Preventivo', tipo: 'cobertura_evento', previsto: true, evento_desde: '16:30', fecha_inicio: '', fecha_fin: '' });
+      // Sin tocar lo que no nombra
+      expect(f.coordinadores).toEqual(['']);
+      // Al editar, `inicial` se ignora
+      expect(formularioInicial({ nombre: 'Real' }, { nombre: 'Otro' }).nombre).toBe('Real');
+    });
+
+    it('con la salida y la vuelta vacías no se puede guardar', () => {
+      const f = formularioInicial(null, { nombre: 'Preventivo', previsto: true });
+      const e = validarTrabajo(f, { alta: true });
+      expect(e.fecha_inicio).toBeTruthy();
+      expect(e.fecha_fin).toBeTruthy();
+    });
+
+    it('payloadTrabajo manda presupuesto_id solo en el alta y solo si lo hay', () => {
+      expect(payloadTrabajo(formValido(), { alta: true, presupuestoId: 9 }).presupuesto_id).toBe(9);
+      expect(payloadTrabajo(formValido(), { alta: true })).not.toHaveProperty('presupuesto_id');
+      expect(payloadTrabajo(formValido(), { alta: false, presupuestoId: 9 })).not.toHaveProperty('presupuesto_id');
+    });
+  });
+
   describe('formularioInicial', () => {
     it('el alta arranca sin ambulancias ni equipo: las dos cosas son opcionales (2026-10-10)', () => {
       expect(formularioInicial(null)).toEqual({

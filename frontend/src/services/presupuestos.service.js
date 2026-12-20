@@ -49,6 +49,15 @@ export const presupuestosService = {
     return pedir(api.delete(`/presupuestos/${id}`), 'No se pudo borrar el presupuesto');
   },
 
+  /** Vincula un trabajo que ya existe y no tiene presupuesto (409 si ya tiene). Devuelve { trabajos }. */
+  vincularTrabajo(id, trabajoId) {
+    return pedir(api.post(`/presupuestos/${id}/trabajos/${trabajoId}`), 'No se pudo vincular el trabajo').then(d => d.data);
+  },
+  /** Lo desvincula (el trabajo sigue existiendo). Devuelve { trabajos }. */
+  desvincularTrabajo(id, trabajoId) {
+    return pedir(api.delete(`/presupuestos/${id}/trabajos/${trabajoId}`), 'No se pudo desvincular el trabajo').then(d => d.data);
+  },
+
   /** Ajustes de la empresa y del pago, con `faltan` (['cif', 'direccion']). */
   ajustes() {
     return pedir(api.get('/presupuestos/ajustes'), 'No se pudieron cargar los ajustes').then(d => d.data);

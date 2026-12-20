@@ -324,6 +324,18 @@ describe('presupuestos', () => {
       });
     }
   }
+  const HORARIOS = ['16:30 – 21:30', '16:30-21:30', '16.30 a 21.30', 'de 16:30 a 21:30', '8:05 - 9:00 h', '00:00-23:59',
+    '24:00-25:00', '16:60-17:00', '16:30', 'por la tarde', '', null, undefined, '16 a 21', 'de 16:30 hasta 21:30'];
+  for (const h of HORARIOS) {
+    test(`leerHorarioTexto ${JSON.stringify(h)}`, () => {
+      assert.deepEqual(fPre.leerHorarioTexto(h), bPre.leerHorarioTexto(h));
+    });
+  }
+  test('leerHorarioTexto: formatos conocidos', () => {
+    assert.deepEqual(bPre.leerHorarioTexto('de 16.30 a 21.30'), { desde: '16:30', hasta: '21:30' });
+    assert.deepEqual(bPre.leerHorarioTexto('8:05-9:00'), { desde: '08:05', hasta: '09:00' });
+    assert.equal(bPre.leerHorarioTexto('24:00-25:00'), null);
+  });
   test('documentos de ejemplo conocidos', () => {
     assert.equal(bPre.errorDocumento('dni', '12345678Z', false), null);
     assert.notEqual(bPre.errorDocumento('dni', '12345678A', false), null);

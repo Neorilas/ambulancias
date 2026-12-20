@@ -17,10 +17,13 @@ import {
  * tramo, como «Sin horario» con «+ Poner horario este día» (2026-10-19: al
  * alargar CHINCHILLA un día, el día nuevo no salía en ninguna parte y solo se
  * podía añadir con la barra de «Rellenar», que nadie veía como el sitio).
+ *
+ * `horasSugeridas` (`{ desde, hasta }`, v70): las horas con las que arranca la
+ * barra de «Rellenar», p. ej. las del horario de un presupuesto.
  */
-export default function HorarioJornadas({ value, onChange, fechaInicio, fechaFin, error }) {
-  const [desde, setDesde] = useState(DESDE_POR_DEFECTO);
-  const [hasta, setHasta] = useState(HASTA_POR_DEFECTO);
+export default function HorarioJornadas({ value, onChange, fechaInicio, fechaFin, error, horasSugeridas }) {
+  const [desde, setDesde] = useState(horasSugeridas?.desde || DESDE_POR_DEFECTO);
+  const [hasta, setHasta] = useState(horasSugeridas?.hasta || HASTA_POR_DEFECTO);
   const horario = value || [];
   // Los que «Rellenar» añadiría de verdad (un día sin hueco tras recortarlo
   // a las horas del trabajo no cuenta)
