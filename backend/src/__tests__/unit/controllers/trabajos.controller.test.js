@@ -43,6 +43,9 @@ const { IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN } = require('../../../config/const
 // ── Personas ────────────────────────────────────────────────
 const admin   = { id: 1,  username: 'admin', roles: ['administrador'],
                   permissions: ['manage_trabajos', 'view_all_trabajos', 'revisar_fin_evento'] };
+// Quien gestiona presupuestos (v70): solo la administración; un gestor no
+const adminPresu = { ...admin, id: 2, username: 'admin2',
+                     permissions: [...admin.permissions, 'gestionar_presupuestos'] };
 const resp1   = { id: 20, username: 'ana',   roles: ['tecnico'], permissions: [] };
 const resp2   = { id: 21, username: 'luis',  roles: ['tecnico'], permissions: [] };
 const equipo  = { id: 30, username: 'eva',   roles: ['enfermero'], permissions: [] };
@@ -125,7 +128,7 @@ function trabajoConAsignaciones({ trabajo = {}, asignaciones, miembros, fotosAsi
 /** Conexión de transacción que registra lo que ejecuta. */
 function conexion({ estados = [], asignaciones = [], insertId = 500,
                     estadoTrabajo = 'programado', numCoordinadores = 0, raizEstado = 'activa',
-                    padreFin = null } = {}) {
+                    padreFin = null, presupuestoEstado = null } = {}) {
   const ejecutadas = [];
   const conn = {
     execute: jest.fn(async (sql, params) => {
@@ -139,6 +142,10 @@ function conexion({ estados = [], asignaciones = [], insertId = 500,
       // Alta de un tramo (v61): el trabajo padre bloqueado, con su fin
       if (sql.startsWith('SELECT fecha_fin, estado FROM trabajos WHERE id = ? AND deleted_at IS NULL FOR UPDATE')) {
         return [padreFin ? [{ fecha_fin: padreFin }] : []];
+      }
+      // Alta desde un presupuesto (v70): el presupuesto bloqueado (null = no existe)
+      if (sql.startsWith('SELECT estado FROM presupuestos WHERE id = ? FOR UPDATE')) {
+        return [presupuestoEstado ? [{ estado: presupuestoEstado }] : []];
       }
       // Alta de un tramo (v61): la raíz bloqueada
       if (sql.startsWith('SELECT id, estado, fecha_fin FROM asignaciones_libres WHERE id = ?')) {
@@ -272,6 +279,55 @@ describe('trabajos.controller', () => {
       expect(t.usuarios[0].roles).toEqual(['enfermero']);
     });
 
+    // v70: el enlace con el presupuesto solo lo ve quien gestiona presupuestos
+    describe('presupuesto de origen (v70)', () => {
+      const reglas = () => [
+        ...trabajoBase({ trabajo: { presupuesto_id: 5 } }),
+        ['FROM presupuestos WHERE id = ?', [[{ id: 5, anio: 2026, numero: 312, estado: 'aceptado', valido_hasta: '2026-12-01' }]]],
+      ];
+
+      it('con el permiso lleva presupuesto_id y presupuesto { id, numero, estado_efectivo }', async () => {
+        bd(reglas());
+        const res = mockRes();
+        await getTrabajo(mockReq({ params: { id: '1' }, user: adminPresu }), res, mockNext());
+        const t = res._json.data;
+        expect(t.presupuesto_id).toBe(5);
+        expect(t.presupuesto).toEqual({ id: 5, numero: 'PR 312/2026', estado_efectivo: 'aceptado' });
+      });
+
+      it('un enviado con la validez pasada sale como caducado', async () => {
+        bd([...trabajoBase({ trabajo: { presupuesto_id: 5 } }),
+          ['FROM presupuestos WHERE id = ?', [[{ id: 5, anio: 2020, numero: 1, estado: 'enviado', valido_hasta: '2020-01-08' }]]]]);
+        const res = mockRes();
+        await getTrabajo(mockReq({ params: { id: '1' }, user: adminPresu }), res, mockNext());
+        expect(res._json.data.presupuesto.estado_efectivo).toBe('caducado');
+      });
+
+      it('sin el permiso (gestión sin presupuestos, técnico) no lleva ni presupuesto_id ni presupuesto, ni lo consulta', async () => {
+        for (const user of [admin, resp1]) {
+          bd([...reglas(), ...trabajoConAsignaciones({ trabajo: { presupuesto_id: 5 } })]);
+          const res = mockRes();
+          await getTrabajo(mockReq({ params: { id: '1' }, user }), res, mockNext());
+          const t = res._json.data;
+          if (user === admin) {
+            expect(t).not.toHaveProperty('presupuesto_id');
+            expect(t).not.toHaveProperty('presupuesto');
+          }
+          expect(query.mock.calls.some(([sql]) => sql.includes('FROM presupuestos'))).toBe(false);
+          query.mockReset();
+        }
+      });
+
+      it('un técnico del equipo tampoco lo recibe', async () => {
+        bd([...trabajoBase({ trabajo: { presupuesto_id: 5 } }), ...reglas().slice(2)]);
+        const res = mockRes();
+        await getTrabajo(mockReq({ params: { id: '1' }, user: equipo }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(res._json.data).not.toHaveProperty('presupuesto_id');
+        expect(res._json.data).not.toHaveProperty('presupuesto');
+      });
+    });
+
     it('404 si no existe', async () => {
       bd([]);
       const res = mockRes();
@@ -348,6 +404,41 @@ describe('trabajos.controller', () => {
       await listTrabajos(mockReq({ query: {}, user: admin }), res, mockNext());
       expect(res._json.data).toHaveLength(2);
       expect(query.mock.calls[0][0]).not.toContain('trabajo_vehiculo');
+    });
+
+    // v70: el JOIN con presupuestos y el filtro, solo con el permiso
+    describe('presupuesto (v70)', () => {
+      it('sin el permiso no hace el JOIN ni pide columnas de presupuesto, y ignora ?con_presupuesto', async () => {
+        bd([['COUNT(*) AS total', [[{ total: 1 }]]], ['AS num_vehiculos', [[{ id: 1, presupuesto_id: null }]]]]);
+        await listTrabajos(mockReq({ query: { con_presupuesto: '1' }, user: admin }), mockRes(), mockNext());
+        for (const [sql] of query.mock.calls) {
+          expect(sql).not.toContain('presupuestos');
+          expect(sql).not.toContain('presupuesto_id');
+        }
+      });
+
+      it('con el permiso hace el LEFT JOIN y devuelve presupuesto { id, numero, estado_efectivo }', async () => {
+        bd([['COUNT(*) AS total', [[{ total: 2 }]]], ['AS num_vehiculos', [[
+          { id: 1, presupuesto_id: 5, presupuesto_anio: 2026, presupuesto_numero: 312,
+            presupuesto_estado: 'rechazado', presupuesto_valido_hasta: '2026-12-01' },
+          { id: 2, presupuesto_id: null, presupuesto_anio: null, presupuesto_numero: null,
+            presupuesto_estado: null, presupuesto_valido_hasta: null },
+        ]]]]);
+        const res = mockRes();
+        await listTrabajos(mockReq({ query: {}, user: adminPresu }), res, mockNext());
+        const sql = query.mock.calls.find(([s]) => s.includes('AS num_vehiculos'))[0];
+        expect(sql).toContain('LEFT JOIN presupuestos pr ON pr.id = t.presupuesto_id');
+        const [a, b] = res._json.data;
+        expect(a.presupuesto).toEqual({ id: 5, numero: 'PR 312/2026', estado_efectivo: 'rechazado' });
+        expect(a).not.toHaveProperty('presupuesto_anio');
+        expect(b.presupuesto).toBeNull();
+      });
+
+      it('?con_presupuesto=1 filtra solo con el permiso', async () => {
+        bd([['COUNT(*) AS total', [[{ total: 0 }]]]]);
+        await listTrabajos(mockReq({ query: { con_presupuesto: '1' }, user: adminPresu }), mockRes(), mockNext());
+        expect(query.mock.calls[0][0]).toContain('t.presupuesto_id IS NOT NULL');
+      });
     });
 
     it.each([['un técnico', resp1], ['un usuario sin rol', sinRol]])(
@@ -753,6 +844,59 @@ describe('trabajos.controller', () => {
       ...trabajoBase(),
     ];
 
+    // v70: el trabajo que nace de un presupuesto aceptado
+    describe('desde un presupuesto (v70)', () => {
+      const previstoDe = (extra = {}) => body({ asignaciones: undefined, previsto: true, coordinador_user_id: undefined, presupuesto_id: 5, ...extra });
+
+      it('con un presupuesto aceptado guarda el vínculo y lo audita', async () => {
+        bd(reglasOk());
+        const { ejecutadas } = conexion({ insertId: 10, presupuestoEstado: 'aceptado' });
+        const res = mockRes();
+        await createTrabajo(mockReq({ body: previstoDe(), user: adminPresu }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(201);
+        const ins = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
+        expect(ins.sql).toContain('presupuesto_id');
+        expect(ins.params.at(-1)).toBe(5);
+        expect(ejecutadas.some(e => e.sql.includes('FROM presupuestos WHERE id = ? FOR UPDATE'))).toBe(true);
+        expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
+          action: 'create_trabajo', details: expect.objectContaining({ presupuesto_id: 5 }) }));
+      });
+
+      it('sin presupuesto_id guarda NULL y no toca la tabla de presupuestos', async () => {
+        bd(reglasOk());
+        const { ejecutadas } = conexion({ insertId: 10 });
+        await createTrabajo(mockReq({ body: body(), user: admin }), mockRes(), mockNext());
+        expect(ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos')).params.at(-1)).toBeNull();
+        expect(ejecutadas.some(e => e.sql.includes('FROM presupuestos'))).toBe(false);
+      });
+
+      it.each(['borrador', 'enviado', 'rechazado'])('un presupuesto %s da 409 y no inserta', async (estado) => {
+        bd(reglasOk());
+        const { ejecutadas } = conexion({ insertId: 10, presupuestoEstado: estado });
+        const res = mockRes();
+        await createTrabajo(mockReq({ body: previstoDe(), user: adminPresu }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(409);
+        expect(ejecutadas.some(e => e.sql.includes('INSERT INTO trabajos'))).toBe(false);
+      });
+
+      it('un presupuesto que no existe da 404', async () => {
+        bd(reglasOk());
+        conexion({ insertId: 10, presupuestoEstado: null });
+        const res = mockRes();
+        await createTrabajo(mockReq({ body: previstoDe(), user: adminPresu }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(404);
+      });
+
+      it('sin el permiso (un gestor) da 403 y no abre transacción', async () => {
+        bd(reglasOk());
+        const { ejecutadas } = conexion({ insertId: 10, presupuestoEstado: 'aceptado' });
+        const res = mockRes();
+        await createTrabajo(mockReq({ body: previstoDe(), user: admin }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(403);
+        expect(ejecutadas).toHaveLength(0);
+      });
+    });
+
     it('guarda el enlace de Google Maps junto a la ubicación', async () => {
       bd(reglasOk());
       const { ejecutadas } = conexion({ insertId: 10, asignaciones: ['programada'] });
@@ -949,12 +1093,12 @@ describe('trabajos.controller', () => {
         await createTrabajo(mockReq({ body: body({ asignaciones: undefined, coordinador_como_conductor: true }), user: admin }), mockRes(), mockNext());
         let ins = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
         expect(ins.sql).toContain('coordinador_como_conductor');
-        expect(ins.params.at(-1)).toBe(1);
+        expect(ins.params.at(-2)).toBe(1);
         bd(reglasOk());
         ({ ejecutadas } = conexion({ insertId: 11 }));
         await createTrabajo(mockReq({ body: body({ asignaciones: undefined }), user: admin }), mockRes(), mockNext());
         ins = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
-        expect(ins.params.at(-1)).toBe(0);
+        expect(ins.params.at(-2)).toBe(0);
       });
     });
 
@@ -1452,7 +1596,7 @@ describe('trabajos.controller', () => {
       expect(res.status).toHaveBeenCalledWith(201);
       const insTrab = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
       expect(insTrab.params.slice(8, 10)).toEqual(['2026-10-15 12:30:00', '2026-10-15 13:30:00']);
-      expect(insTrab.params[insTrab.params.length - 2]).toBe(10);
+      expect(insTrab.params[insTrab.params.length - 3]).toBe(10);
       const insAsig = ejecutadas.find(e => e.sql.includes('INSERT INTO asignaciones_libres'));
       expect(insAsig.sql).toContain('tramo_de');
       expect(insAsig.params[7]).toBe(RAIZ_ID);
@@ -1546,7 +1690,7 @@ describe('trabajos.controller', () => {
       const insAsig = ejecutadas.find(e => e.sql.includes('INSERT INTO asignaciones_libres'));
       expect(insAsig.params[7]).toBeNull();
       expect(ejecutadas.some(e => e.sql.includes('SELECT id, estado, fecha_fin FROM asignaciones_libres WHERE id = ?'))).toBe(false);
-      expect(ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos')).params.slice(-2)).toEqual([10, 0]);
+      expect(ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos')).params.slice(-3)).toEqual([10, 0, null]);
     });
 
     describe('varias ambulancias (encadenar_a por asignación)', () => {

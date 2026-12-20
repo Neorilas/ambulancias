@@ -40,8 +40,18 @@ export const ambulanciaVacia = ({ soloPersonal = false } = {}) => ({
  * ambulancias solo van en el alta, y pueden ser ninguna (2026-10-10): después
  * se añaden y se cambian una a una desde la ficha del trabajo. `usuarios` es
  * el equipo del trabajo: la gente asignada, vaya o no en una ambulancia.
+ * `inicial` (solo en el alta, v70): valores ya puestos, p. ej. los que salen de
+ * un presupuesto aceptado (`trabajoDesdePresupuesto`); se mezclan sobre los
+ * de siempre y no tocan lo que no nombran.
  */
-export function formularioInicial(trabajo) {
+export function formularioInicial(trabajo, inicial) {
+  return {
+    ...formularioBase(trabajo),
+    ...(trabajo ? {} : inicial || {}),
+  };
+}
+
+function formularioBase(trabajo) {
   return {
     nombre:       trabajo?.nombre      || '',
     descripcion:  trabajo?.descripcion || '',
@@ -240,9 +250,10 @@ export function validarTrabajo(form, { alta = false } = {}) {
  * trabajo (`usuarios`); en el alta, además, sus ambulancias. Nunca
  * `vehiculos`: es el formato del modelo anterior y el backend daría 400.
  * Sin coordinadores (solo un previsto) no se mandan: una lista vacía da 422,
- * el backend exige al menos uno cuando viene.
+ * el backend exige al menos uno cuando viene. `presupuestoId` (v70, solo en el
+ * alta): el presupuesto aceptado del que nace.
  */
-export function payloadTrabajo(form, { alta = false } = {}) {
+export function payloadTrabajo(form, { alta = false, presupuestoId = null } = {}) {
   const datos = {
     nombre:       form.nombre.trim(),
     descripcion:  form.descripcion.trim() || null,
@@ -262,6 +273,8 @@ export function payloadTrabajo(form, { alta = false } = {}) {
   return {
     ...datos,
     ...(form.previsto ? { previsto: true } : {}),
+    // El trabajo nace de un presupuesto aceptado (v70): solo en el alta
+    ...(presupuestoId ? { presupuesto_id: presupuestoId } : {}),
     asignaciones: form.asignaciones.map(a => ({
       // Solo personal (v43): ni vehículo ni km (el backend los rechaza)
       ...(a.solo_personal ? { solo_personal: true }

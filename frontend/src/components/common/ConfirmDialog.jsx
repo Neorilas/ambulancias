@@ -9,6 +9,8 @@ export default function ConfirmDialog({
   cancelText  = 'Cancelar',
   danger = false,
   loading = false,
+  // Segunda acción opcional (p. ej. «Aceptar y crear el trabajo»), antes de la principal
+  secondaryText = '', onSecondary,
 }) {
   return (
     <Modal
@@ -21,6 +23,11 @@ export default function ConfirmDialog({
           <button className="btn-secondary w-full sm:w-auto" onClick={onClose} disabled={loading}>
             {cancelText}
           </button>
+          {secondaryText && (
+            <button className="btn-secondary w-full sm:w-auto" onClick={onSecondary} disabled={loading}>
+              {secondaryText}
+            </button>
+          )}
           <button
             className={`${danger ? 'btn-danger' : 'btn-primary'} w-full sm:w-auto`}
             onClick={onConfirm}
