@@ -353,6 +353,27 @@ const REPARTO_V55 = {
   trabajo_de_campo:     ['tecnico', 'enfermero', 'medico', 'tes_conductor'],
 };
 
+// v69 (presupuestos, mapa §2.17): un permiso nuevo, solo para el administrador
+// (el superadmin pasa por código y la migración le da su fila para /admin).
+// La v68 es la de botiquines: no hay dependencia entre las dos.
+const PERMISOS_V69 = [
+  ['gestionar_presupuestos', 'Presupuestos y clientes: crearlos, numeración, datos de la empresa, PDF y vínculo con trabajos'],
+];
+const REPARTO_V69 = {
+  gestionar_presupuestos: ['administrador'],
+};
+
+// Condiciones que se siembran en los ajustes (la maqueta aprobada). {validez_dias}
+// se sustituye al pintar el documento.
+const CONDICIONES_V69 = [
+  { titulo: 'Validez', texto: '{validez_dias} días desde su fecha para reservar el servicio.' },
+  { titulo: 'Aceptación', texto: 'devuélvanos este presupuesto firmado y sellado.' },
+  { titulo: 'Reserva', texto: 'el vehículo queda reservado al recibir el pago íntegro.' },
+  { titulo: 'Precio cerrado', texto: 'si el servicio dura menos, se factura el total.' },
+  { titulo: 'Ampliación de horario', texto: 'cada hora o fracción extra, a 100 €/h.' },
+  { titulo: 'Cancelación', texto: 'una vez aceptado, se abonará el 100 % del total.' },
+];
+
 const TODAS_LAS_MIGRACIONES = [
   // ── v2..v8 ────────────────────────────────────────────────────────────────
   // Estas migraciones vivían solo como .sql en /database y se aplicaron a mano
@@ -2608,7 +2629,172 @@ const TODAS_LAS_MIGRACIONES = [
                    SELECT r.id, p.id FROM roles r, permissions p
                     WHERE r.nombre = 'superadmin' AND p.nombre = 'gestionar_botiquines'`);
     },
-  },  // Postulantes (§2.16): los CV que llegan a rrhh@ se copian a la BD (cuerpo y
+  },
+  // Presupuestos y clientes (§2.17). Numeración en `presupuesto_contadores`
+  // (una fila por año: `ultimo` y `max_usado`); una ficha de cliente por
+  // documento; el presupuesto lleva su COPIA del cliente y de la empresa. Los
+  // importes son DECIMAL; las fechas-hora, UTC con ahora(). Solo añade.
+  {
+    version: 69,
+    name: 'v69_presupuestos',
+    description: 'Presupuestos: contadores, clientes, presupuestos, líneas, ajustes y permiso gestionar_presupuestos',
+    async run() {
+      await query(`
+        CREATE TABLE IF NOT EXISTS presupuesto_contadores (
+          anio       SMALLINT UNSIGNED NOT NULL,
+          ultimo     INT UNSIGNED NOT NULL COMMENT 'el último número dado o indicado a mano',
+          max_usado  INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'el mayor que la app ha dado de verdad: el contador nunca baja de aquí',
+          updated_by INT UNSIGNED NULL DEFAULT NULL,
+          updated_at DATETIME NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (anio),
+          CONSTRAINT fk_pre_contador_usuario FOREIGN KEY (updated_by) REFERENCES users (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      await query(`
+        CREATE TABLE IF NOT EXISTS clientes (
+          id                   INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          tipo_documento       ENUM('cif','dni') NOT NULL,
+          documento            VARCHAR(20)  NOT NULL COMMENT 'normalizado: mayúsculas, sin espacios, puntos, guiones ni barras',
+          documento_extranjero TINYINT(1)   NOT NULL DEFAULT 0 COMMENT '1 = solo formato genérico, sin letra de control',
+          razon_social         VARCHAR(200) NOT NULL COMMENT 'persona: nombre y apellidos',
+          direccion            VARCHAR(300) NULL DEFAULT NULL,
+          web                  VARCHAR(150) NULL DEFAULT NULL,
+          contacto             VARCHAR(150) NULL DEFAULT NULL COMMENT 'dato de contacto: lo vacía la retención',
+          cargo                VARCHAR(150) NULL DEFAULT NULL COMMENT 'dato de contacto: lo vacía la retención',
+          email                VARCHAR(150) NULL DEFAULT NULL COMMENT 'dato de contacto: lo vacía la retención',
+          telefono             VARCHAR(40)  NULL DEFAULT NULL COMMENT 'dato de contacto: lo vacía la retención',
+          notas                VARCHAR(500) NULL DEFAULT NULL,
+          ultimo_uso_at        DATETIME     NULL DEFAULT NULL COMMENT 'UTC',
+          anonimizado_at       DATETIME     NULL DEFAULT NULL COMMENT 'UTC; se vacía al volver a guardar contacto',
+          created_by           INT UNSIGNED NULL DEFAULT NULL,
+          updated_by           INT UNSIGNED NULL DEFAULT NULL,
+          created_at           DATETIME     NOT NULL COMMENT 'UTC',
+          updated_at           DATETIME     NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (id),
+          UNIQUE KEY uq_cliente_documento (documento),
+          INDEX idx_cliente_razon (razon_social),
+          CONSTRAINT fk_cliente_creador FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL,
+          CONSTRAINT fk_cliente_editor  FOREIGN KEY (updated_by) REFERENCES users (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      await query(`
+        CREATE TABLE IF NOT EXISTS presupuestos (
+          id                           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          anio                         SMALLINT UNSIGNED NOT NULL,
+          numero                       INT UNSIGNED NOT NULL,
+          estado                       ENUM('borrador','enviado','aceptado','rechazado') NOT NULL DEFAULT 'borrador',
+          fecha                        DATE NOT NULL,
+          validez_dias                 SMALLINT UNSIGNED NOT NULL DEFAULT 7,
+          valido_hasta                 DATE NOT NULL,
+          cliente_id                   INT UNSIGNED NULL DEFAULT NULL,
+          cliente_tipo_documento       ENUM('cif','dni') NOT NULL COMMENT 'copia del cliente: el PDF sale de aquí',
+          cliente_documento            VARCHAR(20)  NOT NULL,
+          cliente_documento_extranjero TINYINT(1)   NOT NULL DEFAULT 0,
+          cliente_nombre               VARCHAR(200) NOT NULL,
+          cliente_direccion            VARCHAR(300) NULL DEFAULT NULL,
+          cliente_contacto             VARCHAR(150) NULL DEFAULT NULL COMMENT 'contacto: lo vacía la retención',
+          cliente_cargo                VARCHAR(150) NULL DEFAULT NULL COMMENT 'contacto: lo vacía la retención',
+          cliente_email                VARCHAR(150) NULL DEFAULT NULL COMMENT 'contacto: lo vacía la retención',
+          cliente_telefono             VARCHAR(40)  NULL DEFAULT NULL COMMENT 'contacto: lo vacía la retención',
+          cliente_web                  VARCHAR(150) NULL DEFAULT NULL,
+          servicio                     VARCHAR(200) NULL DEFAULT NULL,
+          lugar                        VARCHAR(200) NULL DEFAULT NULL,
+          servicio_fecha               DATE NULL DEFAULT NULL,
+          servicio_fecha_fin           DATE NULL DEFAULT NULL,
+          servicio_horario             VARCHAR(60)  NULL DEFAULT NULL,
+          descripcion                  TEXT NULL,
+          iva_porcentaje               DECIMAL(5,2) NULL DEFAULT NULL COMMENT 'NULL = exento',
+          base                         DECIMAL(12,2) NOT NULL,
+          cuota_iva                    DECIMAL(12,2) NOT NULL,
+          total                        DECIMAL(12,2) NOT NULL,
+          pago_cuando                  VARCHAR(200) NULL DEFAULT NULL,
+          condiciones                  JSON NOT NULL,
+          emisor                       JSON NOT NULL COMMENT 'copia de presupuesto_ajustes al crear y en cada guardado en borrador',
+          enviado_at                   DATETIME NULL DEFAULT NULL COMMENT 'UTC',
+          cerrado_at                   DATETIME NULL DEFAULT NULL COMMENT 'UTC; al aceptar o rechazar',
+          anonimizado_at               DATETIME NULL DEFAULT NULL COMMENT 'UTC; contacto vaciado por la retención',
+          created_by                   INT UNSIGNED NULL DEFAULT NULL,
+          updated_by                   INT UNSIGNED NULL DEFAULT NULL,
+          created_at                   DATETIME NOT NULL COMMENT 'UTC',
+          updated_at                   DATETIME NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (id),
+          UNIQUE KEY uq_presupuesto_numero (anio, numero),
+          INDEX idx_presupuesto_estado (estado, valido_hasta),
+          INDEX idx_presupuesto_cliente (cliente_id),
+          INDEX idx_presupuesto_fecha (fecha),
+          INDEX idx_presupuesto_nombre (cliente_nombre),
+          CONSTRAINT fk_presupuesto_cliente FOREIGN KEY (cliente_id) REFERENCES clientes (id) ON DELETE RESTRICT,
+          CONSTRAINT fk_presupuesto_creador FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL,
+          CONSTRAINT fk_presupuesto_editor  FOREIGN KEY (updated_by) REFERENCES users (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      await query(`
+        CREATE TABLE IF NOT EXISTS presupuesto_lineas (
+          id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          presupuesto_id INT UNSIGNED NOT NULL,
+          orden          SMALLINT UNSIGNED NOT NULL,
+          concepto       VARCHAR(200) NOT NULL,
+          detalle        TEXT NULL,
+          unidades       DECIMAL(10,2) NULL DEFAULT NULL,
+          horas          DECIMAL(10,2) NULL DEFAULT NULL,
+          importe        DECIMAL(12,2) NOT NULL,
+          PRIMARY KEY (id),
+          INDEX idx_pre_linea_orden (presupuesto_id, orden),
+          CONSTRAINT fk_pre_linea_presupuesto FOREIGN KEY (presupuesto_id) REFERENCES presupuestos (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      await query(`
+        CREATE TABLE IF NOT EXISTS presupuesto_ajustes (
+          id                  TINYINT UNSIGNED NOT NULL,
+          empresa_nombre      VARCHAR(200) NOT NULL,
+          empresa_cif         VARCHAR(20)  NULL DEFAULT NULL,
+          empresa_direccion   VARCHAR(300) NULL DEFAULT NULL,
+          empresa_email       VARCHAR(150) NULL DEFAULT NULL,
+          empresa_telefono    VARCHAR(40)  NULL DEFAULT NULL,
+          empresa_web         VARCHAR(150) NULL DEFAULT NULL,
+          pago_medio          VARCHAR(100) NULL DEFAULT NULL,
+          pago_banco          VARCHAR(100) NULL DEFAULT NULL,
+          pago_iban           VARCHAR(40)  NULL DEFAULT NULL,
+          pago_titular        VARCHAR(200) NULL DEFAULT NULL,
+          pago_cuando         VARCHAR(200) NULL DEFAULT NULL,
+          validez_dias        SMALLINT UNSIGNED NOT NULL DEFAULT 7,
+          condiciones_defecto JSON NOT NULL,
+          updated_by          INT UNSIGNED NULL DEFAULT NULL,
+          updated_at          DATETIME NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (id),
+          CONSTRAINT fk_pre_ajustes_usuario FOREIGN KEY (updated_by) REFERENCES users (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      // Una sola fila (id 1). CIF y dirección, vacíos: el PDF no los pinta
+      // hasta que alguien los complete en Ajustes. Sin contador sembrado.
+      await query(
+        `INSERT IGNORE INTO presupuesto_ajustes
+           (id, empresa_nombre, empresa_cif, empresa_direccion, empresa_email, empresa_telefono, empresa_web,
+            pago_medio, pago_banco, pago_iban, pago_titular, pago_cuando, validez_dias, condiciones_defecto, updated_at)
+         VALUES (1, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, 7, ?, ?)`,
+        ['VAP Servicios Sanitarios S.L.U.', 'info@vapss.net', '626 704 054', 'vapss.net',
+         'Transferencia bancaria', 'BBVA', 'ES68 0182 2256 3902 0157 7900', 'VAP Servicios Sanitarios S.L.U.',
+         'Por adelantado, en un único pago', JSON.stringify(CONDICIONES_V69), ahoraUtc()]);
+
+      // Permiso: como la v55, solo si ningún rol lo tiene aún (no resucita un revocado)
+      for (const [nombre, descripcion] of PERMISOS_V69) {
+        await query('INSERT IGNORE INTO permissions (nombre, descripcion) VALUES (?, ?)', [nombre, descripcion]);
+      }
+      for (const [permiso, roles] of Object.entries(REPARTO_V69)) {
+        const [ya] = await query(
+          `SELECT COUNT(*) AS c FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
+            WHERE p.nombre = ?`, [permiso]);
+        if (Number(ya[0]?.c) > 0) continue;
+        // El superadmin pasa por código; su fila es para que /admin lo pinte entero.
+        const conSuperadmin = [...roles, 'superadmin'];
+        await query(
+          `INSERT IGNORE INTO role_permissions (role_id, permission_id)
+           SELECT r.id, p.id FROM permissions p JOIN roles r ON r.nombre IN (${conSuperadmin.map(() => '?').join(',')})
+            WHERE p.nombre = ?`, [...conSuperadmin, permiso]);
+      }
+    },
+  },
+  // Postulantes (§2.16): los CV que llegan a rrhh@ se copian a la BD (cuerpo y
   // adjuntos en MEDIUMBLOB, nunca en uploads/) y se anonimizan a los 9 meses.
   // Estas tres tablas quedan FUERA del backup de Drive (scripts/backup).
   {
@@ -2792,4 +2978,7 @@ async function runMigrations(lista = MIGRATIONS) {
   return { aplicadas, fallida: null };
 }
 
-module.exports = { runMigrations, MIGRATIONS, TODAS_LAS_MIGRACIONES, PENDIENTES_DE_TANDA, ensureColumn, REPARTO_V55, PERMISOS_V55, REPARTO_V68, PERMISOS_V68, REPARTO_V71, PERMISOS_V71 };
+module.exports = {
+  runMigrations, MIGRATIONS, TODAS_LAS_MIGRACIONES, PENDIENTES_DE_TANDA, ensureColumn,
+  REPARTO_V55, PERMISOS_V55, REPARTO_V68, PERMISOS_V68, REPARTO_V69, PERMISOS_V69, CONDICIONES_V69, REPARTO_V71, PERMISOS_V71,
+};
