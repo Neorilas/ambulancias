@@ -336,14 +336,14 @@ const REPARTO_V55 = {
   trabajo_de_campo:     ['tecnico', 'enfermero', 'medico', 'tes_conductor'],
 };
 
-// Permiso que crea la v69 (los CV del buzón de RRHH) y su reparto. Solo el
+// Permiso que crea la v71 (los CV del buzón de RRHH) y su reparto. Solo el
 // administrador; el superadmin entra por código y además recibe la fila.
-// Nota: NO existe v68 en esta rama (los botiquines van aparte): el runner
-// aplica por NOMBRE, así que el salto v67 → v69 no le importa.
-const PERMISOS_V69 = [
+// Nota: en esta rama NO existen v68-v70 (botiquines y presupuestos, otras
+// ramas): el runner aplica por NOMBRE, así que el salto v67 → v71 no le importa.
+const PERMISOS_V71 = [
   ['ver_postulantes', 'Postulantes: ver los CV del buzón de RRHH, cambiar su estado y descargarlos'],
 ];
-const REPARTO_V69 = {
+const REPARTO_V71 = {
   ver_postulantes: ['administrador'],
 };
 
@@ -2471,8 +2471,8 @@ const TODAS_LAS_MIGRACIONES = [
   // adjuntos en MEDIUMBLOB, nunca en uploads/) y se anonimizan a los 9 meses.
   // Estas tres tablas quedan FUERA del backup de Drive (scripts/backup).
   {
-    version: 69,
-    name: 'v69_postulantes',
+    version: 71,
+    name: 'v71_postulantes',
     description: 'Postulantes: CV del buzón de RRHH (candidatos, adjuntos, estado del buzón) y permiso ver_postulantes',
     async run() {
       const estados = POSTULANTE_ESTADOS.map(e => `'${e}'`).join(',');
@@ -2486,6 +2486,9 @@ const TODAS_LAS_MIGRACIONES = [
           nombre               VARCHAR(150) NOT NULL COMMENT '«Anonimizado» tras anonimizar',
           email                VARCHAR(190) NULL DEFAULT NULL COMMENT 'Reply-To o From',
           telefono             VARCHAR(30)  NULL DEFAULT NULL COMMENT 'heurístico',
+          nombre_origen        ENUM('cv','correo','manual') NULL DEFAULT NULL COMMENT 'de dónde salió el nombre',
+          email_origen         ENUM('cv','correo','manual') NULL DEFAULT NULL COMMENT 'de dónde salió el email',
+          telefono_origen      ENUM('cv','correo','manual') NULL DEFAULT NULL COMMENT 'de dónde salió el teléfono',
           asunto               VARCHAR(255) NULL DEFAULT NULL,
           cuerpo               MEDIUMTEXT   NULL DEFAULT NULL COMMENT 'solo texto, hasta 100 000 caracteres',
           recibido_at          DATETIME     NOT NULL COMMENT 'UTC; fecha del correo',
@@ -2513,6 +2516,7 @@ const TODAS_LAS_MIGRACIONES = [
           tipo           ENUM('pdf','doc','docx') NOT NULL,
           tamano         INT UNSIGNED NOT NULL,
           contenido      MEDIUMBLOB   NOT NULL,
+          texto          MEDIUMTEXT   NULL DEFAULT NULL COMMENT 'texto sacado del CV (≤ 50 000 car.); no sale por la API',
           created_at     DATETIME     NOT NULL COMMENT 'UTC',
           PRIMARY KEY (id),
           INDEX idx_postulante_adj (postulante_id),
@@ -2539,6 +2543,7 @@ const TODAS_LAS_MIGRACIONES = [
           campo          ENUM('nombre','email','telefono','otro') NOT NULL,
           valor_extraido VARCHAR(255) NULL DEFAULT NULL COMMENT 'lo que sacó la app',
           valor_correcto VARCHAR(255) NULL DEFAULT NULL COMMENT 'lo que debía ser',
+          origen         ENUM('cv','correo','manual') NULL DEFAULT NULL COMMENT 'de dónde había salido valor_extraido',
           motivo         TEXT         NOT NULL,
           revisada       TINYINT(1)   NOT NULL DEFAULT 0,
           created_by     INT UNSIGNED NULL DEFAULT NULL,
@@ -2552,10 +2557,10 @@ const TODAS_LAS_MIGRACIONES = [
 
       // Permiso: reparto solo si ningún rol lo tiene aún (no resucitar lo que
       // alguien revoque a mano) y fila explícita del superadmin (§6.4).
-      for (const [nombre, descripcion] of PERMISOS_V69) {
+      for (const [nombre, descripcion] of PERMISOS_V71) {
         await query('INSERT IGNORE INTO permissions (nombre, descripcion) VALUES (?, ?)', [nombre, descripcion]);
       }
-      for (const [permiso, roles] of Object.entries(REPARTO_V69)) {
+      for (const [permiso, roles] of Object.entries(REPARTO_V71)) {
         const [ya] = await query(
           `SELECT COUNT(*) AS c FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
             WHERE p.nombre = ?`, [permiso]);
@@ -2646,4 +2651,4 @@ async function runMigrations(lista = MIGRATIONS) {
   return { aplicadas, fallida: null };
 }
 
-module.exports = { runMigrations, MIGRATIONS, TODAS_LAS_MIGRACIONES, PENDIENTES_DE_TANDA, ensureColumn, REPARTO_V55, PERMISOS_V55, REPARTO_V69, PERMISOS_V69 };
+module.exports = { runMigrations, MIGRATIONS, TODAS_LAS_MIGRACIONES, PENDIENTES_DE_TANDA, ensureColumn, REPARTO_V55, PERMISOS_V55, REPARTO_V71, PERMISOS_V71 };

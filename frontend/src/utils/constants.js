@@ -74,7 +74,7 @@ export const PERMISSIONS = {
   CHAT_ADMINISTRACION:  'chat_administracion',
   REVISAR_FIN_EVENTO:   'revisar_fin_evento',
   TRABAJO_DE_CAMPO:     'trabajo_de_campo',
-  // v69: los CV del buzón de RRHH
+  // v71: los CV del buzón de RRHH
   VER_POSTULANTES:      'ver_postulantes',
 };
 

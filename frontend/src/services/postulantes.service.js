@@ -37,6 +37,16 @@ export const postulantesService = {
     }
   },
 
+  /** Vuelve a sacar nombre, email y teléfono de los CV guardados (no pisa lo corregido a mano). Devuelve la ficha. */
+  async reextraer(id) {
+    try {
+      const r = await api.post(`/postulantes/${id}/reextraer`);
+      return r.data.data;
+    } catch (err) {
+      throw await mensajeDeError(err, 'No se pudieron volver a sacar los datos');
+    }
+  },
+
   async anonimizar(id) {
     try {
       const r = await api.post(`/postulantes/${id}/anonimizar`);

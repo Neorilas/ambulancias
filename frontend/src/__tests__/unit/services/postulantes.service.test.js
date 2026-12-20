@@ -41,6 +41,16 @@ describe('postulantes.service', () => {
     await expect(postulantesService.anonimizar(4)).rejects.toMatchObject({ message: 'No se pudo anonimizar' });
   });
 
+  it('reextraer devuelve la ficha y traduce el error', async () => {
+    api.post.mockResolvedValueOnce({ data: { data: { id: 4, nombre: 'Ana' } } });
+    expect(await postulantesService.reextraer(4)).toEqual({ id: 4, nombre: 'Ana' });
+    expect(api.post).toHaveBeenCalledWith('/postulantes/4/reextraer');
+    api.post.mockRejectedValueOnce({ response: { status: 409, data: { message: 'Está anonimizado' } } });
+    await expect(postulantesService.reextraer(4)).rejects.toMatchObject({ message: 'Está anonimizado', status: 409 });
+    api.post.mockRejectedValueOnce(new Error('red'));
+    await expect(postulantesService.reextraer(4)).rejects.toMatchObject({ message: 'No se pudieron volver a sacar los datos' });
+  });
+
   it('revisarBuzon usa el timeout largo', async () => {
     api.post.mockResolvedValueOnce({ data: { data: { ultima: { ok: true } } } });
     expect(await postulantesService.revisarBuzon()).toEqual({ ultima: { ok: true } });

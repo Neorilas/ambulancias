@@ -17,6 +17,8 @@ const logger = require('../utils/logger.utils');
 const { logAudit } = require('./auditoria.service');
 const { haceMeses } = require('./limpiezaRegistros.service');
 const { POSTULANTE_ESTADOS, POSTULANTES_RETENCION_MESES } = require('../config/constants');
+const { datosDeCv } = require('../utils/extraccionCv.utils');
+const { textoDeAdjunto } = require('./textoCv.service');
 
 const POR_PAGINA = 20;
 const TANDA = 200;
@@ -67,14 +69,15 @@ async function listar({ q, estado, page } = {}) {
 /** La ficha con el cuerpo y la lista de adjuntos (sin su contenido), o null. */
 async function detalle(id) {
   const [filas] = await query(
-    `SELECT p.id, p.nombre, p.remitente, p.email, p.telefono, p.asunto, p.cuerpo, p.recibido_at, p.estado,
+    `SELECT p.id, p.nombre, p.remitente, p.email, p.telefono, p.nombre_origen, p.email_origen, p.telefono_origen,
+            p.asunto, p.cuerpo, p.recibido_at, p.estado,
             p.notas, p.adjuntos_descartados, p.aviso, p.estado_por, p.estado_at, p.anonimizado_at
        FROM postulantes p WHERE p.id = ?`, [id]);
   if (!filas[0]) return null;
   const [adjuntos] = await query(
     'SELECT id, nombre_fichero, tipo, tamano FROM postulante_adjuntos WHERE postulante_id = ? ORDER BY id', [id]);
   const [correcciones] = await query(
-    `SELECT c.id, c.campo, c.valor_extraido, c.valor_correcto, c.motivo, c.revisada, c.created_at,
+    `SELECT c.id, c.campo, c.valor_extraido, c.valor_correcto, c.origen, c.motivo, c.revisada, c.created_at,
             u.username AS creada_por
        FROM postulante_correcciones c LEFT JOIN users u ON u.id = c.created_by
       WHERE c.postulante_id = ? ORDER BY c.id DESC`, [id]);
@@ -82,6 +85,8 @@ async function detalle(id) {
 }
 
 const CAMPOS_EDITABLES = ['nombre', 'email', 'telefono', 'notas'];
+/** Columna donde se apunta de dónde salió cada dato de contacto. */
+const ORIGENES = { nombre: 'nombre_origen', email: 'email_origen', telefono: 'telefono_origen' };
 
 /**
  * Cambia solo los campos que vengan. Un anonimizado no se toca (409).
@@ -90,7 +95,7 @@ const CAMPOS_EDITABLES = ['nombre', 'email', 'telefono', 'notas'];
  * @returns {Promise<{cambios: object}|null>} null si no existe
  */
 async function actualizar(id, datos = {}, usuario = null) {
-  const [filas] = await query('SELECT id, estado, anonimizado_at FROM postulantes WHERE id = ?', [id]);
+  const [filas] = await query('SELECT id, estado, nombre, email, telefono, anonimizado_at FROM postulantes WHERE id = ?', [id]);
   const actual = filas[0];
   if (!actual) return null;
   if (actual.anonimizado_at) throw fallo(409, 'El postulante está anonimizado y no se puede modificar');
@@ -110,6 +115,9 @@ async function actualizar(id, datos = {}, usuario = null) {
     if (campo === 'nombre' && valor === null) throw fallo(422, 'El nombre no puede estar vacío');
     sets.push(`${campo} = ?`);
     params.push(valor);
+    // Lo cambia una persona: la reextracción ya no lo pisa (§2.15). Solo si el
+    // valor cambia de verdad: la pantalla manda los tres datos aunque se toque uno.
+    if (ORIGENES[campo] && (actual[campo] ?? null) !== valor) sets.push(`${ORIGENES[campo]} = 'manual'`);
     cambios[campo] = true;
   }
   if (!sets.length) return { cambios: {} };
@@ -156,18 +164,22 @@ async function corregir(id, datos = {}, usuario = null) {
   }
   return transaction(async (conn) => {
     const [filas] = await conn.query(
-      'SELECT id, nombre, email, telefono, anonimizado_at FROM postulantes WHERE id = ? FOR UPDATE', [id]);
+      `SELECT id, nombre, email, telefono, nombre_origen, email_origen, telefono_origen, anonimizado_at
+         FROM postulantes WHERE id = ? FOR UPDATE`, [id]);
     const actual = filas[0];
     if (!actual) return null;
     if (actual.anonimizado_at) throw fallo(409, 'El postulante está anonimizado y no se puede modificar');
     const extraido = campo === 'otro' ? null : recortar(actual[campo], 255);
+    // De dónde había salido el dato: así la revisión sabe qué regla falló
+    const origen = campo === 'otro' ? null : (actual[ORIGENES[campo]] || null);
     const instante = ahora();
     await conn.query(
-      `INSERT INTO postulante_correcciones (postulante_id, campo, valor_extraido, valor_correcto, motivo, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [id, campo, extraido, correcto, motivo, usuario?.id ?? null, instante]);
+      `INSERT INTO postulante_correcciones (postulante_id, campo, valor_extraido, valor_correcto, motivo, created_by, created_at, origen)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, campo, extraido, correcto, motivo, usuario?.id ?? null, instante, origen]);
     if (aplicar) {
-      await conn.query(`UPDATE postulantes SET ${campo} = ?, updated_at = ? WHERE id = ?`, [correcto, instante, id]);
+      await conn.query(`UPDATE postulantes SET ${campo} = ?, ${ORIGENES[campo]} = 'manual', updated_at = ? WHERE id = ?`,
+        [correcto, instante, id]);
     }
     return { campo, aplicada: aplicar };
   });
@@ -212,6 +224,60 @@ async function marcarCorreccion(id, revisada) {
 }
 
 /**
+ * Vuelve a sacar nombre, email y teléfono del texto de los CV guardados (sirve
+ * para los ya importados y para probar tras ajustar las reglas). NO pisa los
+ * datos con origen `manual` (los cambió una persona) y, si el CV no da un
+ * dato, deja el que había (no baja del CV al correo). Vuelve a guardar el
+ * `texto` de cada adjunto. null si no existe.
+ * @returns {Promise<{cambios: object}|null>} `cambios`: campo -> true, solo los que cambiaron
+ */
+async function reextraer(id) {
+  const [filas] = await query(
+    `SELECT id, nombre, email, telefono, nombre_origen, email_origen, telefono_origen, anonimizado_at
+       FROM postulantes WHERE id = ?`, [id]);
+  const actual = filas[0];
+  if (!actual) return null;
+  if (actual.anonimizado_at) throw fallo(409, 'El postulante está anonimizado y no se puede modificar');
+  const [adjuntos] = await query(
+    'SELECT id, tipo, contenido FROM postulante_adjuntos WHERE postulante_id = ? ORDER BY id', [id]);
+
+  // El texto se saca fuera de la transacción: un PDF lento no retiene la conexión
+  const textos = [];
+  for (const a of adjuntos) {
+    const contenido = Buffer.isBuffer(a.contenido) ? a.contenido : Buffer.from(a.contenido || []);
+    textos.push({ id: a.id, texto: await textoDeAdjunto(contenido, a.tipo) });
+  }
+  const deCv = textos.map(t => datosDeCv(t.texto));
+  const sets = [];
+  const params = [];
+  const cambios = {};
+  for (const [campo, col] of Object.entries(ORIGENES)) {
+    if (actual[col] === 'manual') continue;
+    const nuevo = deCv.map(d => d[campo]).find(Boolean);
+    if (!nuevo) continue;
+    if (nuevo !== actual[campo] || actual[col] !== 'cv') {
+      sets.push(`${campo} = ?`, `${col} = 'cv'`);
+      params.push(nuevo);
+      if (nuevo !== actual[campo]) cambios[campo] = true;
+    }
+  }
+  const instante = ahora();
+  await transaction(async (conn) => {
+    for (const t of textos) {
+      await conn.query('UPDATE postulante_adjuntos SET texto = ? WHERE id = ?', [t.texto || null, t.id]);
+    }
+    if (sets.length) {
+      // Repite la condición: si se anonimizó entre la consulta y el UPDATE, no escribe.
+      const [r] = await conn.query(
+        `UPDATE postulantes SET ${sets.join(', ')}, updated_at = ? WHERE id = ? AND anonimizado_at IS NULL`,
+        [...params, instante, id]);
+      if (r && r.affectedRows === 0) throw fallo(409, 'El postulante está anonimizado y no se puede modificar');
+    }
+  });
+  return { cambios };
+}
+
+/**
  * Anonimiza uno: borra sus adjuntos y deja solo id, fecha, estado y el hash
  * del Message-ID (sin él, un cambio de UIDVALIDITY lo volvería a importar).
  * @returns {Promise<boolean>} true si lo anonimizó ahora
@@ -221,7 +287,8 @@ async function anonimizarUno(id, instante = ahora()) {
     const [r] = await conn.query(
       `UPDATE postulantes
           SET nombre = 'Anonimizado', remitente = NULL, email = NULL, telefono = NULL, asunto = NULL,
-              cuerpo = NULL, notas = NULL, anonimizado_at = ?, updated_at = ?
+              cuerpo = NULL, notas = NULL, nombre_origen = NULL, email_origen = NULL, telefono_origen = NULL,
+              anonimizado_at = ?, updated_at = ?
         WHERE id = ? AND anonimizado_at IS NULL`,
       [instante, instante, id]);
     if (!r || r.affectedRows === 0) return false;
@@ -265,6 +332,6 @@ async function anonimizarVencidos(instante = ahora()) {
 }
 
 module.exports = {
-  listar, detalle, actualizar, adjunto, corregir, listarCorrecciones, marcarCorreccion, anonimizarUno, anonimizarVencidos,
+  listar, detalle, actualizar, adjunto, corregir, reextraer, listarCorrecciones, marcarCorreccion, anonimizarUno, anonimizarVencidos,
   POR_PAGINA, TANDA,
 };

@@ -3,7 +3,7 @@
 jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn(), logError: jest.fn(), logAccesoSensible: jest.fn() }));
 jest.mock('../../../services/postulantes.service', () => ({
   listar: jest.fn(), detalle: jest.fn(), actualizar: jest.fn(), adjunto: jest.fn(), anonimizarUno: jest.fn(),
-  corregir: jest.fn(), listarCorrecciones: jest.fn(), marcarCorreccion: jest.fn(),
+  corregir: jest.fn(), listarCorrecciones: jest.fn(), marcarCorreccion: jest.fn(), reextraer: jest.fn(),
 }));
 jest.mock('../../../services/buzonPostulantes.service', () => ({
   estado: jest.fn(), configurado: jest.fn(), revisarBuzon: jest.fn(),
@@ -19,6 +19,32 @@ const ADMIN = { id: 67, username: 'fjtamayo', roles: ['administrador'] };
 
 describe('postulantes.controller', () => {
   beforeEach(() => { jest.clearAllMocks(); });
+
+  describe('reextraer', () => {
+    it('audita solo los campos que cambiaron y devuelve la ficha', async () => {
+      servicio.reextraer.mockResolvedValue({ cambios: { nombre: true, email: true } });
+      servicio.detalle.mockResolvedValue({ id: 4 });
+      const res = mockRes();
+      await ctrl.reextraerPostulante(mockReq({ user: ADMIN, params: { id: '4' } }), res, mockNext());
+      expect(res.statusCode).toBe(200);
+      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'reextraer_postulante', entityId: 4, details: { campos: ['nombre', 'email'] } }));
+    });
+
+    it('404, 409 del servicio e id no válido', async () => {
+      servicio.reextraer.mockResolvedValueOnce(null);
+      let res = mockRes();
+      await ctrl.reextraerPostulante(mockReq({ user: ADMIN, params: { id: '4' } }), res, mockNext());
+      expect(res.statusCode).toBe(404);
+      servicio.reextraer.mockRejectedValueOnce(Object.assign(new Error('anonimizado'), { status: 409 }));
+      res = mockRes();
+      await ctrl.reextraerPostulante(mockReq({ user: ADMIN, params: { id: '4' } }), res, mockNext());
+      expect(res.statusCode).toBe(409);
+      res = mockRes();
+      await ctrl.reextraerPostulante(mockReq({ user: ADMIN, params: { id: 'x' } }), res, mockNext());
+      expect(res.statusCode).toBe(400);
+      expect(logAudit).not.toHaveBeenCalled();
+    });
+  });
 
   describe('correcciones', () => {
     it('createCorreccion audita solo el campo y devuelve la ficha', async () => {

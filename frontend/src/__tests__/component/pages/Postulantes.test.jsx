@@ -6,7 +6,7 @@ vi.mock('../../../services/postulantes.service.js', () => ({
   postulantesService: {
     listar: vi.fn(), obtener: vi.fn(), actualizar: vi.fn(), anonimizar: vi.fn(),
     buzon: vi.fn(), revisarBuzon: vi.fn(), descargarCv: vi.fn(),
-    vistaCv: vi.fn(), corregir: vi.fn(), listarCorrecciones: vi.fn(), marcarCorreccion: vi.fn(),
+    vistaCv: vi.fn(), corregir: vi.fn(), reextraer: vi.fn(), listarCorrecciones: vi.fn(), marcarCorreccion: vi.fn(),
   },
 }));
 vi.mock('../../../components/postulantes/VistaPreviaPdf.jsx', () => ({
@@ -213,9 +213,43 @@ describe('Postulantes', () => {
       expect(screen.queryByText('Vista de cv.pdf')).not.toBeInTheDocument();
     });
 
+    it('bajo cada dato dice de dónde salió: del CV, del correo o corregido a mano', async () => {
+      svc.obtener.mockResolvedValue({ ...FICHA_ANA, nombre_origen: 'cv', email_origen: 'correo', telefono_origen: 'manual' });
+      montar();
+      fireEvent.click(await screen.findByText('Ana Pérez'));
+      await screen.findByText('Hola <b>equipo</b>, adjunto mi CV');
+      expect(screen.getByText('del CV')).toBeInTheDocument();
+      expect(screen.getByText('del correo')).toBeInTheDocument();
+      expect(screen.getByText('corregido a mano')).toBeInTheDocument();
+    });
+
+    it('«Volver a sacar los datos» pide la reextracción y pinta la ficha nueva', async () => {
+      await abrir();
+      svc.reextraer.mockResolvedValue({ ...FICHA_ANA, nombre: 'Ana Pérez Ortega', nombre_origen: 'cv' });
+      fireEvent.click(screen.getByRole('button', { name: 'Volver a sacar los datos' }));
+      await waitFor(() => expect(svc.reextraer).toHaveBeenCalledWith('5'));
+      expect(await screen.findByDisplayValue('Ana Pérez Ortega')).toBeInTheDocument();
+      expect(screen.getByText('del CV')).toBeInTheDocument();
+    });
+
+    it('sin adjuntos no ofrece volver a sacar los datos, y un error se avisa', async () => {
+      svc.obtener.mockResolvedValue({ ...FICHA_ANA, adjuntos: [] });
+      montar();
+      fireEvent.click(await screen.findByText('Ana Pérez'));
+      await screen.findByText('Hola <b>equipo</b>, adjunto mi CV');
+      expect(screen.queryByRole('button', { name: 'Volver a sacar los datos' })).not.toBeInTheDocument();
+    });
+
+    it('un error al volver a sacar los datos se avisa', async () => {
+      await abrir();
+      svc.reextraer.mockRejectedValue(new Error('No se pudieron volver a sacar los datos'));
+      fireEvent.click(screen.getByRole('button', { name: 'Volver a sacar los datos' }));
+      expect(await screen.findByText('No se pudieron volver a sacar los datos')).toBeInTheDocument();
+    });
+
     it('«No es correcto» apunta el aviso con el motivo y recarga la ficha', async () => {
       await abrir();
-      expect(screen.getByText('Sacados del correo, no del CV.')).toBeInTheDocument();
+      expect(screen.queryByText('Sacados del correo, no del CV.')).not.toBeInTheDocument();
       fireEvent.click(screen.getAllByRole('button', { name: 'No es correcto' })[2]);
       const form = screen.getByRole('form', { name: 'Dato mal sacado: Teléfono' });
       expect(within(form).getByRole('button', { name: 'Apuntar' })).toBeDisabled();

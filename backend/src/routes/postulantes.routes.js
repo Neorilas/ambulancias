@@ -55,6 +55,7 @@ router.post('/:id/correcciones', [
   body('motivo').isString().trim().isLength({ min: 1, max: 1000 }).withMessage('Explica por qué está mal (máx. 1000 caracteres)'),
   handleValidation,
 ], ctrl.createCorreccion);
+router.post('/:id/reextraer', [id, handleValidation], ctrl.reextraerPostulante);
 router.post('/:id/anonimizar', [id, handleValidation], ctrl.anonimizarPostulante);
 router.get('/:id', [id, handleValidation], ctrl.getPostulante);
 router.patch('/:id', [

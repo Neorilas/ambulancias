@@ -7,6 +7,9 @@
 
 jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn(), logError: jest.fn() }));
 
+jest.mock('../../../services/textoCv.service', () => ({ textoDeAdjunto: jest.fn() }));
+
+const { textoDeAdjunto } = require('../../../services/textoCv.service');
 const { query, transaction } = require('../../../config/database');
 const { logAudit } = require('../../../services/auditoria.service');
 const s = require('../../../services/postulantes.service');
@@ -143,6 +146,80 @@ describe('postulantes.service', () => {
       conn.query.mockResolvedValueOnce([{ affectedRows: 0 }]);
       expect(await s.anonimizarUno(5)).toBe(false);
       expect(conn.query).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('origen de los datos y reextraer (§2.15)', () => {
+    it('un dato que cambia una persona (PATCH) queda con origen «manual»', async () => {
+      query.mockResolvedValueOnce([[{ id: 1, estado: 'nuevo', anonimizado_at: null }]]).mockResolvedValueOnce([{ affectedRows: 1 }]);
+      await s.actualizar(1, { telefono: '+34 600 000 000', notas: 'x' }, { id: 1 });
+      const sql = query.mock.calls[1][0];
+      expect(sql).toContain("telefono_origen = 'manual'");
+      expect(sql).not.toContain('nombre_origen');
+    });
+
+    it('si el valor que llega es el que ya había, el origen no cambia (la pantalla manda los tres datos)', async () => {
+      query.mockResolvedValueOnce([[{ id: 1, estado: 'nuevo', nombre: 'Ana', email: 'a@x.es', telefono: null, anonimizado_at: null }]])
+        .mockResolvedValueOnce([{ affectedRows: 1 }]);
+      await s.actualizar(1, { nombre: 'Ana', email: 'a@x.es', telefono: '+34 600 000 000' }, { id: 1 });
+      const sql = query.mock.calls[1][0];
+      expect(sql).toContain("telefono_origen = 'manual'");
+      expect(sql).not.toContain('nombre_origen');
+      expect(sql).not.toContain('email_origen');
+    });
+
+    it('una corrección con valor guarda el origen que tenía el dato y lo deja «manual»', async () => {
+      conn.query.mockResolvedValueOnce([[{ id: 4, nombre: 'Ana', email: 'a@x.es', telefono: null, email_origen: 'cv', anonimizado_at: null }]]);
+      await s.corregir(4, { campo: 'email', valor_correcto: 'b@x.es', motivo: 'otro correo' }, { id: 7 });
+      expect(conn.query.mock.calls[1][1].slice(-1)).toEqual(['cv']);
+      expect(conn.query.mock.calls[2][0]).toContain("email_origen = 'manual'");
+    });
+
+    describe('reextraer', () => {
+      const ficha = (extra = {}) => ({ id: 3, nombre: 'Remitente', email: 'r@x.es', telefono: null,
+        nombre_origen: 'correo', email_origen: 'correo', telefono_origen: null, anonimizado_at: null, ...extra });
+      const CV = 'Lucía Prueba Ortega\nlucia@ejemplo.test\n611 22 33 44\n';
+
+      beforeEach(() => { textoDeAdjunto.mockReset(); });
+
+      it('vuelve a sacar los datos del texto del CV, con origen «cv», y guarda el texto', async () => {
+        query.mockResolvedValueOnce([[ficha()]]).mockResolvedValueOnce([[{ id: 9, tipo: 'pdf', contenido: Buffer.from('%PDF-') }]]);
+        textoDeAdjunto.mockResolvedValue(CV);
+        const r = await s.reextraer(3);
+        expect(r.cambios).toEqual({ nombre: true, email: true, telefono: true });
+        expect(conn.query.mock.calls[0]).toEqual(['UPDATE postulante_adjuntos SET texto = ? WHERE id = ?', [CV, 9]]);
+        const [sql, params] = conn.query.mock.calls[1];
+        expect(sql).toContain("nombre_origen = 'cv'");
+        expect(sql).toContain('AND anonimizado_at IS NULL');
+        expect(params).toEqual(['Lucía Prueba Ortega', 'lucia@ejemplo.test', '+34 611 223 344', expect.any(Date), 3]);
+      });
+
+      it('NO pisa lo que cambió una persona (origen «manual»)', async () => {
+        query.mockResolvedValueOnce([[ficha({ nombre_origen: 'manual', email_origen: 'manual' })]])
+          .mockResolvedValueOnce([[{ id: 9, tipo: 'pdf', contenido: Buffer.from('%PDF-') }]]);
+        textoDeAdjunto.mockResolvedValue(CV);
+        const r = await s.reextraer(3);
+        expect(r.cambios).toEqual({ telefono: true });
+        const sql = conn.query.mock.calls[1][0];
+        expect(sql).not.toContain('nombre =');
+        expect(sql).not.toContain('email =');
+        expect(sql).toContain('telefono = ?');
+      });
+
+      it('si el CV no da un dato, se deja el que había (no baja al correo ni se borra)', async () => {
+        query.mockResolvedValueOnce([[ficha()]]).mockResolvedValueOnce([[{ id: 9, tipo: 'pdf', contenido: Buffer.from('%PDF-') }]]);
+        textoDeAdjunto.mockResolvedValue('');
+        const r = await s.reextraer(3);
+        expect(r.cambios).toEqual({});
+        expect(conn.query).toHaveBeenCalledTimes(1);   // solo el texto del adjunto: ni un UPDATE de postulantes
+      });
+
+      it('404 si no existe y 409 si está anonimizado', async () => {
+        query.mockResolvedValueOnce([[]]);
+        expect(await s.reextraer(3)).toBeNull();
+        query.mockResolvedValueOnce([[ficha({ anonimizado_at: new Date() })]]);
+        await expect(s.reextraer(3)).rejects.toMatchObject({ status: 409 });
+      });
     });
   });
 

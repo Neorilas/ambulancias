@@ -84,8 +84,10 @@ function renglones(items) {
 /**
  * El texto de las primeras páginas, un renglón visual por línea (ver
  * `renglones`). '' si no tiene texto, está cifrado o no se puede abrir.
+ * `opciones.paginas` / `opciones.timeoutMs` cambian los topes (los CV de
+ * postulantes, §2.15, usan 3 páginas y 10 s).
  */
-async function textoDePdf(buffer) {
+async function textoDePdf(buffer, { paginas = MAX_PAGINAS, timeoutMs = TIMEOUT_MS } = {}) {
   let pdf;
   let reloj;
   try {
@@ -95,7 +97,7 @@ async function textoDePdf(buffer) {
       // CVE-2024-4367 de pdf.js ejecutaba JavaScript desde una fuente del PDF.
       pdf = await getDocumentProxy(new Uint8Array(buffer), { isEvalSupported: false });
       const lineas = [];
-      for (let n = 1; n <= Math.min(pdf.numPages, MAX_PAGINAS); n++) {
+      for (let n = 1; n <= Math.min(pdf.numPages, paginas); n++) {
         const pagina = await pdf.getPage(n);
         const { items } = await pagina.getTextContent();
         lineas.push(...renglones(items.slice(0, MAX_ITEMS_PAGINA)));
@@ -103,11 +105,11 @@ async function textoDePdf(buffer) {
       return lineas.join('\n').slice(0, MAX_TEXTO);
     })();
     const tope = new Promise((_, rechazar) => {
-      reloj = setTimeout(() => rechazar(new Error('tiempo agotado leyendo el PDF')), TIMEOUT_MS);
+      reloj = setTimeout(() => rechazar(new Error('tiempo agotado leyendo el PDF')), timeoutMs);
     });
     return await Promise.race([leer, tope]);
   } catch (err) {
-    logger.warn(`Lector de facturas: no se pudo leer el PDF (${err.message})`);
+    logger.warn(`Lector de PDF: no se pudo leer el PDF (${err.message})`);
     return '';
   } finally {
     clearTimeout(reloj);

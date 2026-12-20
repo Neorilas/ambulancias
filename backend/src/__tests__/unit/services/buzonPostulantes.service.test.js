@@ -32,11 +32,14 @@ jest.mock('imapflow', () => ({
   ImapFlow: jest.fn().mockImplementation((opts) => { mockOpciones.push(opts); return mockCliente; }),
 }));
 jest.mock('../../../services/auditoria.service', () => ({ logAudit: jest.fn(), logError: jest.fn() }));
+// El texto de los CV se simula (unpdf es ESM); su propio test está en textoCv.service.test.js
+jest.mock('../../../services/textoCv.service', () => ({ textoDeAdjunto: jest.fn() }));
 
 const { query, transaction } = require('../../../config/database');
 const { logAudit } = require('../../../services/auditoria.service');
 const logger = require('../../../utils/logger.utils');
 const buzon = require('../../../services/buzonPostulantes.service');
+const { textoDeAdjunto } = require('../../../services/textoCv.service');
 
 const ENV = {
   POSTULANTES_IMAP_USUARIO: 'rrhh@ejemplo.test',
@@ -115,6 +118,8 @@ describe('buzonPostulantes.service', () => {
     }));
     logAudit.mockReset();
     logger.error.mockReset();
+    textoDeAdjunto.mockReset();
+    textoDeAdjunto.mockResolvedValue('');
   });
 
   afterAll(() => { process.env = envAntes; });
@@ -171,6 +176,39 @@ describe('buzonPostulantes.service', () => {
     expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
       action: 'import_postulante', userId: null, details: { importados: 1, descartados: 0 } }));
     expect(JSON.stringify(logAudit.mock.calls)).not.toContain('ana@');
+  });
+
+  describe('datos del CV (§2.15)', () => {
+    const CV = 'María Peñalara Soto\nTécnico de prueba\nmaria.cv@ejemplo.test\nTel. 699 11 22 33\n';
+    const importa = async (adjuntos, texto) => {
+      textoDeAdjunto.mockResolvedValue(texto);
+      mockCliente.search.mockResolvedValue([5]);
+      mockCliente.fetch.mockReturnValue(iterable([meta(5)]));
+      mockCliente.fetchOne.mockResolvedValue({ source: eml({ adjuntos }) });
+      return buzon.revisarBuzon();
+    };
+
+    it('nombre, email y teléfono salen del CV y se apunta el origen; el texto se guarda en el adjunto', async () => {
+      await importa([{ nombre: 'cv.pdf', contenido: PDF, mime: 'application/pdf' }], CV);
+      const p = bd.inserts[0];
+      expect(p.slice(4, 7)).toEqual(['María Peñalara Soto', 'maria.cv@ejemplo.test', '+34 699 112 233']);
+      expect(p.slice(-3)).toEqual(['cv', 'cv', 'cv']);
+      expect(bd.adjuntos[0][bd.adjuntos[0].length - 1]).toBe(CV);
+      expect(textoDeAdjunto).toHaveBeenCalledWith(PDF, 'pdf');
+    });
+
+    it('lo que el CV no da se queda con el del correo, con origen «correo»', async () => {
+      await importa([{ nombre: 'cv.pdf', contenido: PDF, mime: 'application/pdf' }], 'Experiencia laboral\n2019 - 2024 Trabajos varios\n');
+      const p = bd.inserts[0];
+      expect(p.slice(4, 7)).toEqual(['Ana Pérez', 'ana@ejemplo.test', '+34 612 345 678']);
+      expect(p.slice(-3)).toEqual(['correo', 'correo', 'correo']);
+    });
+
+    it('sin texto (PDF escaneado) o sin adjuntos: todo del correo y el adjunto sin texto', async () => {
+      await importa([{ nombre: 'cv.pdf', contenido: PDF, mime: 'application/pdf' }], '');
+      expect(bd.inserts[0].slice(-3)).toEqual(['correo', 'correo', 'correo']);
+      expect(bd.adjuntos[0][bd.adjuntos[0].length - 1]).toBeNull();
+    });
   });
 
   it('un correo solo HTML guarda el texto sin etiquetas, nunca el HTML', async () => {

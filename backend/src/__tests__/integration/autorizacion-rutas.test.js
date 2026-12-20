@@ -154,6 +154,7 @@ const ACCESO = {
   'GET /postulantes/:id':              ['oculta'],
   'PATCH /postulantes/:id':            ['oculta'],
   'POST /postulantes/:id/anonimizar':  ['oculta'],
+  'POST /postulantes/:id/reextraer':   ['oculta'],
   'GET /postulantes/:id/adjuntos/:adjuntoId/descarga': ['oculta'],
   'GET /almacen/productos':            ['oculta'],
   'POST /almacen/productos':           ['oculta'],

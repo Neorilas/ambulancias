@@ -21,7 +21,7 @@
 |---|---|---|---|
 | BD MySQL (`mysql_data`) | `mysqldump` comprimido, diario 02:00 UTC (04:00 en España en verano, 03:00 en invierno) | `/root/ambulancia-backups/db/`, 14 días | `<destino>/db/`, no se borra nunca |
 | Chat (tablas `chat_*`) | **no se copian los datos**: el dump lleva solo su estructura (`--no-data`), ver §1.1 | — | — |
-| Postulantes (tablas `postulante*`, v69) | **no se copian los datos**: el dump lleva solo su estructura (`--no-data`), ver §1.3 | — | — |
+| Postulantes (tablas `postulante*`, v71) | **no se copian los datos**: el dump lleva solo su estructura (`--no-data`), ver §1.3 | — | — |
 | PDF de las facturas (`facturas.contenido`) | **fuera del dump** (van las filas con `contenido` vacío); cada PDF se saca **una vez** a un fichero, ver §1.2 | `/root/ambulancia-backups/facturas/factura_<id>.pdf`, sin borrado | `<destino>/facturas/`, **sin** borrado |
 | Fotos (`uploads_data`) | `rclone copy`, solo las nuevas | — | `<destino>/uploads/`, **sin** borrado |
 | Logs (`logs_data`) | no se copian | — | — |
@@ -136,7 +136,7 @@ dice dónde); `2` BD copiada en local pero **sin copia externa**. Un 2 no es un
 ### 1.3 Los postulantes no van en los backups
 
 Decisión del usuario (2026-12-20): los CV que llegan a `rrhh@` (tablas
-`postulantes`, `postulante_adjuntos` y `postulantes_buzon`, v69) se anonimizan
+`postulantes`, `postulante_adjuntos` y `postulantes_buzon`, v71) se anonimizan
 solos a los 9 meses, y los dumps de Drive **no se borran nunca**: un CV dentro
 de un dump viviría para siempre y la retención no serviría de nada.
 

@@ -44,3 +44,8 @@ export function textoAdjuntosDescartados(n) {
 export const CAMPO_CORRECCION_LABELS = {
   nombre: 'Nombre', email: 'Email', telefono: 'Teléfono', otro: 'Otro dato',
 };
+
+/** De dónde salió un dato de contacto (columnas `*_origen`, MAPA_CODIGO.md §2.15). */
+export const ORIGEN_DATO_LABELS = {
+  cv: 'del CV', correo: 'del correo', manual: 'corregido a mano',
+};

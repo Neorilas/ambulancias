@@ -29,6 +29,8 @@ const logger           = require('../utils/logger.utils');
 const {
   tipoAdjunto, telefonoDe, esCorreoAutomatico, cabecerasDe, hashMessageId, recortar,
 } = require('../utils/postulantes.utils');
+const { elegirDatos }  = require('../utils/extraccionCv.utils');
+const { textoDeAdjunto } = require('./textoCv.service');
 
 const MB = 1024 * 1024;
 const MAX_ADJUNTOS = 5;
@@ -97,14 +99,14 @@ async function importarCorreo(source, ctx = {}) {
   const de = correo?.from?.value?.[0] || ctx.sobre?.from?.[0] || {};
   const remitente = recortar(de.address, 190);
   const respondeA = correo?.replyTo?.value?.[0]?.address;
-  const email = recortar(respondeA || de.address, 190);
+  const emailCorreo = recortar(respondeA || de.address, 190);
   const parteLocal = String(de.address || '').split('@')[0];
-  const nombre = (recortar(de.name, 150) || recortar(parteLocal, 150) || 'Sin nombre').trim();
+  const nombreCorreo = (recortar(de.name, 150) || recortar(parteLocal, 150) || 'Sin nombre').trim();
   const asunto = recortar(correo?.subject ?? ctx.sobre?.subject, 255);
   // Solo el texto: mailparser lo saca del HTML si el correo no trae parte de texto.
   const cuerpo = correo ? recortar(correo.text, MAX_CUERPO) : null;
   const recibido = [correo?.date, ctx.sobre?.date].find(d => d instanceof Date && !Number.isNaN(d.getTime())) || ahora();
-  const telefono = telefonoDe(`${asunto || ''}\n${cuerpo || ''}`);
+  const telefonoCorreo = telefonoDe(`${asunto || ''}\n${cuerpo || ''}`);
   const hash = hashMessageId(
     correo?.messageId ?? ctx.sobre?.messageId,
     `${recibido.toISOString()}|${remitente}|${asunto}|${ctx.size || (source ? source.length : 0)}`
@@ -121,8 +123,15 @@ async function importarCorreo(source, ctx = {}) {
       tipo: t.tipo,
       tamano: a.content.length,
       contenido: a.content,
+      // El texto del CV (PDF/DOCX); '' si no hay. Nunca lanza.
+      texto: await textoDeAdjunto(a.content, t.tipo),
     });
   }
+
+  // Cada dato, del CV primero y, si el CV no lo da, del correo (§2.15)
+  const datos = elegirDatos(adjuntos.map(a => a.texto).filter(Boolean),
+    { nombre: nombreCorreo, email: emailCorreo, telefono: telefonoCorreo });
+  const { nombre, email, telefono } = datos;
 
   const ahoraUtc = ahora();
   try {
@@ -130,16 +139,18 @@ async function importarCorreo(source, ctx = {}) {
       const [r] = await conn.query(
         `INSERT INTO postulantes
            (message_id_hash, imap_uidvalidity, imap_uid, remitente, nombre, email, telefono, asunto, cuerpo,
-            recibido_at, estado, adjuntos_descartados, aviso, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nuevo', ?, ?, ?, ?)`,
+            recibido_at, estado, adjuntos_descartados, aviso, created_at, updated_at,
+            nombre_origen, email_origen, telefono_origen)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'nuevo', ?, ?, ?, ?, ?, ?, ?)`,
         [hash, ctx.uidvalidity ?? null, ctx.uid ?? null, remitente, nombre, email, telefono, asunto, cuerpo,
-         recibido, descartados, ctx.aviso || null, ahoraUtc, ahoraUtc]
+         recibido, descartados, ctx.aviso || null, ahoraUtc, ahoraUtc,
+         datos.nombre_origen, datos.email_origen, datos.telefono_origen]
       );
       for (const a of adjuntos) {
         await conn.query(
-          `INSERT INTO postulante_adjuntos (postulante_id, nombre_fichero, tipo, tamano, contenido, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-          [r.insertId, a.nombre, a.tipo, a.tamano, a.contenido, ahoraUtc]
+          `INSERT INTO postulante_adjuntos (postulante_id, nombre_fichero, tipo, tamano, contenido, created_at, texto)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [r.insertId, a.nombre, a.tipo, a.tamano, a.contenido, ahoraUtc, a.texto || null]
         );
       }
       return r.insertId;

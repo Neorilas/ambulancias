@@ -23,7 +23,7 @@ import FormularioCorreccion from './FormularioCorreccion.jsx';
 import { postulantesService } from '../../services/postulantes.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import { POSTULANTE_ESTADOS, POSTULANTE_ESTADO_LABELS } from '../../utils/constants.js';
-import { POSTULANTE_ESTADO_COLORS, CAMPO_CORRECCION_LABELS, textoAdjuntosDescartados } from '../../utils/postulantes.js';
+import { POSTULANTE_ESTADO_COLORS, CAMPO_CORRECCION_LABELS, ORIGEN_DATO_LABELS, textoAdjuntosDescartados } from '../../utils/postulantes.js';
 import { fmtTamano } from '../../utils/facturas.js';
 import { formatDateTime } from '../../utils/dateUtils.js';
 
@@ -98,6 +98,19 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
     }
   };
 
+  const reextraer = async () => {
+    setGuardando(true);
+    try {
+      aplicar(await postulantesService.reextraer(id));
+      notify.success('Datos vueltos a sacar del CV');
+      onCambio?.();
+    } catch (err) {
+      notify.error(err.message);
+    } finally {
+      setGuardando(false);
+    }
+  };
+
   const anonimizar = async () => {
     setGuardando(true);
     try {
@@ -141,6 +154,9 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
                     <input className="input" maxLength={extra.maxLength} type={extra.type} value={contacto[campo]} disabled={anonimo}
                       onChange={e => setContacto(c => ({ ...c, [campo]: e.target.value }))} />
                   </label>
+                  {!anonimo && p[`${campo}_origen`] && (
+                    <p className="text-xs text-neutral-500">{ORIGEN_DATO_LABELS[p[`${campo}_origen`]]}</p>
+                  )}
                   {!anonimo && (
                     <button type="button" className="text-xs text-bad-600 underline" onClick={() => setCorrigiendo(campo)}>No es correcto</button>
                   )}
@@ -153,9 +169,15 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
                 Guardar contacto
               </button>
             )}
-            <p className="text-neutral-500">Sacados del correo, no del CV.</p>
             {!anonimo && (
-              <button type="button" className="text-xs text-neutral-600 underline" onClick={() => setCorrigiendo('otro')}>Otro error en los datos</button>
+              <div className="flex flex-wrap gap-x-4 gap-y-1">
+                <button type="button" className="text-xs text-neutral-600 underline" onClick={() => setCorrigiendo('otro')}>Otro error en los datos</button>
+                {p.adjuntos?.length > 0 && (
+                  <button type="button" className="text-xs text-neutral-600 underline" disabled={guardando} onClick={reextraer}>
+                    Volver a sacar los datos
+                  </button>
+                )}
+              </div>
             )}
             {corrigiendo && (
               <FormularioCorreccion campo={corrigiendo} valorActual={p[corrigiendo]} guardando={guardando}

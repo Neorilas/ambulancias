@@ -56,7 +56,7 @@ module.exports = {
   TIPOS_MOV_ROPA: ['entrada', 'entrega', 'devolucion', 'ajuste'],
 
   // ---- Postulantes: los CV del buzón de RRHH (MAPA_CODIGO.md §2.15) ----
-  // Mismo orden que el ENUM de postulantes.estado (v69). Sin «contratado»:
+  // Mismo orden que el ENUM de postulantes.estado (v71). Sin «contratado»:
   // no se lleva ese control y la retención alcanza a todos.
   POSTULANTE_ESTADOS: ['nuevo', 'interesante', 'descartado', 'contactado'],
   POSTULANTES_RETENCION_MESES: 9,
@@ -264,7 +264,7 @@ module.exports = {
     CHAT_ADMINISTRACION:  'chat_administracion',
     REVISAR_FIN_EVENTO:   'revisar_fin_evento',
     TRABAJO_DE_CAMPO:     'trabajo_de_campo',
-    // v69: los CV del buzón de RRHH (solo administrador)
+    // v71: los CV del buzón de RRHH (solo administrador)
     VER_POSTULANTES:      'ver_postulantes',
   },
 

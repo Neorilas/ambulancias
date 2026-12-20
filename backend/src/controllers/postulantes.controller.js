@@ -85,6 +85,19 @@ async function anonimizarPostulante(req, res, next) {
   } catch (err) { next(err); }
 }
 
+/** POST /postulantes/:id/reextraer — vuelve a sacar nombre, email y teléfono de los CV guardados. */
+async function reextraerPostulante(req, res, next) {
+  try {
+    const id = idDe(req.params.id);
+    if (!id) return error(res, 'Postulante no válido', 400);
+    const r = await servicio.reextraer(id);
+    if (!r) return notFound(res, 'Postulante');
+    // Solo qué campos cambiaron: nunca los valores
+    await logAudit({ ...quien(req), action: 'reextraer_postulante', entityType: 'postulante', entityId: id, details: { campos: Object.keys(r.cambios) } });
+    return success(res, await servicio.detalle(id), 'Datos vueltos a sacar del CV');
+  } catch (err) { errorDeServicio(err, res, next); }
+}
+
 /** POST /postulantes/:id/correcciones — «este dato está mal sacado» (y, si hay valor correcto, lo aplica). */
 async function createCorreccion(req, res, next) {
   try {
@@ -167,5 +180,5 @@ async function revisarBuzon(_req, res, next) {
 
 module.exports = {
   listPostulantes, getPostulante, updatePostulante, anonimizarPostulante, downloadAdjunto, getBuzon, revisarBuzon,
-  createCorreccion, listCorrecciones, updateCorreccion,
+  createCorreccion, listCorrecciones, updateCorreccion, reextraerPostulante,
 };

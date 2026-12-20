@@ -96,7 +96,7 @@ tablas() { # tablas de la BD que cumplen la condición $1
     ORDER BY table_name"
 }
 CHAT=$(tablas "LEFT(table_name, 5) = 'chat_'")
-# Postulantes (v69): CV y datos personales con retención de 9 meses. Los dumps de
+# Postulantes (v71): CV y datos personales con retención de 9 meses. Los dumps de
 # Drive no se borran nunca, así que irían fuera: solo la estructura (docs/BACKUPS.md §1.3).
 POSTULANTES=$(tablas "LEFT(table_name, 10) = 'postulante'")
 FACTURAS=$(tablas "table_name = 'facturas'")
