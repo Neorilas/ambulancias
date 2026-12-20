@@ -25,6 +25,7 @@ const { ahora, anioMesEnEspana, instanteEnEspana, instanteUtc } =
   require('../utils/fecha.utils');
 const estadoTrabajo                   = require('../services/estadoTrabajo.service');
 const avisos                          = require('../services/avisosAsignacion.service');
+const botiquinesSrv                   = require('../services/botiquines.service');
 const coordinadores                   = require('../services/coordinadores.service');
 const { FILTRO_PROPIOS, propios }     = require('../services/miembrosTrabajo.service');
 const revisionMaterial                 = require('../services/revisionMaterial.service');
@@ -1105,6 +1106,9 @@ async function createTrabajo(req, res, next) {
         vueltas.push(nuevaVueltaBase);
         raicesAtrasadas.push({ id: r.id, antes, despues: instanteUtc(nuevaVueltaBase) });
       }
+      // Botiquines (v68): retrasar la vuelta a base no puede dejar uno pisando otra asignación
+      const botOcupado = await botiquinesSrv.botiquinOcupadoTrasMover(conn, raicesAtrasadas.map(r => r.id));
+      if (botOcupado) throw new botiquinesSrv.BotiquinOcupado(botOcupado);
       const padreAtrasado = enc.tramos.size
         ? await atrasarFinPadre(conn, enc.padreId, finPadreAntes, [...vueltas, fecha_fin]) : null;
       await sincronizarEstadoTrabajo(conn, nuevoId);
@@ -1113,6 +1117,7 @@ async function createTrabajo(req, res, next) {
     }));
     } catch (err) {
       if (err instanceof FichajeRechazado) return error(res, err.message, err.status);
+      if (err instanceof botiquinesSrv.BotiquinOcupado) return error(res, err.message, 409);
       throw err;
     }
     auditarAtrasoEncadenado(req, atrasado, trabajoId);
@@ -1363,6 +1368,11 @@ async function updateTrabajo(req, res, next) {
             vueltas.push(fecha_fin);
             raicesAtrasadas.push({ id: r, antes, despues: instanteUtc(fecha_fin) });
           }
+          // Botiquines (v68): alargar no puede dejar uno pisando otra asignación
+          // (los tramos no llevan botiquines: van en su raíz)
+          const botOcupado = await botiquinesSrv.botiquinOcupadoTrasMover(conn,
+            [...movidas.filter(a => !a.tramo_de).map(a => a.id), ...raicesAtrasadas.map(r => r.id)]);
+          if (botOcupado) throw new botiquinesSrv.BotiquinOcupado(botOcupado);
           const padreAtrasado = raicesMovidas.length
             ? await atrasarFinPadre(conn, actual.trabajo_padre_id, finPadreAntes, [...vueltas, fecha_fin]) : null;
           atrasado = atrasadoEncadenado(raicesAtrasadas, padreAtrasado);
@@ -1510,6 +1520,7 @@ async function updateTrabajo(req, res, next) {
         return { id: m.id, nombre: a.vehiculo_alias || a.matricula || (a.solo_personal ? 'Solo personal' : `#${m.id}`) };
       }) }, 'Trabajo actualizado');
   } catch (err) {
+    if (err instanceof botiquinesSrv.BotiquinOcupado) return error(res, err.message, 409);
     next(err);
   }
 }

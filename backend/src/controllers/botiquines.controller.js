@@ -16,7 +16,7 @@
 
 const { query, transaction } = require('../config/database');
 const { success, created, error, notFound, paginated } = require('../utils/response.utils');
-const { ahora, fechaEnEspana, diaYHoraEnEspana } = require('../utils/fecha.utils');
+const { ahora, fechaEnEspana } = require('../utils/fecha.utils');
 const { logAudit } = require('../services/auditoria.service');
 const { escaparLike, texto, idOpcional, entero } = require('../utils/validacion.utils');
 const { STOCK_LOTES, bloquearLote } = require('../services/material.service');
@@ -42,18 +42,7 @@ async function auditar(req, action, entityId, details) {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-/** 'dd/MM HH:mm–HH:mm' (o con la fecha del fin si cambia de día), hora de España. */
-function tramoHorario(inicio, fin) {
-  const a = diaYHoraEnEspana(new Date(inicio));
-  const b = diaYHoraEnEspana(new Date(fin));
-  return a.slice(0, 5) === b.slice(0, 5) ? `${a}–${b.slice(6)}` : `${a} – ${b}`;
-}
-
-/** «En UVI-07 · TRB-2026-0130, 21/12 08:00–14:00» */
-function textoOcupado(s) {
-  const donde = [s.ambulancia, s.identificador].filter(Boolean).join(' · ');
-  return `En ${donde || 'otra asignación'}, ${tramoHorario(s.fecha_inicio, s.fecha_fin)}`;
-}
+const { textoOcupado } = S;
 
 async function nombreRepetido(nombre, excepto = null) {
   const [filas] = await query(
