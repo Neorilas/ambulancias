@@ -52,6 +52,35 @@ describe('postulantes.service', () => {
     await expect(postulantesService.revisarBuzon()).rejects.toMatchObject({ message: 'No se pudo revisar el buzón' });
   });
 
+  it('vistaCv pide los bytes con ?vista=1 y un fallo da un mensaje propio', async () => {
+    const bytes = new ArrayBuffer(4);
+    api.get.mockResolvedValueOnce({ data: bytes });
+    expect(await postulantesService.vistaCv({ id: 4 }, { id: 9 })).toBe(bytes);
+    expect(api.get).toHaveBeenCalledWith('/postulantes/4/adjuntos/9/descarga', { params: { vista: 1 }, responseType: 'arraybuffer' });
+    api.get.mockRejectedValueOnce({ response: { status: 404 } });
+    await expect(postulantesService.vistaCv({ id: 4 }, { id: 9 })).rejects.toMatchObject({ message: 'No se pudo cargar el CV', status: 404 });
+  });
+
+  it('corregir, listarCorrecciones y marcarCorreccion', async () => {
+    api.post.mockResolvedValueOnce({ data: { data: { id: 4 } } });
+    expect(await postulantesService.corregir(4, { campo: 'email', motivo: 'x' })).toEqual({ id: 4 });
+    expect(api.post).toHaveBeenCalledWith('/postulantes/4/correcciones', { campo: 'email', motivo: 'x' });
+    api.post.mockRejectedValueOnce({ response: { status: 409, data: { message: 'Anonimizado' } } });
+    await expect(postulantesService.corregir(4, {})).rejects.toMatchObject({ message: 'Anonimizado' });
+    api.post.mockRejectedValueOnce(new Error('red'));
+    await expect(postulantesService.corregir(4, {})).rejects.toMatchObject({ message: 'No se pudo apuntar la corrección' });
+
+    api.get.mockResolvedValueOnce({ data: { data: { items: [], pendientes: 2 } } });
+    expect(await postulantesService.listarCorrecciones({ revisada: '0' })).toEqual({ items: [], pendientes: 2 });
+    expect(api.get).toHaveBeenLastCalledWith('/postulantes/correcciones', { params: { revisada: '0' } });
+
+    api.patch.mockResolvedValueOnce({ data: { data: { id: 3, revisada: true } } });
+    expect(await postulantesService.marcarCorreccion(3, true)).toEqual({ id: 3, revisada: true });
+    expect(api.patch).toHaveBeenLastCalledWith('/postulantes/correcciones/3', { revisada: true });
+    api.patch.mockRejectedValueOnce(new Error('red'));
+    await expect(postulantesService.marcarCorreccion(3, true)).rejects.toMatchObject({ message: 'No se pudo actualizar el aviso' });
+  });
+
   describe('descargarCv', () => {
     let crear, soltar;
     beforeEach(() => {

@@ -6,7 +6,11 @@ vi.mock('../../../services/postulantes.service.js', () => ({
   postulantesService: {
     listar: vi.fn(), obtener: vi.fn(), actualizar: vi.fn(), anonimizar: vi.fn(),
     buzon: vi.fn(), revisarBuzon: vi.fn(), descargarCv: vi.fn(),
+    vistaCv: vi.fn(), corregir: vi.fn(), listarCorrecciones: vi.fn(), marcarCorreccion: vi.fn(),
   },
+}));
+vi.mock('../../../components/postulantes/VistaPreviaPdf.jsx', () => ({
+  default: ({ adjunto, onCerrar }) => <div><p>Vista de {adjunto.nombre_fichero}</p><button onClick={onCerrar}>Cerrar vista previa</button></div>,
 }));
 vi.mock('../../../utils/reporteErrores.js', () => ({ reportarFalloDeCarga: vi.fn() }));
 
@@ -43,6 +47,7 @@ describe('Postulantes', () => {
     svc.listar.mockResolvedValue(PAGINA([FILA_ANA, FILA_LUIS]));
     svc.buzon.mockResolvedValue({ configurado: false, buzon: null, carpeta: 'INBOX', ultima: null });
     svc.obtener.mockResolvedValue(FICHA_ANA);
+    svc.listarCorrecciones.mockResolvedValue({ items: [], total: 0, page: 1, pages: 1, pendientes: 0 });
   });
 
   it('lista los postulantes con su estado y el aviso de CV', async () => {
@@ -190,6 +195,58 @@ describe('Postulantes', () => {
       await waitFor(() => expect(svc.descargarCv).toHaveBeenCalledWith(FICHA_ANA, FICHA_ANA.adjuntos[0]));
     });
 
+    it('«Ver CV» abre la vista previa al lado y se cierra; un DOC no la tiene', async () => {
+      svc.obtener.mockResolvedValue({ ...FICHA_ANA, adjuntos: [
+        { id: 9, nombre_fichero: 'cv.pdf', tipo: 'pdf', tamano: 90000 },
+        { id: 10, nombre_fichero: 'cv.doc', tipo: 'doc', tamano: 1000 },
+      ] });
+      montar();
+      fireEvent.click(await screen.findByText('Ana Pérez'));
+      await screen.findByText('Hola <b>equipo</b>, adjunto mi CV');
+      expect(screen.getAllByText('Sin vista previa: descárgalo')).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Ver CV' }));
+      expect(screen.getByText('Vista de cv.pdf')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Ocultar CV' }));
+      expect(screen.queryByText('Vista de cv.pdf')).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Ver CV' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Cerrar vista previa' }));
+      expect(screen.queryByText('Vista de cv.pdf')).not.toBeInTheDocument();
+    });
+
+    it('«No es correcto» apunta el aviso con el motivo y recarga la ficha', async () => {
+      await abrir();
+      expect(screen.getByText('Sacados del correo, no del CV.')).toBeInTheDocument();
+      fireEvent.click(screen.getAllByRole('button', { name: 'No es correcto' })[2]);
+      const form = screen.getByRole('form', { name: 'Dato mal sacado: Teléfono' });
+      expect(within(form).getByRole('button', { name: 'Apuntar' })).toBeDisabled();
+      fireEvent.change(within(form).getByLabelText(/Valor correcto/), { target: { value: ' 600 111 222 ' } });
+      fireEvent.change(within(form).getByLabelText(/Por qué está mal/), { target: { value: 'era un fijo' } });
+      svc.corregir.mockResolvedValue({ ...FICHA_ANA, telefono: '600 111 222',
+        correcciones: [{ id: 1, campo: 'telefono', valor_extraido: '+34 612 345 678', valor_correcto: '600 111 222', motivo: 'era un fijo', revisada: 0, created_at: '2026-12-20T10:00:00.000Z' }] });
+      svc.listar.mockClear();
+      fireEvent.click(within(form).getByRole('button', { name: 'Apuntar' }));
+      await waitFor(() => expect(svc.corregir).toHaveBeenCalledWith('5', { campo: 'telefono', valor_correcto: '600 111 222', motivo: 'era un fijo' }));
+      expect(await screen.findByText('Gracias, queda apuntado para revisar la extracción')).toBeInTheDocument();
+      expect(screen.queryByRole('form', { name: 'Dato mal sacado: Teléfono' })).not.toBeInTheDocument();
+      expect(screen.getByText('era un fijo')).toBeInTheDocument();
+      expect(screen.getByText(/pendiente de revisar/)).toBeInTheDocument();
+      await waitFor(() => expect(svc.listar).toHaveBeenCalled());
+    });
+
+    it('«Otro error en los datos» no pide valor correcto; cancelar cierra; un fallo avisa', async () => {
+      await abrir();
+      fireEvent.click(screen.getByRole('button', { name: 'Otro error en los datos' }));
+      const form = screen.getByRole('form', { name: 'Dato mal sacado: Otro dato' });
+      expect(within(form).queryByLabelText(/Valor correcto/)).not.toBeInTheDocument();
+      fireEvent.change(within(form).getByLabelText(/Por qué está mal/), { target: { value: 'el nombre es de la empresa' } });
+      svc.corregir.mockRejectedValue(new Error('No se pudo apuntar la corrección'));
+      fireEvent.click(within(form).getByRole('button', { name: 'Apuntar' }));
+      await waitFor(() => expect(svc.corregir).toHaveBeenCalledWith('5', { campo: 'otro', motivo: 'el nombre es de la empresa' }));
+      expect(await screen.findByText('No se pudo apuntar la corrección')).toBeInTheDocument();
+      fireEvent.click(within(form).getByRole('button', { name: 'Cancelar' }));
+      expect(screen.queryByRole('form', { name: 'Dato mal sacado: Otro dato' })).not.toBeInTheDocument();
+    });
+
     it('si la descarga falla, avisa', async () => {
       await abrir();
       svc.descargarCv.mockRejectedValue(new Error('No se pudo descargar el CV'));
@@ -251,6 +308,66 @@ describe('Postulantes', () => {
       svc.obtener.mockRejectedValueOnce(Object.assign(new Error('x'), { response: { status: 404 } }));
       montar('/postulantes?ver=99');
       expect(await screen.findByText('No existe este postulante')).toBeInTheDocument();
+    });
+  });
+
+  describe('datos mal sacados', () => {
+    const AVISO = { id: 1, postulante_id: 5, postulante_nombre: 'Ana Pérez', campo: 'telefono', valor_extraido: '+34 912 345 678',
+      valor_correcto: '+34 612 345 678', motivo: 'era un fijo', revisada: 0, created_at: '2026-12-20T10:00:00.000Z', creada_por: 'fjtamayo' };
+    const AVISO_OTRO = { ...AVISO, id: 2, campo: 'otro', valor_extraido: null, valor_correcto: null, motivo: 'otro fallo' };
+
+    it('el botón enseña los pendientes y abre la lista', async () => {
+      svc.listarCorrecciones.mockResolvedValue({ items: [AVISO, AVISO_OTRO], total: 2, page: 1, pages: 1, pendientes: 2 });
+      montar();
+      fireEvent.click(await screen.findByRole('button', { name: 'Datos mal sacados (2 pendientes)' }));
+      expect(await screen.findByText('era un fijo')).toBeInTheDocument();
+      expect(screen.getByText('otro fallo')).toBeInTheDocument();
+      expect(screen.getByText('+34 912 345 678')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Buscar postulantes')).not.toBeInTheDocument();
+      fireEvent.click(screen.getAllByRole('button', { name: 'Abrir ficha' })[0]);
+      expect(await screen.findByText('Hola <b>equipo</b>, adjunto mi CV')).toBeInTheDocument();
+    });
+
+    it('marcar revisada recarga; el filtro pide las revisadas; volver a la lista', async () => {
+      svc.listarCorrecciones.mockResolvedValue({ items: [AVISO], total: 1, page: 1, pages: 1, pendientes: 1 });
+      svc.marcarCorreccion.mockResolvedValue({ id: 1, revisada: true });
+      montar();
+      expect(await screen.findByRole('button', { name: 'Datos mal sacados (1 pendiente)' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Datos mal sacados (1 pendiente)' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Marcar revisada' }));
+      await waitFor(() => expect(svc.marcarCorreccion).toHaveBeenCalledWith(1, true));
+      fireEvent.change(screen.getByLabelText('Filtrar avisos'), { target: { value: '1' } });
+      await waitFor(() => expect(svc.listarCorrecciones).toHaveBeenLastCalledWith({ revisada: '1', page: 1 }));
+      svc.listarCorrecciones.mockResolvedValue({ items: [{ ...AVISO, revisada: 1 }], total: 1, page: 1, pages: 1, pendientes: 0 });
+      fireEvent.change(screen.getByLabelText('Filtrar avisos'), { target: { value: '0' } });
+      fireEvent.change(screen.getByLabelText('Filtrar avisos'), { target: { value: '1' } });
+      fireEvent.click(await screen.findByRole('button', { name: 'Volver a pendiente' }));
+      await waitFor(() => expect(svc.marcarCorreccion).toHaveBeenLastCalledWith(1, false));
+      fireEvent.click(screen.getByRole('button', { name: /Volver a los postulantes/ }));
+      expect(await screen.findByLabelText('Buscar postulantes')).toBeInTheDocument();
+    });
+
+    it('lista vacía, fallo con reintento, error al marcar y paginación', async () => {
+      svc.listarCorrecciones.mockResolvedValueOnce({ items: [], total: 0, page: 1, pages: 1, pendientes: 0 });
+      montar('/postulantes?vista=correcciones');
+      expect(await screen.findByText('No hay avisos pendientes')).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText('Filtrar avisos'), { target: { value: '1' } });
+      expect(await screen.findByText('No hay avisos revisados')).toBeInTheDocument();
+    });
+
+    it('un fallo al cargar deja reintentar y un error al marcar se avisa', async () => {
+      svc.listarCorrecciones.mockRejectedValueOnce(new Error('x')).mockRejectedValueOnce(new Error('x'));
+      montar('/postulantes?vista=correcciones');
+      expect(await screen.findByText('No se pudieron cargar los avisos.')).toBeInTheDocument();
+      svc.listarCorrecciones.mockResolvedValue({ items: [AVISO], total: 30, page: 1, pages: 2, pendientes: 30 });
+      fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+      svc.marcarCorreccion.mockRejectedValue(new Error('No se pudo actualizar el aviso'));
+      fireEvent.click(await screen.findByRole('button', { name: 'Marcar revisada' }));
+      expect(await screen.findByText('No se pudo actualizar el aviso')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+      await waitFor(() => expect(svc.listarCorrecciones).toHaveBeenLastCalledWith({ revisada: '0', page: 2 }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Anterior' }));
+      await waitFor(() => expect(svc.listarCorrecciones).toHaveBeenLastCalledWith({ revisada: '0', page: 1 }));
     });
   });
 });

@@ -85,6 +85,37 @@ async function anonimizarPostulante(req, res, next) {
   } catch (err) { next(err); }
 }
 
+/** POST /postulantes/:id/correcciones — «este dato está mal sacado» (y, si hay valor correcto, lo aplica). */
+async function createCorreccion(req, res, next) {
+  try {
+    const id = idDe(req.params.id);
+    if (!id) return error(res, 'Postulante no válido', 400);
+    const r = await servicio.corregir(id, req.body || {}, req.user);
+    if (!r) return notFound(res, 'Postulante');
+    // Solo el campo: nunca los valores ni el motivo (pueden ser datos personales)
+    await logAudit({ ...quien(req), action: 'corregir_postulante', entityType: 'postulante', entityId: id, details: { campo: r.campo } });
+    return success(res, await servicio.detalle(id), 'Corrección apuntada', 201);
+  } catch (err) { errorDeServicio(err, res, next); }
+}
+
+/** GET /postulantes/correcciones — los avisos de todos, con el contador de pendientes. */
+async function listCorrecciones(req, res, next) {
+  try {
+    return success(res, await servicio.listarCorrecciones({ revisada: req.query?.revisada, page: req.query?.page }));
+  } catch (err) { next(err); }
+}
+
+/** PATCH /postulantes/correcciones/:id — marcar o desmarcar como revisada. */
+async function updateCorreccion(req, res, next) {
+  try {
+    const id = idDe(req.params.id);
+    if (!id) return error(res, 'Corrección no válida', 400);
+    const r = await servicio.marcarCorreccion(id, req.body?.revisada);
+    if (!r) return notFound(res, 'Corrección');
+    return success(res, r, 'Corrección actualizada');
+  } catch (err) { next(err); }
+}
+
 /**
  * GET /postulantes/:id/adjuntos/:adjuntoId/descarga — el CV como descarga.
  * Es contenido no confiable: `octet-stream` (el navegador no lo interpreta),
@@ -99,8 +130,10 @@ async function downloadAdjunto(req, res, next) {
     const a = await servicio.adjunto(id, adjuntoId);
     if (!a) return notFound(res, 'Adjunto');
 
-    // En cada descarga, sin deduplicar: se pidió saber quién descarga.
-    await logAudit({ ...quien(req), action: 'descargar_cv', entityType: 'postulante', entityId: id, details: { adjunto_id: adjuntoId } });
+    // En cada descarga, sin deduplicar: se pidió saber quién descarga. Con
+    // `?vista=1` (la vista previa de la ficha) es `ver_cv`.
+    const vista = req.query?.vista === true || req.query?.vista === 'true' || req.query?.vista === '1';
+    await logAudit({ ...quien(req), action: vista ? 'ver_cv' : 'descargar_cv', entityType: 'postulante', entityId: id, details: { adjunto_id: adjuntoId } });
     const contenido = Buffer.isBuffer(a.contenido) ? a.contenido : Buffer.from(a.contenido || []);
     res.set({
       'Content-Type':           'application/octet-stream',
@@ -134,4 +167,5 @@ async function revisarBuzon(_req, res, next) {
 
 module.exports = {
   listPostulantes, getPostulante, updatePostulante, anonimizarPostulante, downloadAdjunto, getBuzon, revisarBuzon,
+  createCorreccion, listCorrecciones, updateCorreccion,
 };

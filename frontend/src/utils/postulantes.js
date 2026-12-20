@@ -39,3 +39,8 @@ export function textoAdjuntosDescartados(n) {
   if (!n) return '';
   return `${n} ${n === 1 ? 'adjunto no admitido' : 'adjuntos no admitidos'} (solo PDF, DOC o DOCX de hasta 10 MB)`;
 }
+
+/** Cómo se llama cada campo en los avisos de datos mal sacados. */
+export const CAMPO_CORRECCION_LABELS = {
+  nombre: 'Nombre', email: 'Email', telefono: 'Teléfono', otro: 'Otro dato',
+};

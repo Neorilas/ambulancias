@@ -15,6 +15,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { postulantesService } from '../../services/postulantes.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
+import ListaCorrecciones from '../../components/postulantes/ListaCorrecciones.jsx';
 import DetallePostulante from '../../components/postulantes/DetallePostulante.jsx';
 import { useBuscadorEnUrl, useEstadoEnUrl, usePanelEnUrl, paginaDeUrl } from '../../hooks/useNavegacion.js';
 import { POSTULANTE_ESTADOS, POSTULANTE_ESTADO_LABELS } from '../../utils/constants.js';
@@ -53,7 +54,7 @@ function EstadoBuzon({ estado, revisando, onRevisar }) {
 
 export default function Postulantes() {
   const { notify } = useNotification();
-  const [url, cambiar] = useEstadoEnUrl({ q: '', estado: '', pagina: '1' });
+  const [url, cambiar] = useEstadoEnUrl({ q: '', estado: '', pagina: '1', vista: '' });
   const pagina = paginaDeUrl(url.pagina);
   const [texto, setTexto] = useBuscadorEnUrl(url.q, (q) => cambiar({ q, pagina: '1' }));
   const [abierto, abrir, cerrar] = usePanelEnUrl('ver');
@@ -62,6 +63,8 @@ export default function Postulantes() {
   const [version, setVersion] = useState(0);
   const [buzon, setBuzon] = useState(null);
   const [revisando, setRevisando] = useState(false);
+  const [pendientes, setPendientes] = useState(0);
+  const enCorrecciones = url.vista === 'correcciones';
 
   const cargar = useCallback(async () => {
     setFallo(false);
@@ -81,6 +84,11 @@ export default function Postulantes() {
 
   // El estado del buzón es un extra: si falla, la pantalla funciona igual.
   useEffect(() => { postulantesService.buzon().then(setBuzon).catch(() => {}); }, []);
+
+  // El contador de avisos pendientes es un extra, como el del buzón
+  useEffect(() => {
+    postulantesService.listarCorrecciones({ revisada: '0' }).then(d => setPendientes(d.pendientes)).catch(() => {});
+  }, [version]);
 
   const revisar = async () => {
     setRevisando(true);
@@ -110,6 +118,16 @@ export default function Postulantes() {
 
       <EstadoBuzon estado={buzon} revisando={revisando} onRevisar={revisar} />
 
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="btn-secondary py-1.5 text-sm"
+          onClick={() => cambiar({ vista: enCorrecciones ? '' : 'correcciones' })}>
+          {enCorrecciones ? 'Volver a los postulantes' : `Datos mal sacados (${pendientes} ${pendientes === 1 ? 'pendiente' : 'pendientes'})`}
+        </button>
+      </div>
+
+      {enCorrecciones ? (
+        <ListaCorrecciones onAbrir={abrir} onPendientes={setPendientes} />
+      ) : (<>
       <div className="flex flex-col sm:flex-row gap-2">
         <input type="search" className="input flex-1" maxLength={100} placeholder="Buscar por nombre, email, teléfono o asunto…"
           aria-label="Buscar postulantes" value={texto} onChange={e => setTexto(e.target.value)} />
@@ -161,6 +179,8 @@ export default function Postulantes() {
           )}
         </>
       )}
+
+      </>)}
 
       {abierto && (
         <DetallePostulante id={abierto} onCerrar={cerrar} onCambio={() => setVersion(v => v + 1)} />

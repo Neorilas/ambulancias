@@ -4,6 +4,10 @@
  * editable, estado, notas, el texto del correo, los CV para descargar y
  * «Anonimizar ahora».
  *
+ * La vista previa del CV (solo PDF) va al lado de los datos en escritorio y
+ * debajo en móvil (VistaPreviaPdf, pdf.js en canvas). «No es correcto» apunta
+ * un dato mal sacado (FormularioCorreccion).
+ *
  * El cuerpo se pinta SIEMPRE como texto (`<pre>`, escapado por React): nunca
  * HTML del correo ni enlaces clicables. Los CV se descargan por el servicio
  * (con el token); aquí no hay «abrir». Si está anonimizado, todo en solo
@@ -14,12 +18,20 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Modal from '../common/Modal.jsx';
 import ConfirmDialog from '../common/ConfirmDialog.jsx';
 import { PageLoading } from '../common/LoadingSpinner.jsx';
+import VistaPreviaPdf from './VistaPreviaPdf.jsx';
+import FormularioCorreccion from './FormularioCorreccion.jsx';
 import { postulantesService } from '../../services/postulantes.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import { POSTULANTE_ESTADOS, POSTULANTE_ESTADO_LABELS } from '../../utils/constants.js';
-import { POSTULANTE_ESTADO_COLORS, textoAdjuntosDescartados } from '../../utils/postulantes.js';
+import { POSTULANTE_ESTADO_COLORS, CAMPO_CORRECCION_LABELS, textoAdjuntosDescartados } from '../../utils/postulantes.js';
 import { fmtTamano } from '../../utils/facturas.js';
 import { formatDateTime } from '../../utils/dateUtils.js';
+
+const CAMPOS_CONTACTO = [
+  ['nombre', 'Nombre', { maxLength: 150, type: 'text' }],
+  ['email', 'Email', { maxLength: 190, type: 'email' }],
+  ['telefono', 'Teléfono', { maxLength: 30, type: 'text' }],
+];
 
 const TIPO_ADJUNTO = { pdf: 'PDF', doc: 'DOC', docx: 'DOCX' };
 
@@ -32,6 +44,8 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
   const [guardando, setGuardando] = useState(false);
   const [confirmando, setConfirmando] = useState(false);
   const [descargando, setDescargando] = useState(null);
+  const [vista, setVista] = useState(null);             // adjunto PDF que se está viendo
+  const [corrigiendo, setCorrigiendo] = useState(null); // campo del formulario «No es correcto»
 
   const aplicar = useCallback((ficha) => {
     setP(ficha);
@@ -70,6 +84,20 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
     }
   };
 
+  const corregir = async (datos) => {
+    setGuardando(true);
+    try {
+      aplicar(await postulantesService.corregir(id, datos));
+      setCorrigiendo(null);
+      notify.success('Gracias, queda apuntado para revisar la extracción');
+      onCambio?.();
+    } catch (err) {
+      notify.error(err.message);
+    } finally {
+      setGuardando(false);
+    }
+  };
+
   const anonimizar = async () => {
     setGuardando(true);
     try {
@@ -96,7 +124,8 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
           <button className="btn-secondary" onClick={cargar}>Reintentar</button>
         </div>
       ) : !p ? <PageLoading /> : (
-        <div className="space-y-5 text-sm">
+        <div className={vista ? 'lg:grid lg:grid-cols-2 lg:gap-6 space-y-5 lg:space-y-0 text-sm' : 'space-y-5 text-sm'}>
+         <div className="space-y-5 min-w-0">
           {anonimo && (
             <p className="card p-3 text-neutral-600">
               Anonimizado el {formatDateTime(p.anonimizado_at)}: ya no quedan datos personales ni CV. Solo se conserva la fecha de recepción y el estado.
@@ -105,27 +134,32 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
 
           <section className="space-y-2" aria-label="Datos de contacto">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <label className="block">
-                <span className="text-neutral-600">Nombre</span>
-                <input className="input" maxLength={150} value={contacto.nombre} disabled={anonimo}
-                  onChange={e => setContacto(c => ({ ...c, nombre: e.target.value }))} />
-              </label>
-              <label className="block">
-                <span className="text-neutral-600">Email</span>
-                <input className="input" type="email" maxLength={190} value={contacto.email} disabled={anonimo}
-                  onChange={e => setContacto(c => ({ ...c, email: e.target.value }))} />
-              </label>
-              <label className="block">
-                <span className="text-neutral-600">Teléfono</span>
-                <input className="input" maxLength={30} value={contacto.telefono} disabled={anonimo}
-                  onChange={e => setContacto(c => ({ ...c, telefono: e.target.value }))} />
-              </label>
+              {CAMPOS_CONTACTO.map(([campo, etiqueta, extra]) => (
+                <div key={campo}>
+                  <label className="block">
+                    <span className="text-neutral-600">{etiqueta}</span>
+                    <input className="input" maxLength={extra.maxLength} type={extra.type} value={contacto[campo]} disabled={anonimo}
+                      onChange={e => setContacto(c => ({ ...c, [campo]: e.target.value }))} />
+                  </label>
+                  {!anonimo && (
+                    <button type="button" className="text-xs text-bad-600 underline" onClick={() => setCorrigiendo(campo)}>No es correcto</button>
+                  )}
+                </div>
+              ))}
             </div>
             {!anonimo && (
               <button className="btn-secondary py-1.5" disabled={!contactoCambiado || guardando || !contacto.nombre.trim()}
                 onClick={() => guardar({ nombre: contacto.nombre, email: contacto.email, telefono: contacto.telefono }, 'Contacto guardado')}>
                 Guardar contacto
               </button>
+            )}
+            <p className="text-neutral-500">Sacados del correo, no del CV.</p>
+            {!anonimo && (
+              <button type="button" className="text-xs text-neutral-600 underline" onClick={() => setCorrigiendo('otro')}>Otro error en los datos</button>
+            )}
+            {corrigiendo && (
+              <FormularioCorreccion campo={corrigiendo} valorActual={p[corrigiendo]} guardando={guardando}
+                onGuardar={corregir} onCancelar={() => setCorrigiendo(null)} />
             )}
             <p className="text-neutral-500">
               Recibido el {formatDateTime(p.recibido_at)}
@@ -165,6 +199,11 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
                     <span className="flex-1 min-w-0 break-all">
                       {a.nombre_fichero} <span className="text-neutral-500">· {TIPO_ADJUNTO[a.tipo] || a.tipo} · {fmtTamano(a.tamano)}</span>
                     </span>
+                    {a.tipo === 'pdf'
+                      ? <button className="btn-secondary py-1 text-sm" onClick={() => setVista(vista?.id === a.id ? null : a)}>
+                          {vista?.id === a.id ? 'Ocultar CV' : 'Ver CV'}
+                        </button>
+                      : <span className="text-neutral-500 text-xs">Sin vista previa: descárgalo</span>}
                     <button className="btn-secondary py-1 text-sm" disabled={descargando === a.id} onClick={() => descargar(a)}>
                       {descargando === a.id ? 'Descargando…' : 'Descargar'}
                     </button>
@@ -174,6 +213,22 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
             ) : <p className="text-neutral-500">{anonimo ? 'Borrados al anonimizar' : 'Sin adjuntos'}</p>}
             {avisoAdjuntos && <p className="text-warn-700">{avisoAdjuntos}</p>}
           </section>
+
+          {p.correcciones?.length > 0 && (
+            <section className="space-y-2" aria-label="Datos mal sacados">
+              <h3 className="font-medium text-neutral-900">Datos mal sacados</h3>
+              <ul className="space-y-1">
+                {p.correcciones.map(c => (
+                  <li key={c.id} className="card p-2">
+                    <span className="text-neutral-600">{CAMPO_CORRECCION_LABELS[c.campo] || c.campo}</span>
+                    {c.campo !== 'otro' && <> · sacó <span className="font-mono break-all">{c.valor_extraido || '(vacío)'}</span>{c.valor_correcto && <>, debía ser <span className="font-mono break-all">{c.valor_correcto}</span></>}</>}
+                    <span className="text-neutral-500"> · {formatDateTime(c.created_at)} · {c.revisada ? 'revisado' : 'pendiente de revisar'}</span>
+                    <p className="whitespace-pre-wrap break-words">{c.motivo}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           <section className="space-y-2" aria-label="Notas del postulante">
             <label className="block">
@@ -195,6 +250,12 @@ export default function DetallePostulante({ id, onCerrar, onCambio }) {
               <p className="text-neutral-500 mt-1">Borra sus datos y sus CV de la app. A los 9 meses se hace solo.</p>
             </div>
           )}
+         </div>
+         {vista && (
+           <div className="min-w-0 lg:sticky lg:top-0 lg:self-start">
+             <VistaPreviaPdf key={vista.id} postulante={p} adjunto={vista} onCerrar={() => setVista(null)} />
+           </div>
+         )}
         </div>
       )}
 

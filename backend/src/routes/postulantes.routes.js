@@ -33,9 +33,28 @@ router.get('/', [
   q('page').optional().isInt({ min: 1 }).withMessage('Página no válida'),
   handleValidation,
 ], ctrl.listPostulantes);
+router.get('/correcciones', [
+  q('revisada').optional().isIn(['0', '1']).withMessage('Filtro no válido'),
+  q('page').optional().isInt({ min: 1 }).withMessage('Página no válida'),
+  handleValidation,
+], ctrl.listCorrecciones);
+router.patch('/correcciones/:id', [
+  param('id').isInt({ min: 1 }).withMessage('Corrección no válida'),
+  body('revisada').isBoolean().withMessage('Indica si está revisada'),
+  handleValidation,
+], ctrl.updateCorreccion);
 router.get('/:id/adjuntos/:adjuntoId/descarga', [
-  id, param('adjuntoId').isInt({ min: 1 }).withMessage('Adjunto no válido'), handleValidation,
+  id, param('adjuntoId').isInt({ min: 1 }).withMessage('Adjunto no válido'),
+  q('vista').optional().isBoolean().withMessage('Parámetro no válido'),
+  handleValidation,
 ], ctrl.downloadAdjunto);
+router.post('/:id/correcciones', [
+  id,
+  body('campo').isIn(['nombre', 'email', 'telefono', 'otro']).withMessage('Campo no válido'),
+  body('valor_correcto').optional({ nullable: true }).isString().isLength({ max: 255 }).withMessage('Valor correcto demasiado largo'),
+  body('motivo').isString().trim().isLength({ min: 1, max: 1000 }).withMessage('Explica por qué está mal (máx. 1000 caracteres)'),
+  handleValidation,
+], ctrl.createCorreccion);
 router.post('/:id/anonimizar', [id, handleValidation], ctrl.anonimizarPostulante);
 router.get('/:id', [id, handleValidation], ctrl.getPostulante);
 router.patch('/:id', [

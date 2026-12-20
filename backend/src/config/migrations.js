@@ -2530,6 +2530,26 @@ const TODAS_LAS_MIGRACIONES = [
           PRIMARY KEY (carpeta)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
 
+      // Avisos de «este dato está mal sacado»: el registro con el que se
+      // ajustan las reglas de postulantes.utils.js. Se borra al anonimizar.
+      await query(`
+        CREATE TABLE IF NOT EXISTS postulante_correcciones (
+          id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          postulante_id  INT UNSIGNED NOT NULL,
+          campo          ENUM('nombre','email','telefono','otro') NOT NULL,
+          valor_extraido VARCHAR(255) NULL DEFAULT NULL COMMENT 'lo que sacó la app',
+          valor_correcto VARCHAR(255) NULL DEFAULT NULL COMMENT 'lo que debía ser',
+          motivo         TEXT         NOT NULL,
+          revisada       TINYINT(1)   NOT NULL DEFAULT 0,
+          created_by     INT UNSIGNED NULL DEFAULT NULL,
+          created_at     DATETIME     NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (id),
+          INDEX idx_postulante_corr_revisada (revisada, created_at),
+          INDEX idx_postulante_corr_post (postulante_id),
+          CONSTRAINT fk_postulante_corr_post FOREIGN KEY (postulante_id) REFERENCES postulantes (id) ON DELETE CASCADE,
+          CONSTRAINT fk_postulante_corr_user FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
       // Permiso: reparto solo si ningún rol lo tiene aún (no resucitar lo que
       // alguien revoque a mano) y fila explícita del superadmin (§6.4).
       for (const [nombre, descripcion] of PERMISOS_V69) {

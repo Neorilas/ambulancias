@@ -376,6 +376,14 @@ Descartado: guardar los CV en `uploads/` (se sirve estático con URL firmada),
 pintar el HTML del correo, push de «nuevo postulante» y contador en el menú
 (no se pidieron; se pueden añadir).
 
+**Vista previa del CV y avisos de datos mal sacados (2026-12-20, misma v69).**
+Vista previa con pdf.js en `<canvas>` y no con `<iframe>`/`<object>`: la CSP no
+tiene `frame-src` (cae en `default-src 'self'`), tiene `object-src 'none'` y
+Chrome de Android no pinta PDF en iframe; abrirla para un blob era un riesgo y
+no se tocó la CSP. Los datos salen del correo, no del PDF, y el usuario pidió un
+sitio donde decir «esto está mal y por qué» para mejorar las reglas: de ahí
+`postulante_correcciones`. La app no aprende sola; se revisa a mano.
+
 ## §3.3 Página → servicios que usa → endpoint
 
 <a id="sesion-colgada-con-mala-cobertura-refresco-sin-timeout"></a>

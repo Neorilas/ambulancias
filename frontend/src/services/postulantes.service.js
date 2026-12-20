@@ -46,6 +46,45 @@ export const postulantesService = {
     }
   },
 
+  /**
+   * Los bytes de un CV para pintarlos en la vista previa (pdf.js). `?vista=1`
+   * hace que la auditoría lo apunte como `ver_cv` y no como descarga.
+   * @returns {Promise<ArrayBuffer>}
+   */
+  async vistaCv(postulante, adjunto) {
+    try {
+      const r = await api.get(`/postulantes/${postulante.id}/adjuntos/${adjunto.id}/descarga`,
+        { params: { vista: 1 }, responseType: 'arraybuffer' });
+      return r.data;
+    } catch (err) {
+      throw Object.assign(new Error('No se pudo cargar el CV'), { status: err.response?.status });
+    }
+  },
+
+  /** «Este dato está mal»: `datos` { campo, valor_correcto?, motivo }. Devuelve la ficha. */
+  async corregir(id, datos) {
+    try {
+      const r = await api.post(`/postulantes/${id}/correcciones`, datos);
+      return r.data.data;
+    } catch (err) {
+      throw await mensajeDeError(err, 'No se pudo apuntar la corrección');
+    }
+  },
+
+  /** { items, total, page, pages, pendientes }. `revisada`: '0' | '1' | sin filtro. */
+  listarCorrecciones(params = {}) {
+    return api.get('/postulantes/correcciones', { params }).then(r => r.data.data);
+  },
+
+  async marcarCorreccion(id, revisada) {
+    try {
+      const r = await api.patch(`/postulantes/correcciones/${id}`, { revisada });
+      return r.data.data;
+    } catch (err) {
+      throw await mensajeDeError(err, 'No se pudo actualizar el aviso');
+    }
+  },
+
   /** { configurado, buzon, carpeta, ultima } */
   buzon() {
     return api.get('/postulantes/buzon').then(r => r.data.data);

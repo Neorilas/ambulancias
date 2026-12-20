@@ -73,7 +73,12 @@ async function detalle(id) {
   if (!filas[0]) return null;
   const [adjuntos] = await query(
     'SELECT id, nombre_fichero, tipo, tamano FROM postulante_adjuntos WHERE postulante_id = ? ORDER BY id', [id]);
-  return { ...filas[0], adjuntos };
+  const [correcciones] = await query(
+    `SELECT c.id, c.campo, c.valor_extraido, c.valor_correcto, c.motivo, c.revisada, c.created_at,
+            u.username AS creada_por
+       FROM postulante_correcciones c LEFT JOIN users u ON u.id = c.created_by
+      WHERE c.postulante_id = ? ORDER BY c.id DESC`, [id]);
+  return { ...filas[0], adjuntos, correcciones };
 }
 
 const CAMPOS_EDITABLES = ['nombre', 'email', 'telefono', 'notas'];
@@ -125,6 +130,87 @@ async function adjunto(postulanteId, adjuntoId) {
   return filas[0] || null;
 }
 
+const CAMPOS_CORREGIBLES = ['nombre', 'email', 'telefono', 'otro'];
+const LIMITES_CAMPO = { nombre: 150, email: 190, telefono: 30 };
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const recortar = (v, max) => (v == null ? null : String(v).trim().slice(0, max) || null);
+
+/**
+ * Apunta que un dato está mal sacado y por qué. Si trae el valor correcto y el
+ * campo es nombre/email/teléfono, lo aplica al postulante en la misma
+ * transacción. `valor_extraido` es lo que había en ese momento.
+ * @returns {Promise<{campo: string, aplicada: boolean}|null>} null si no existe
+ */
+async function corregir(id, datos = {}, usuario = null) {
+  const campo = datos.campo;
+  if (!CAMPOS_CORREGIBLES.includes(campo)) throw fallo(422, 'Campo no válido');
+  const motivo = String(datos.motivo ?? '').trim();
+  if (!motivo) throw fallo(422, 'Explica por qué el dato está mal');
+  if (motivo.length > 1000) throw fallo(422, 'El motivo es demasiado largo');
+  const correcto = recortar(datos.valor_correcto, 1000);
+  if (correcto && correcto.length > 255) throw fallo(422, 'El valor correcto es demasiado largo');
+  const aplicar = Boolean(correcto) && campo !== 'otro';
+  if (aplicar) {
+    if (correcto.length > LIMITES_CAMPO[campo]) throw fallo(422, 'El valor correcto es demasiado largo');
+    if (campo === 'email' && !EMAIL_RE.test(correcto)) throw fallo(422, 'Email no válido');
+  }
+  return transaction(async (conn) => {
+    const [filas] = await conn.query(
+      'SELECT id, nombre, email, telefono, anonimizado_at FROM postulantes WHERE id = ? FOR UPDATE', [id]);
+    const actual = filas[0];
+    if (!actual) return null;
+    if (actual.anonimizado_at) throw fallo(409, 'El postulante está anonimizado y no se puede modificar');
+    const extraido = campo === 'otro' ? null : recortar(actual[campo], 255);
+    const instante = ahora();
+    await conn.query(
+      `INSERT INTO postulante_correcciones (postulante_id, campo, valor_extraido, valor_correcto, motivo, created_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [id, campo, extraido, correcto, motivo, usuario?.id ?? null, instante]);
+    if (aplicar) {
+      await conn.query(`UPDATE postulantes SET ${campo} = ?, updated_at = ? WHERE id = ?`, [correcto, instante, id]);
+    }
+    return { campo, aplicada: aplicar };
+  });
+}
+
+/**
+ * Los avisos de todos los postulantes, el más reciente primero. `revisada`
+ * ('0' | '1' | undefined = todas). Devuelve también `pendientes` (sin revisar,
+ * sea cual sea el filtro) para el contador de la pantalla.
+ */
+async function listarCorrecciones({ revisada, page } = {}) {
+  const pagina = Math.max(1, parseInt(page, 10) || 1);
+  const donde = [];
+  const params = [];
+  if (revisada === '0' || revisada === '1' || revisada === 0 || revisada === 1) {
+    donde.push('c.revisada = ?'); params.push(Number(revisada));
+  }
+  const where = donde.length ? `WHERE ${donde.join(' AND ')}` : '';
+  const [filas] = await query(
+    `SELECT c.id, c.postulante_id, p.nombre AS postulante_nombre, c.campo, c.valor_extraido, c.valor_correcto,
+            c.motivo, c.revisada, c.created_at, u.username AS creada_por
+       FROM postulante_correcciones c
+       JOIN postulantes p ON p.id = c.postulante_id
+       LEFT JOIN users u ON u.id = c.created_by
+       ${where}
+      ORDER BY c.created_at DESC, c.id DESC LIMIT ${POR_PAGINA} OFFSET ${(pagina - 1) * POR_PAGINA}`, params);
+  const [cuenta] = await query(`SELECT COUNT(*) AS total FROM postulante_correcciones c ${where}`, params);
+  const [pend] = await query('SELECT COUNT(*) AS n FROM postulante_correcciones WHERE revisada = 0');
+  const total = Number(cuenta[0]?.total) || 0;
+  return {
+    items: filas, total, page: pagina, pages: Math.max(1, Math.ceil(total / POR_PAGINA)),
+    pendientes: Number(pend[0]?.n) || 0,
+  };
+}
+
+/** Marca (o desmarca) un aviso como revisado. null si no existe. */
+async function marcarCorreccion(id, revisada) {
+  const [filas] = await query('SELECT id FROM postulante_correcciones WHERE id = ?', [id]);
+  if (!filas[0]) return null;
+  await query('UPDATE postulante_correcciones SET revisada = ? WHERE id = ?', [revisada ? 1 : 0, id]);
+  return { id, revisada: Boolean(revisada) };
+}
+
 /**
  * Anonimiza uno: borra sus adjuntos y deja solo id, fecha, estado y el hash
  * del Message-ID (sin él, un cambio de UIDVALIDITY lo volvería a importar).
@@ -140,6 +226,8 @@ async function anonimizarUno(id, instante = ahora()) {
       [instante, instante, id]);
     if (!r || r.affectedRows === 0) return false;
     await conn.query('DELETE FROM postulante_adjuntos WHERE postulante_id = ?', [id]);
+    // Valores y motivo de los avisos pueden llevar datos personales: se van con él.
+    await conn.query('DELETE FROM postulante_correcciones WHERE postulante_id = ?', [id]);
     return true;
   });
 }
@@ -177,6 +265,6 @@ async function anonimizarVencidos(instante = ahora()) {
 }
 
 module.exports = {
-  listar, detalle, actualizar, adjunto, anonimizarUno, anonimizarVencidos,
+  listar, detalle, actualizar, adjunto, corregir, listarCorrecciones, marcarCorreccion, anonimizarUno, anonimizarVencidos,
   POR_PAGINA, TANDA,
 };

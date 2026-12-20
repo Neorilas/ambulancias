@@ -149,6 +149,8 @@ const ACTION_LABEL = {
   anonimizar_postulantes:  'Anonimizó postulantes pasados 9 meses',
   update_postulante:       'Cambió un postulante (estado, notas o contacto)',
   ver_postulante:          'Abrió la ficha de un postulante',
+  ver_cv:                  'Vio la vista previa de un CV',
+  corregir_postulante:     'Apuntó un dato mal sacado de un postulante',
   descargar_cv:            'Descargó un CV',
   anonimizar_postulante:   'Anonimizó un postulante a mano',
 };
