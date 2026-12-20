@@ -77,8 +77,13 @@ export default function useGastoAsignacion(asignacionId, { conMedicacion = false
   }, [userId, asignacionId, activo, cargar]);
 
   /** Mete la tanda en la cola e intenta mandarla. Devuelve el resumen del envío. */
-  const guardarTanda = useCallback(async ({ material, medicacion: lineas = [], momento = 'servicio' }) => {
-    encolar(userId, { asignacion_id: asignacionId, material, medicacion: lineas, momento, usuario: nombreUsuario });
+  const guardarTanda = useCallback(async ({
+    material, medicacion: lineas = [], botiquin_id = null, botiquin_nombre = null, botiquin = [], momento = 'servicio',
+  }) => {
+    encolar(userId, {
+      asignacion_id: asignacionId, material, medicacion: lineas, botiquin_id, botiquin_nombre, botiquin,
+      momento, usuario: nombreUsuario,
+    });
     const r = await enviarPendientes(userId, { asignacionId });
     if (r.enviadas) {
       await cargar();
@@ -113,10 +118,16 @@ export default function useGastoAsignacion(asignacionId, { conMedicacion = false
     if (conMedicacion) cargarMedicacion();
   }), [asignacionId, conMedicacion, cargarMedicacion]);
 
+  const quitarLineaBotiquin = useCallback((lineaId) => conRed(async () => {
+    const g = await asignacionesService.quitarBotiquinGasto(asignacionId, lineaId);
+    if (vivo.current) setGasto(g);
+    if (conMedicacion) cargarMedicacion();
+  }), [asignacionId, conMedicacion, cargarMedicacion]);
+
   const descartar = useCallback((clienteId) => descartarDeCola(userId, clienteId), [userId]);
 
   return {
     gasto, estado, pendientes, medicacion, tandas: gasto?.tandas || [],
-    cargar, cargarMedicacion, guardarTanda, reintentar, corregirTexto, quitarLinea, descartar,
+    cargar, cargarMedicacion, guardarTanda, reintentar, corregirTexto, quitarLinea, quitarLineaBotiquin, descartar,
   };
 }

@@ -27,6 +27,10 @@ export const asignacionesService = {
   quitarMedicacionGasto(id, lineaId) {
     return api.delete(`/asignaciones/${id}/gasto/medicacion/${lineaId}`).then(r => r.data.data);
   },
+  /** Quita una línea de material de un botiquín del gasto (v68); devuelve el gasto. */
+  quitarBotiquinGasto(id, lineaId) {
+    return api.delete(`/asignaciones/${id}/gasto/botiquin/${lineaId}`).then(r => r.data.data);
+  },
   /** Lista de equipos a revisar al iniciar y al finalizar (v50): [{ id, nombre }]. */
   productosRevision() {
     return api.get('/asignaciones/revision-material/productos').then(r => r.data.data);

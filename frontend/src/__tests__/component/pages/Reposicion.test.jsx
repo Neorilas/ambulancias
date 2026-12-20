@@ -7,8 +7,14 @@ vi.mock('../../../services/reposicion.service.js', () => ({
     list: vi.fn(), pendientes: vi.fn(), marcarRepuesto: vi.fn(), deshacer: vi.fn(),
     faltas: vi.fn(), marcarFaltaRepuesta: vi.fn(), deshacerFalta: vi.fn(),
     descartar: vi.fn(), descartarFalta: vi.fn(),
+    botiquines: vi.fn(), marcarBotiquinRepuesto: vi.fn(), descartarBotiquin: vi.fn(), deshacerBotiquin: vi.fn(),
   },
   EVENTO_REPOSICION: 'reposicion:pendientes',
+}));
+
+const auth = vi.hoisted(() => ({ gestionaBotiquines: true }));
+vi.mock('../../../context/AuthContext.jsx', () => ({
+  useAuth: () => ({ hasPermission: () => auth.gestionaBotiquines }),
 }));
 
 import { reposicionService }    from '../../../services/reposicion.service.js';
@@ -55,6 +61,8 @@ describe('Reposicion', () => {
     vi.clearAllMocks();
     reposicionService.list.mockImplementation(async (estado) => (estado === 'repuesto' ? [] : PENDIENTES));
     reposicionService.faltas.mockResolvedValue([]);
+    reposicionService.botiquines.mockResolvedValue([]);
+    auth.gestionaBotiquines = true;
   });
 
   it('cada pendiente enseña la ambulancia, lo que escribió el equipo y el trabajo', async () => {
@@ -247,5 +255,74 @@ describe('Reposicion', () => {
     reposicionService.list.mockResolvedValue([]);
     montar();
     expect(await screen.findByText('No hay material pendiente de reponer')).toBeInTheDocument();
+  });
+
+  describe('botiquines (v68)', () => {
+    const BOT = {
+      id: 31, botiquin: { id: 5, nombre: 'Kickboxing' }, asignacion_id: 700, finalizado_at: '2026-12-10T20:00:00Z',
+      trabajo: { id: 50, identificador: 'TRB-2026-0050', nombre: 'Velada' },
+      vehiculo: { id: 3, matricula: '1234ABC', alias: 'UVI 5' }, solo_personal: false,
+      cerrado_por: 'Ana Pérez', textos: ['Una venda más'],
+      lineas: [{ lote_id: 9, nombre: 'Gasas', cantidad: 3, caducidad: '2028-05-31' }, { lote_id: 10, nombre: 'Venda', cantidad: 1, caducidad: null }],
+      repuesto_at: null, repuesto_por: null, descartado: false,
+    };
+
+    it('lo gastado de un botiquín sale aparte, con su nombre, líneas y enlace al trabajo', async () => {
+      reposicionService.botiquines.mockResolvedValue([BOT]);
+      montar();
+      const nombre = await screen.findByTestId('botiquin');
+      expect(nombre).toHaveTextContent('Kickboxing');
+      const tarjeta = nombre.closest('li');
+      expect(within(tarjeta).getByText('3 × Gasas · cad. 05/2028')).toBeInTheDocument();
+      expect(within(tarjeta).getByText('1 × Venda · sin fecha')).toBeInTheDocument();
+      expect(within(tarjeta).getByText('Una venda más')).toBeInTheDocument();
+      expect(within(tarjeta).getByRole('link', { name: /TRB-2026-0050/ })).toHaveAttribute('href', '/trabajos/50?ver=700');
+      expect(within(tarjeta).getByRole('link', { name: /Reponer desde el almacén/ })).toHaveAttribute('href', '/botiquines/5');
+    });
+
+    it('sin permiso de botiquines no hay enlace a reponer', async () => {
+      auth.gestionaBotiquines = false;
+      reposicionService.botiquines.mockResolvedValue([BOT]);
+      montar();
+      await screen.findByTestId('botiquin');
+      expect(screen.queryByRole('link', { name: /Reponer desde el almacén/ })).not.toBeInTheDocument();
+    });
+
+    it('«Repuesto» marca el botiquín y lo saca de la lista', async () => {
+      reposicionService.botiquines.mockResolvedValue([BOT]);
+      reposicionService.marcarBotiquinRepuesto.mockResolvedValue({ pendientes: 0 });
+      montar();
+      const tarjeta = (await screen.findByTestId('botiquin')).closest('li');
+      fireEvent.click(within(tarjeta).getByRole('button', { name: 'Repuesto' }));
+      await waitFor(() => expect(reposicionService.marcarBotiquinRepuesto).toHaveBeenCalledWith(31));
+      await waitFor(() => expect(screen.queryByTestId('botiquin')).not.toBeInTheDocument());
+    });
+
+    it('«Descartar» llama al descarte del botiquín', async () => {
+      reposicionService.botiquines.mockResolvedValue([BOT]);
+      reposicionService.descartarBotiquin.mockResolvedValue({ pendientes: 0 });
+      montar();
+      const tarjeta = (await screen.findByTestId('botiquin')).closest('li');
+      fireEvent.click(within(tarjeta).getByRole('button', { name: 'Descartar' }));
+      await waitFor(() => expect(reposicionService.descartarBotiquin).toHaveBeenCalledWith(31));
+    });
+
+    it('en «Repuestos» se puede deshacer', async () => {
+      reposicionService.botiquines.mockResolvedValue([{ ...BOT, repuesto_at: '2026-12-11T10:00:00Z', repuesto_por: 'Luis Gil' }]);
+      reposicionService.deshacerBotiquin.mockResolvedValue({ pendientes: 1 });
+      montar('/reposicion?apartado=repuesto');
+      const tarjeta = (await screen.findByTestId('botiquin')).closest('li');
+      expect(within(tarjeta).getByText(/Repuesto por Luis Gil/)).toBeInTheDocument();
+      fireEvent.click(within(tarjeta).getByRole('button', { name: 'Deshacer' }));
+      await waitFor(() => expect(reposicionService.deshacerBotiquin).toHaveBeenCalledWith(31));
+    });
+
+    it('si falla solo el gasto de los botiquines, lo dice y deja el resto', async () => {
+      reposicionService.botiquines.mockRejectedValue(new Error('x'));
+      montar();
+      expect(await screen.findByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
+      expect(screen.getAllByText('No se pudo cargar el gasto de los botiquines').length).toBeGreaterThan(0);
+      expect(screen.getAllByRole('listitem').length).toBe(2);
+    });
   });
 });

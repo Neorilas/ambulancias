@@ -211,6 +211,14 @@ async function leerAsignacionesDelTrabajo(id) {
      ORDER BY j.inicio, j.id`,
     [id]
   );
+  // Botiquines (v68). Una consulta al final; NO está en `ambulanciaAjena`.
+  const [filasBotiquines] = await query(
+    `SELECT ab.asignacion_id, b.id, b.nombre FROM asignacion_botiquines ab
+       JOIN botiquines b ON b.id = ab.botiquin_id
+       JOIN asignaciones_libres al ON al.id = ab.asignacion_id
+      WHERE al.trabajo_id = ? AND al.deleted_at IS NULL ORDER BY b.nombre`,
+    [id]
+  );
   const persona = ({ asignacion_id, rol, ...p }) => p;
   return asigs.map(({ revision_material_exenta, trabajo_tipo, revision_inicio, ...a }) => ({
     ...a,
@@ -235,6 +243,7 @@ async function leerAsignacionesDelTrabajo(id) {
       : progresoDe(fotos.filter(f => f.asignacion_id === a.id)),
     jornadas: (filasJornadas || []).filter(j => j.asignacion_id === a.id)
       .map(({ asignacion_id, cierre_auto, ...j }) => ({ ...j, cierre_auto: !!Number(cierre_auto) })),
+    botiquines: (filasBotiquines || []).filter(b => b.asignacion_id === a.id).map(({ id: bid, nombre }) => ({ id: bid, nombre })),
   }));
 }
 

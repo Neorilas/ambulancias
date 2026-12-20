@@ -22,7 +22,7 @@ export const reposicionService = {
     return api.get('/reposicion', { params: { estado } }).then(r => r.data.data);
   },
 
-  /** Cuántos cierres con gasto y revisiones con faltas quedan sin reponer (contador del menú). */
+  /** Cuántos cierres con gasto, revisiones con faltas y botiquines con gasto quedan sin reponer (contador del menú). */
   pendientes() {
     return api.get('/reposicion/pendientes').then(r => r.data.data.pendientes);
   },
@@ -39,6 +39,33 @@ export const reposicionService = {
    */
   faltas(estado = 'pendiente') {
     return api.get('/reposicion/faltas', { params: { estado } }).then(r => r.data.data);
+  },
+
+  /**
+   * Gasto de los botiquines (v68): una tarjeta por (asignación, botiquín).
+   * El id de las acciones de abajo es el de `asignacion_botiquines`; no
+   * mueven stock (reponer de verdad es «Añadir del almacén» en el botiquín).
+   */
+  botiquines(estado = 'pendiente') {
+    return api.get('/reposicion/botiquines', { params: { estado } }).then(r => r.data.data);
+  },
+
+  async marcarBotiquinRepuesto(id) {
+    const data = (await api.post(`/reposicion/botiquines/${id}/repuesto`)).data.data;
+    avisarMenu(data.pendientes);
+    return data;
+  },
+
+  async descartarBotiquin(id) {
+    const data = (await api.post(`/reposicion/botiquines/${id}/descartado`)).data.data;
+    avisarMenu(data.pendientes);
+    return data;
+  },
+
+  async deshacerBotiquin(id) {
+    const data = (await api.delete(`/reposicion/botiquines/${id}/repuesto`)).data.data;
+    avisarMenu(data.pendientes);
+    return data;
   },
 
   async marcarFaltaRepuesta(id) {

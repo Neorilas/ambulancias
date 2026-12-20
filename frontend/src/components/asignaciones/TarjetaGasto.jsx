@@ -36,9 +36,9 @@ export default function TarjetaGasto({ asignacion, ambulancia }) {
   // Cerrada sin nada apuntado por tandas: lo que hubiera va en «Material utilizado»
   if (cerrada && !hay) return null;
 
-  const guardar = async ({ material, medicacion }) => {
+  const guardar = async (tanda) => {
     if (formulario?.corrige) g.descartar(formulario.corrige);
-    const r = await g.guardarTanda({ material, medicacion });
+    const r = await g.guardarTanda(tanda);
     avisarEnvio(notify, r);
     setFormulario(null);
   };
@@ -58,6 +58,11 @@ export default function TarjetaGasto({ asignacion, ambulancia }) {
           ? <span className="badge-green">Revisado</span>
           : hay > 0 && <span className="text-xs text-neutral-500">{hay} tanda{hay > 1 ? 's' : ''}</span>}
       </div>
+      {g.gasto?.botiquines?.length > 0 && (
+        <p className="text-xs text-neutral-600" data-testid="gasto-botiquines">
+          Botiquines: {g.gasto.botiquines.map(b => b.nombre).join(', ')}
+        </p>
+      )}
       {g.estado === 'error' && (
         <p className="text-sm text-bad-600">
           No se pudo cargar el material apuntado.{' '}
@@ -68,6 +73,7 @@ export default function TarjetaGasto({ asignacion, ambulancia }) {
         tandas={g.tandas} pendientes={g.pendientes} ocupado={ocupado}
         onEditar={puede ? (id, material) => conAviso(() => g.corregirTexto(id, material)) : undefined}
         onQuitar={puede ? (lineaId) => conAviso(() => g.quitarLinea(lineaId)) : undefined}
+        onQuitarBotiquin={puede ? (lineaId) => conAviso(() => g.quitarLineaBotiquin(lineaId)) : undefined}
         onCorregir={(p) => setFormulario({ inicial: p, corrige: p.cliente_id })}
         onDescartar={g.descartar}
       />

@@ -18,6 +18,9 @@ export const TIPO_MOVIMIENTO = {
   salida_otros:      { label: 'A otro sitio',    clase: 'badge-gray' },
   descarte:          { label: 'Descarte',        clase: 'badge-red' },
   ajuste:            { label: 'Recuento',        clase: 'badge-yellow' },
+  // Traspasos con un botiquín (v68, mapa §2.15): solo nacen de la sección Botiquines
+  salida_botiquin:     { label: 'A botiquín',         clase: 'badge-blue' },
+  devolucion_botiquin: { label: 'Vuelve de botiquín', clase: 'badge-green' },
 };
 
 // Filtros de la vista Movimientos. «Salida» junta las dos salidas (no el
@@ -34,6 +37,7 @@ export const FILTROS_DESTINO_SALIDA = [
   { key: '',           label: 'Todas' },
   { key: 'ambulancia', label: 'A ambulancia' },
   { key: 'enfermeria', label: 'A enfermería' },
+  { key: 'botiquin',   label: 'A botiquín' },
   { key: 'otros',      label: 'A otro sitio' },
 ];
 
@@ -152,6 +156,7 @@ export function destinoMovimiento(m) {
     return m.vehiculo_alias || m.vehiculo_matricula || m.destino || 'Ambulancia';
   }
   if (m.tipo === 'salida_otros') return m.destino || '—';
+  if (m.tipo === 'salida_botiquin' || m.tipo === 'devolucion_botiquin') return m.botiquin_nombre || 'Botiquín';
   return m.destino || '';
 }
 

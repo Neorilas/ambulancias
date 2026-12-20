@@ -61,7 +61,11 @@ export function nuevoClienteId() {
 
 /**
  * Mete una tanda en la cola y devuelve la entrada.
+ * Una tanda tiene un solo origen: la ambulancia (`medicacion`) o un botiquín
+ * (`botiquin_id` + `botiquin_nombre` + `botiquin`, v68). Una entrada vieja,
+ * sin esos campos, sigue siendo «de la ambulancia».
  * @param {{ asignacion_id:number, material:string, medicacion:{lote_id,cantidad,nombre,caducidad}[],
+ *           botiquin_id?:number|null, botiquin_nombre?:string, botiquin?:{lote_id,cantidad,nombre,caducidad}[],
  *           momento?:'servicio'|'cierre', usuario?:string }} tanda
  */
 export function encolar(userId, tanda) {
@@ -70,7 +74,10 @@ export function encolar(userId, tanda) {
     asignacion_id: Number(tanda.asignacion_id),
     material: String(tanda.material || '').trim(),
     medicacion: tanda.medicacion || [],
-    caducidades_revisadas: (tanda.medicacion || []).length > 0,
+    botiquin_id: tanda.botiquin_id || null,
+    botiquin_nombre: tanda.botiquin_id ? (tanda.botiquin_nombre || null) : null,
+    botiquin: tanda.botiquin_id ? (tanda.botiquin || []) : [],
+    caducidades_revisadas: (tanda.medicacion || []).length > 0 || (tanda.botiquin_id && (tanda.botiquin || []).length > 0) || false,
     momento: tanda.momento === 'cierre' ? 'cierre' : 'servicio',
     apuntado_at: new Date().toISOString(),
     usuario: tanda.usuario || null,
@@ -110,7 +117,12 @@ export function esReintentable(err) {
 const cuerpo = (e) => ({
   cliente_id: e.cliente_id,
   material: e.material,
-  medicacion: e.medicacion.map(l => ({ lote_id: l.lote_id, cantidad: l.cantidad })),
+  medicacion: (e.medicacion || []).map(l => ({ lote_id: l.lote_id, cantidad: l.cantidad })),
+  // Solo con botiquín: una entrada vieja se manda como siempre
+  ...(e.botiquin_id ? {
+    botiquin_id: e.botiquin_id,
+    botiquin: (e.botiquin || []).map(l => ({ lote_id: l.lote_id, cantidad: l.cantidad })),
+  } : {}),
   caducidades_revisadas: e.caducidades_revisadas,
   apuntado_at: e.apuntado_at,
   momento: e.momento,
