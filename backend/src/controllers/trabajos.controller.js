@@ -21,8 +21,9 @@ const { PAGINATION, TRABAJO_ESTADOS, TRABAJO_ID_PREFIX, PERMISSIONS,
   require('../config/constants');
 const { hasPermission }               = require('../middleware/roles.middleware');
 const { logAudit }                    = require('../services/auditoria.service');
-const { ahora, anioMesEnEspana, instanteEnEspana, instanteUtc } =
+const { ahora, anioMesEnEspana, instanteEnEspana, instanteUtc, fechaEnEspana } =
   require('../utils/fecha.utils');
+const { numeroPresupuesto }           = require('../utils/presupuestos.utils');
 const estadoTrabajo                   = require('../services/estadoTrabajo.service');
 const avisos                          = require('../services/avisosAsignacion.service');
 const botiquinesSrv                   = require('../services/botiquines.service');
@@ -46,6 +47,9 @@ const { sincronizarEstadoTrabajo } = estadoTrabajo;
 
 /** Activa, cierra y edita cualquier vehículo de cualquier trabajo. */
 const gestiona = (user) => hasPermission(user, PERMISSIONS.MANAGE_TRABAJOS);
+// El enlace con el presupuesto (v70, §2.17) solo lo ve la administración: no basta con
+// `vistaParaUsuario` (no recorta campos del trabajo), lo quita cada controlador.
+const vePresupuesto = (user) => !!user && hasPermission(user, PERMISSIONS.GESTIONAR_PRESUPUESTOS);
 
 /**
  * Ve todos los trabajos y el detalle completo de todos sus vehículos. Sin
@@ -248,8 +252,25 @@ async function leerAsignacionesDelTrabajo(id) {
   }));
 }
 
-/** Obtiene el trabajo completo, SIN recortar (el recorte es `vistaParaUsuario`). */
-async function getTrabajoCompleto(id) {
+/**
+ * Lo que se enseña de un presupuesto junto a un trabajo: su número y su estado
+ * efectivo («caducado» es un enviado con la validez pasada, no se guarda).
+ */
+function resumenPresupuesto(p) {
+  const hasta = String(p.valido_hasta || '').slice(0, 10);
+  return {
+    id: p.id,
+    numero: numeroPresupuesto(p.numero, p.anio),
+    estado_efectivo: p.estado === 'enviado' && hasta && hasta < fechaEnEspana() ? 'caducado' : p.estado,
+  };
+}
+
+/**
+ * Obtiene el trabajo completo, SIN recortar (el recorte es `vistaParaUsuario`).
+ * `user` decide el enlace con el presupuesto (v70): sin el permiso (o sin `user`),
+ * ni `presupuesto_id` ni `presupuesto` salen de aquí.
+ */
+async function getTrabajoCompleto(id, user = null) {
   const [trows] = await query(
     `SELECT t.*, u.nombre AS creado_por_nombre, u.apellidos AS creado_por_apellidos,
             co.nombre AS coordinador_nombre, co.apellidos AS coordinador_apellidos,
@@ -267,6 +288,17 @@ async function getTrabajoCompleto(id) {
 
   const { coordinador_nombre, coordinador_apellidos, padre_identificador, padre_nombre,
           padre_fecha_fin, num_encadenados, ...t } = trows[0];
+  // El presupuesto de origen (v70): solo con el permiso, y en todas las ramas
+  if (vePresupuesto(user)) {
+    t.presupuesto = null;
+    if (t.presupuesto_id) {
+      const [prs] = await query(
+        `SELECT id, anio, numero, estado, DATE_FORMAT(valido_hasta, '%Y-%m-%d') AS valido_hasta FROM presupuestos WHERE id = ?`, [t.presupuesto_id]);
+      if (prs?.length) t.presupuesto = resumenPresupuesto(prs[0]);
+    }
+  } else {
+    delete t.presupuesto_id;
+  }
   // Trabajos encadenados (v61): de cuál viene y cuáles cuelgan de este. Los
   // hijos solo se consultan si hay (los tests antiguos encolan las respuestas)
   t.trabajo_padre = padre_identificador
@@ -529,6 +561,9 @@ async function listTrabajos(req, res, next) {
 
     if (estado) { where += ' AND t.estado = ?';       params.push(estado); }
     if (tipo)   { where += ' AND t.tipo = ?';         params.push(tipo); }
+    // Enlace con el presupuesto (v70): solo la administración; para el resto, ni columnas ni filtro
+    const conPresupuesto = vePresupuesto(req.user);
+    if (conPresupuesto && req.query.con_presupuesto === '1') where += ' AND t.presupuesto_id IS NOT NULL';
     if (fecha_desde) { where += ' AND t.fecha_inicio >= ?'; params.push(fecha_desde); }
     if (fecha_hasta) { where += ' AND t.fecha_fin <= ?';    params.push(fecha_hasta + ' 23:59:59'); }
     if (search) {
@@ -592,6 +627,8 @@ async function listTrabajos(req, res, next) {
                   WHERE a.trabajo_id = t.id AND a.deleted_at IS NULL AND a.estado <> 'cancelada'
                     AND NOT EXISTS (SELECT 1 FROM trabajo_usuarios tu2
                                      WHERE tu2.trabajo_id = t.id AND tu2.user_id = au.user_id)) AS num_usuarios,
+              ${conPresupuesto ? `pr.id AS presupuesto_id, pr.anio AS presupuesto_anio, pr.numero AS presupuesto_numero,
+              pr.estado AS presupuesto_estado, DATE_FORMAT(pr.valido_hasta, '%Y-%m-%d') AS presupuesto_valido_hasta,` : ''}
               ${revision ? A_REVISAR : 'NULL'} AS asignaciones_a_revisar,
               -- Ambulancias con material que faltaba en alguna revisión (v50).
               -- Sin parámetros: no descoloca los del SELECT.
@@ -609,6 +646,7 @@ async function listTrabajos(req, res, next) {
        JOIN users u ON t.created_by = u.id
        LEFT JOIN users co ON co.id = t.coordinador_user_id
        LEFT JOIN trabajos tp ON tp.id = t.trabajo_padre_id AND tp.deleted_at IS NULL
+       ${conPresupuesto ? 'LEFT JOIN presupuestos pr ON pr.id = t.presupuesto_id' : ''}
        ${where}
        ORDER BY ${ORDEN_LISTADO_TRABAJOS}
        LIMIT ? OFFSET ?`,
@@ -617,10 +655,23 @@ async function listTrabajos(req, res, next) {
       [...paramsRevisar, limite, ...params, limite, limit, offset]
     );
 
-    return paginated(res, { data: rows, total, page, limit });
+    const data = conPresupuesto ? rows.map(conMarcaPresupuesto) : rows;
+    return paginated(res, { data, total, page, limit });
   } catch (err) {
     next(err);
   }
+}
+
+/** Fila del listado → `presupuesto: { id, numero, estado_efectivo }` (o null) en vez de sus columnas sueltas. */
+function conMarcaPresupuesto(fila) {
+  const { presupuesto_anio, presupuesto_numero, presupuesto_estado, presupuesto_valido_hasta, ...resto } = fila;
+  return {
+    ...resto,
+    presupuesto: resto.presupuesto_id
+      ? resumenPresupuesto({ id: resto.presupuesto_id, anio: presupuesto_anio, numero: presupuesto_numero,
+          estado: presupuesto_estado, valido_hasta: presupuesto_valido_hasta })
+      : null,
+  };
 }
 
 /**
@@ -740,7 +791,7 @@ async function miCalendario(req, res, next) {
 // ============================================================
 async function getTrabajo(req, res, next) {
   try {
-    const t = await getTrabajoCompleto(parseInt(req.params.id));
+    const t = await getTrabajoCompleto(parseInt(req.params.id), req.user);
     if (!t) return notFound(res, 'Trabajo');
 
     const vista = vistaParaUsuario(t, req.user);
@@ -989,6 +1040,11 @@ async function createTrabajo(req, res, next) {
     if (instanteUtc(fecha_fin) <= instanteUtc(fecha_inicio)) {
       return error(res, 'fecha_fin debe ser posterior a fecha_inicio', 400);
     }
+    // Trabajo que nace de un presupuesto (v70): solo quien gestiona presupuestos
+    const presupuestoId = req.body.presupuesto_id != null ? parseInt(req.body.presupuesto_id) : null;
+    if (presupuestoId && !vePresupuesto(req.user)) {
+      return forbidden(res, 'No tienes permiso para crear un trabajo desde un presupuesto');
+    }
     // El formulario anterior a v33 manda `vehiculos`: quien lo envíe tiene la
     // app sin actualizar.
     if (req.body.vehiculos !== undefined) {
@@ -1061,17 +1117,27 @@ async function createTrabajo(req, res, next) {
       // Y el trabajo padre, después de las asignaciones (orden de bloqueo): su
       // fin se retrasa para envolver la vuelta a base de la salida
       const finPadreAntes = enc.tramos.size ? await bloquearFinTrabajo(conn, enc.padreId) : null;
+      // El presupuesto, bloqueado y aceptado: si lo deshacen en el hueco, 409
+      if (presupuestoId) {
+        const [pres] = await conn.execute('SELECT estado FROM presupuestos WHERE id = ? FOR UPDATE', [presupuestoId]);
+        if (!pres?.length) throw new FichajeRechazado(404, 'Presupuesto no encontrado');
+        if (pres[0].estado !== 'aceptado') {
+          throw new FichajeRechazado(409, 'Solo se crea un trabajo desde un presupuesto aceptado');
+        }
+      }
       const [result] = await conn.execute(
         `INSERT INTO trabajos (identificador, nombre, descripcion, ubicacion, ubicacion_url, tipo,
                                fecha_inicio, fecha_fin, evento_inicio, evento_fin,
-                               coordinador_user_id, created_by, estado, trabajo_padre_id, coordinador_como_conductor)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                               coordinador_user_id, created_by, estado, trabajo_padre_id, coordinador_como_conductor,
+                               presupuesto_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [identificador, nombre, textoOpcional(req.body.descripcion) ?? null,
          textoOpcional(req.body.ubicacion) ?? null, textoOpcional(req.body.ubicacion_url) ?? null,
          tipo, fecha_inicio, fecha_fin, eventoFinal?.inicio ?? null, eventoFinal?.fin ?? null,
          coordIds[0] ?? null, req.user.id,
          previsto ? TRABAJO_ESTADOS.PREVISTO : TRABAJO_ESTADOS.PROGRAMADO,
-         enc.padreId ?? null, req.body.coordinador_como_conductor === true ? 1 : 0]
+         enc.padreId ?? null, req.body.coordinador_como_conductor === true ? 1 : 0,
+         presupuestoId || null]
       );
       const nuevoId = result.insertId;
       if (coordIds.length) await coordinadores.guardarCoordinadores(conn, nuevoId, coordIds);
@@ -1152,7 +1218,7 @@ async function createTrabajo(req, res, next) {
       });
     }
 
-    t = await getTrabajoCompleto(trabajoId);
+    t = await getTrabajoCompleto(trabajoId, req.user);
     // A cada coordinador, el suyo (puede ser cualquier usuario activo, también
     // un técnico, y si no se le avisa no se entera hasta el «listo para cerrar»).
     avisos.avisarCoordinadorTrabajo(t, coordIds, { asignadoPor: req.user.id });
@@ -1172,6 +1238,7 @@ async function createTrabajo(req, res, next) {
       details:  { identificador: t?.identificador, nombre, tipo,
                   coordinadores: coordIds, ambulancias: ambulancias.length,
                   ...(previsto && { previsto: true }),
+                  ...(presupuestoId && { presupuesto_id: presupuestoId }),
                   ...(enc.padreId && { trabajo_padre: enc.padreId, ...(enc.tramos.size && { tramo_de: enc.raices.length === 1 ? enc.raices[0].id : enc.raices.map(r => r.id) }) }),
                   ...(evento?.inicio && { evento: { inicio: evento.inicio, fin: evento.fin } }),
                   equipo: equipo.length,
@@ -1449,7 +1516,7 @@ async function updateTrabajo(req, res, next) {
     });
 
     auditarAtrasoEncadenado(req, atrasado, id);
-    const t = await getTrabajoCompleto(id);
+    const t = await getTrabajoCompleto(id, req.user);
     // Las ambulancias que se han alargado con el trabajo: su historial lo
     // dice, y quien edita recibe los mismos avisos que al cambiarles las
     // fechas a mano (gente ocupada, ambulancia ocupada). Ya guardado: un
@@ -1654,7 +1721,7 @@ async function cerrarTrabajo(req, res, next) {
       });
     }
 
-    const t = await getTrabajoCompleto(id);
+    const t = await getTrabajoCompleto(id, req.user);
     return success(res, vistaParaUsuario(t, req.user), 'Trabajo cerrado');
   } catch (err) {
     next(err);
@@ -1719,7 +1786,7 @@ async function volverAProgramado(req, res, next) {
       ip: req.ip,
     });
 
-    const t = await getTrabajoCompleto(id);
+    const t = await getTrabajoCompleto(id, req.user);
     return success(res, vistaParaUsuario(t, req.user), 'El trabajo vuelve a estar programado');
   } catch (err) {
     next(err);

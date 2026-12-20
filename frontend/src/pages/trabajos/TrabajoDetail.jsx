@@ -20,6 +20,7 @@ import {
   faltaParaProgramado, textoEvento, coordinaComoConductor, palabraCoordinador,
 } from '../../utils/trabajos.js';
 import { etiquetaQuienLleva } from '../../utils/miembrosAsignacion.js';
+import MarcaPresupuesto from '../../components/presupuestos/MarcaPresupuesto.jsx';
 import TrabajoForm from './TrabajoForm.jsx';
 import AsignacionForm from '../asignaciones/AsignacionForm.jsx';
 import TrabajoEncadenadoForm from '../../components/trabajos/TrabajoEncadenadoForm.jsx';
@@ -318,6 +319,8 @@ export default function TrabajoDetail() {
             <TipoBadge tipo={trabajo.tipo} />
           </div>
           <p className="text-neutral-500 text-sm mt-0.5 data">{trabajo.identificador}</p>
+          {/* Presupuesto de origen (v70): solo llega a quien gestiona presupuestos */}
+          <MarcaPresupuesto presupuesto={trabajo.presupuesto} className="mt-0.5" />
           {trabajo.trabajo_padre && (
             <p className="text-xs text-primary-700 mt-0.5" data-testid="encadenado-tras">
               Encadenado tras{' '}

@@ -135,6 +135,8 @@ const ACTION_LABEL = {
   update_ajustes_presupuestos:  'Cambiar ajustes de presupuestos',
   contador_presupuestos:        'Cambiar numeración de presupuestos',
   update_cliente:               'Editar cliente',
+  vincular_trabajo_presupuesto:    'Vincular trabajo a presupuesto',
+  desvincular_trabajo_presupuesto: 'Desvincular trabajo de presupuesto',
   // Almacén de material (v44)
   create_material_producto: 'Añadió un producto al almacén',
   update_material_producto: 'Cambió un producto del almacén',

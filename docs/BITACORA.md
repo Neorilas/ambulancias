@@ -813,7 +813,30 @@ Descartado: reutilizar `material_productos` (sus lotes y tipos no encajan y
 arrastra el import del AppSheet) y una tabla de lotes por talla (no hay
 caducidad: la clave del stock es prenda + talla).
 
-## §2.17 Presupuestos y clientes (2026-12, v69, v17.0.0)
+## §2.17 Presupuestos y clientes (2026-12, v69 + v70, v17.1.0)
+
+### 2026-12-20 — Fase 2: del presupuesto aceptado al trabajo (v70, v17.1.0)
+
+Funcionamiento actual: mapa §2.17 («Del presupuesto aceptado al trabajo»). Decisiones del usuario, a propósito:
+
+- **La salida y la vuelta a base se ponen a mano.** El formulario del trabajo nace sin ellas: el servicio del
+  presupuesto (16:30 – 21:30) no es la salida de la ambulancia, que sale antes y vuelve después. Lo del
+  presupuesto se enseña al lado como referencia. Se descartó rellenarlas con el horario del servicio.
+- **Trabajo largo para varios días:** si el servicio dura varios días, el trabajo va de la salida del primer día a
+  la vuelta del último, con el horario por días (el de siempre) y las horas del presupuesto ya puestas en «Rellenar los N días».
+- **Ambulancias y coordinador, a mano.** No se copian del presupuesto (que habla de conceptos, no de vehículos);
+  nace «Previsto» y pasa solo a programado cuando los tiene.
+- **Descripción sin contacto ni importes.** La ve todo el equipo y, a diferencia del presupuesto (anonimizado a los
+  2 meses), el trabajo se queda: solo lleva el texto del presupuesto, el número, la razón social y los conceptos.
+- **Deshacer la aceptación mantiene el vínculo.** Si un aceptado vuelve a borrador, enviado o rechazado, los
+  trabajos NO se tocan ni se desvinculan: se avisa de cuáles son y en Trabajos la marca sale en ámbar con el estado.
+  Se descartó borrarlos o desvincularlos solos (borrar un trabajo es una decisión de la oficina, no un efecto lateral).
+- **La marca del presupuesto, solo para administradores** (administrador y superadmin; el gestor no). Un gestor puede
+  ver y editar el trabajo, pero no el presupuesto del que nació: lo recorta el controlador por permiso, porque
+  `vistaParaUsuario` no recorta campos del trabajo.
+
+Numeración: la v70 estaba reservada a esta fase; Postulantes (v71) se mergeó antes, así que en el array `MIGRATIONS`
+la v70 va entre la v69 y la v71 (el runner aplica por nombre).
 
 ### 2026-12-20 — Presupuestos: decisiones y lo que se descartó
 

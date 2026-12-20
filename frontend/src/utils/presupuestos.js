@@ -101,6 +101,22 @@ export function etiquetaDocumento(tipo, documento) {
   return /^[XYZ]/.test(normalizarDocumento(documento)) ? 'NIE' : 'DNI';
 }
 
+/**
+ * El horario del servicio escrito a mano → `{ desde, hasta }` en 'HH:mm', o null si
+ * no se entiende. Acepta «16:30 – 21:30», «16:30-21:30», «16.30 a 21.30» y
+ * «de 16:30 a 21:30». Horas de 00 a 23, minutos de 00 a 59. Pasa al trabajo como
+ * horas del evento (v70, §2.17).
+ */
+export function leerHorarioTexto(texto) {
+  const m = /^\s*(?:de\s+)?(\d{1,2})[:.](\d{2})\s*(?:–|—|-|a|hasta)\s*(\d{1,2})[:.](\d{2})\s*(?:h|hs|horas)?\s*$/i
+    .exec(String(texto ?? ''));
+  if (!m) return null;
+  const [h1, m1, h2, m2] = [m[1], m[2], m[3], m[4]].map(Number);
+  if (h1 > 23 || h2 > 23 || m1 > 59 || m2 > 59) return null;
+  const hm = (h, mi) => `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+  return { desde: hm(h1, m1), hasta: hm(h2, m2) };
+}
+
 // ── Importes y fechas para pantalla ────────────────────────────────────────
 
 /**
@@ -476,5 +492,57 @@ export function documentoPresupuesto(p, hoyIso) {
     condiciones,
     aceptacion: `Acepto el presupuesto ${numeroTexto} y sus condiciones.`,
     pie: unir(em.nombre, em.web, em.email, em.telefono),
+  };
+}
+
+// ── Del presupuesto aceptado al trabajo (v70, §2.17) ───────────────────────
+
+const DESCRIPCION_TRABAJO_MAX = 5000; // el tope de `descripcion` en trabajos.routes.js
+
+/**
+ * Lo que el formulario «Nuevo trabajo» recibe de un presupuesto aceptado.
+ * Devuelve `{ inicial, referencia }`:
+ *  - `inicial`: valores ya puestos. La salida y la vuelta a base quedan VACÍAS a
+ *    propósito (el servicio del presupuesto no es la salida de la ambulancia).
+ *  - `referencia`: lo que se enseña al lado, para guiar esas horas.
+ * La descripción lleva el texto del presupuesto, su número, la razón social y lo
+ * contratado. NUNCA contacto, correo, teléfono ni importes: la ve todo el equipo.
+ */
+export function trabajoDesdePresupuesto(p) {
+  const numero = numeroPresupuesto(p.numero, p.anio);
+  const razon = String(p.cliente_nombre ?? '').trim();
+  const lineas = (p.lineas || []).map((l) => {
+    const uds = l.unidades === null || l.unidades === undefined || l.unidades === '' ? null : Number(l.unidades);
+    const detalle = String(l.detalle ?? '').replace(/\s*\n\s*/g, ' ').trim();
+    return `${uds ? `${uds} × ` : ''}${String(l.concepto ?? '').trim()}${detalle ? ` — ${detalle}` : ''}`;
+  });
+  const partes = [
+    String(p.descripcion ?? '').trim(),
+    `Presupuesto ${numero}${razon ? ` · ${razon}` : ''}${lineas.length ? `\n${lineas.map(l => `- ${l}`).join('\n')}` : ''}`,
+  ].filter(Boolean);
+  let descripcion = partes.join('\n\n');
+  if (descripcion.length > DESCRIPCION_TRABAJO_MAX) descripcion = `${descripcion.slice(0, DESCRIPCION_TRABAJO_MAX - 1)}…`;
+
+  const horario = leerHorarioTexto(p.servicio_horario);
+  const ini = String(p.servicio_fecha ?? '').slice(0, 10);
+  const fin = String(p.servicio_fecha_fin ?? '').slice(0, 10);
+  const variosDias = !!ini && !!fin && fin > ini;
+  return {
+    inicial: {
+      nombre: String(p.servicio ?? '').trim() || razon,
+      tipo: 'cobertura_evento',
+      ubicacion: String(p.lugar ?? '').trim(),
+      descripcion,
+      previsto: true,
+      evento_desde: horario?.desde || '',
+      evento_hasta: horario?.hasta || '',
+    },
+    referencia: {
+      numero,
+      fechas: !ini ? '' : variosDias ? `${fmtFechaIso(ini).slice(0, 5)} – ${fmtFechaIso(fin)}` : fmtFechaIso(ini),
+      horario: String(p.servicio_horario ?? '').trim(),
+      varios_dias: variosDias,
+      conceptos: lineas,
+    },
   };
 }

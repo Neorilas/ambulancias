@@ -134,6 +134,8 @@ router.post('/',
     // Trabajo encadenado (v61): de qué trabajo viene, desde qué asignación y
     // la vuelta a base prevista de la ambulancia (UTC, como el resto)
     body('trabajo_padre_id').optional().isInt({ min: 1 }).withMessage('trabajo_padre_id inválido'),
+    // Presupuesto de origen (v70): el controlador pide el permiso y que esté aceptado
+    body('presupuesto_id').optional({ nullable: true }).isInt({ min: 1 }).withMessage('presupuesto_id inválido'),
     body('encadenar_a').optional().isInt({ min: 1 }).withMessage('encadenar_a inválido'),
     body('vuelta_base').optional().isISO8601().withMessage('vuelta_base inválida').customSanitizer(fechaApiAMysql),
     ...validarCamposTrabajo,

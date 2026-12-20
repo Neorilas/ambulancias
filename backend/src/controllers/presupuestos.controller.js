@@ -197,6 +197,17 @@ async function list(req, res, next) {
   }
 }
 
+/**
+ * Los trabajos que cuelgan del presupuesto (v70), sin los borrados. Solo identificador,
+ * nombre, estado y salida: lo demás, en la ficha del trabajo.
+ */
+async function trabajosDelPresupuesto(id) {
+  const [filas] = (await query(
+    `SELECT id, identificador, nombre, estado, fecha_inicio FROM trabajos
+      WHERE presupuesto_id = ? AND deleted_at IS NULL ORDER BY fecha_inicio, id`, [id])) || [[]];
+  return filas || [];
+}
+
 /** GET /presupuestos/:id */
 async function get(req, res, next) {
   try {
@@ -204,7 +215,7 @@ async function get(req, res, next) {
     if (!id) return notFound(res, 'Presupuesto');
     const p = await svc.leerPresupuesto(query, id, fechaEnEspana());
     if (!p) return notFound(res, 'Presupuesto');
-    return success(res, p);
+    return success(res, { ...p, trabajos: await trabajosDelPresupuesto(id) });
   } catch (err) {
     return next(err);
   }
@@ -347,7 +358,7 @@ async function cambiarEstado(req, res, next) {
     await auditar(req, 'estado_presupuesto', 'presupuesto', id,
       { numero: resultado.numero, antes: resultado.antes, despues: nuevo });
     const p = await svc.leerPresupuesto(query, id, fechaEnEspana());
-    return success(res, p, 'Estado cambiado');
+    return success(res, { ...p, trabajos: await trabajosDelPresupuesto(id) }, 'Estado cambiado');
   } catch (err) {
     return contestar(res, err, next);
   }
@@ -446,6 +457,64 @@ async function remove(req, res, next) {
 
     await auditar(req, 'delete_presupuesto', 'presupuesto', id, { numero: resultado });
     return success(res, null, 'Presupuesto borrado');
+  } catch (err) {
+    return contestar(res, err, next);
+  }
+}
+
+/**
+ * POST /presupuestos/:id/trabajos/:trabajoId — vincula un trabajo que ya existe y aún
+ * no tiene presupuesto (409 si ya tiene uno). No exige que el presupuesto esté aceptado:
+ * el aviso de «ya no está aceptado» lo da la pantalla.
+ */
+async function vincularTrabajo(req, res, next) {
+  try {
+    const id = idOpcional(req.params.id);
+    const trabajoId = idOpcional(req.params.trabajoId);
+    if (!id) return notFound(res, 'Presupuesto');
+    if (!trabajoId) return notFound(res, 'Trabajo');
+
+    const resultado = await transaction(async (conn) => {
+      const [pres] = await conn.query('SELECT id, anio, numero FROM presupuestos WHERE id = ? FOR UPDATE', [id]);
+      if (!pres?.length) return { falta: 'Presupuesto' };
+      const [trab] = await conn.query(
+        'SELECT id, identificador, presupuesto_id FROM trabajos WHERE id = ? AND deleted_at IS NULL FOR UPDATE', [trabajoId]);
+      if (!trab?.length) return { falta: 'Trabajo' };
+      if (trab[0].presupuesto_id) throw new ErrorDeNegocio('Ese trabajo ya está enlazado a un presupuesto', 409);
+      await conn.query('UPDATE trabajos SET presupuesto_id = ? WHERE id = ?', [id, trabajoId]);
+      return { numero: numeroPresupuesto(pres[0].numero, pres[0].anio), identificador: trab[0].identificador };
+    });
+    if (resultado.falta) return notFound(res, resultado.falta);
+
+    await auditar(req, 'vincular_trabajo_presupuesto', 'presupuesto', id,
+      { numero: resultado.numero, trabajo_id: trabajoId, trabajo: resultado.identificador });
+    return success(res, { trabajos: await trabajosDelPresupuesto(id) }, 'Trabajo vinculado');
+  } catch (err) {
+    return contestar(res, err, next);
+  }
+}
+
+/** DELETE /presupuestos/:id/trabajos/:trabajoId — lo desvincula (`presupuesto_id = NULL`). */
+async function desvincularTrabajo(req, res, next) {
+  try {
+    const id = idOpcional(req.params.id);
+    const trabajoId = idOpcional(req.params.trabajoId);
+    if (!id) return notFound(res, 'Presupuesto');
+    if (!trabajoId) return notFound(res, 'Trabajo');
+
+    const resultado = await transaction(async (conn) => {
+      const [trab] = await conn.query(
+        'SELECT id, identificador FROM trabajos WHERE id = ? AND presupuesto_id = ? AND deleted_at IS NULL FOR UPDATE',
+        [trabajoId, id]);
+      if (!trab?.length) return null;
+      await conn.query('UPDATE trabajos SET presupuesto_id = NULL WHERE id = ?', [trabajoId]);
+      return trab[0].identificador;
+    });
+    if (!resultado) return notFound(res, 'Trabajo');
+
+    await auditar(req, 'desvincular_trabajo_presupuesto', 'presupuesto', id,
+      { trabajo_id: trabajoId, trabajo: resultado });
+    return success(res, { trabajos: await trabajosDelPresupuesto(id) }, 'Trabajo desvinculado');
   } catch (err) {
     return contestar(res, err, next);
   }
@@ -700,7 +769,7 @@ async function updateCliente(req, res, next) {
 }
 
 module.exports = {
-  list, get, create, update, cambiarEstado, duplicar, remove,
+  list, get, create, update, cambiarEstado, duplicar, remove, vincularTrabajo, desvincularTrabajo,
   getAjustes, putAjustes, getContadores, putContador,
   listClientes, clientePorDocumento, getCliente, updateCliente,
   ibanValido,

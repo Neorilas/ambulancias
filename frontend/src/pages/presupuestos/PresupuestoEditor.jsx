@@ -12,7 +12,11 @@
  *   - solo se borra un borrador, y su número no se vuelve a dar;
  *   - en el primer alta de un año sin numeración se pide confirmación: si ya
  *     hay presupuestos hechos fuera de la app, hay que indicar antes el último;
- *   - cambios sin guardar: aviso del navegador al cerrar y «Volver» de la app.
+ *   - cambios sin guardar: aviso del navegador al cerrar y «Volver» de la app;
+ *   - de un aceptado se crea el trabajo (v70): «Crear trabajo» abre el
+ *     formulario de siempre con los datos del presupuesto, y el recuadro
+ *     «Trabajos» enlaza, vincula y desvincula. Deshacer la aceptación NO toca
+ *     los trabajos: se avisa de cuáles son.
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
@@ -26,13 +30,15 @@ import PresupuestoCliente from '../../components/presupuestos/PresupuestoCliente
 import PresupuestoLineas from '../../components/presupuestos/PresupuestoLineas.jsx';
 import PresupuestoVista from '../../components/presupuestos/PresupuestoVista.jsx';
 import PresupuestoEstado from '../../components/presupuestos/PresupuestoEstado.jsx';
+import PresupuestoTrabajos from '../../components/presupuestos/PresupuestoTrabajos.jsx';
+import TrabajoForm from '../trabajos/TrabajoForm.jsx';
 import PresupuestoAjustes, { CondicionesLista } from '../../components/presupuestos/PresupuestoAjustes.jsx';
 import { useEstadoEnUrl, usePanelEnUrl, useVolver } from '../../hooks/useNavegacion.js';
 import { diaEnEspana } from '../../utils/dateUtils.js';
 import {
   documentoPresupuesto, emisorDeAjustes, estadoEfectivo, faltanDatosEmpresa, fmtEuros, formularioInicial,
   numeroPresupuesto, payloadPresupuesto, presupuestoDesdeFormulario, sumarDiasIso, totalesFormulario,
-  validarPresupuesto, fmtFechaIso,
+  validarPresupuesto, fmtFechaIso, trabajoDesdePresupuesto,
 } from '../../utils/presupuestos.js';
 import { descargarPdfPresupuesto } from '../../utils/pdfPresupuesto.js';
 
@@ -70,6 +76,9 @@ export default function PresupuestoEditor() {
   const [errores, setErrores] = useState({});
   const [guardando, setGuardando] = useState(false);
   const [confirmarEstado, setConfirmarEstado] = useState(null);
+  // Deshacer la aceptación de un presupuesto con trabajos: el estado al que se quiere pasar
+  const [confirmarDeshacer, setConfirmarDeshacer] = useState(null);
+  const [creandoTrabajo, setCreandoTrabajo] = useState(false);
   const [confirmarBorrar, setConfirmarBorrar] = useState(false);
   const [confirmarAnio, setConfirmarAnio] = useState(false);
   const clienteInicial = url.cliente;
@@ -113,6 +122,10 @@ export default function PresupuestoEditor() {
   }, [dirty]);
 
   const solo = presupuesto?.estado === 'aceptado';
+  const trabajos = presupuesto?.trabajos || [];
+  // Lo que el formulario de «Nuevo trabajo» recibe del presupuesto (v70)
+  const delPresupuesto = useMemo(
+    () => (solo && presupuesto ? trabajoDesdePresupuesto(presupuesto) : null), [solo, presupuesto]);
   const faltan = ajustes ? faltanDatosEmpresa(ajustes) : [];
   const set = (patch) => setForm(f => ({ ...f, ...patch }));
 
@@ -138,7 +151,8 @@ export default function PresupuestoEditor() {
 
   const recargarForm = (p) => {
     const f = formularioInicial({ presupuesto: p, ajustes, hoyIso: hoy });
-    setPresupuesto(p);
+    // Guardar o duplicar no devuelven los trabajos: se conservan los que había
+    setPresupuesto(prev => ({ ...p, trabajos: p.trabajos ?? prev?.trabajos ?? [] }));
     setForm(f);
     setBase(JSON.stringify(f));
   };
@@ -184,17 +198,27 @@ export default function PresupuestoEditor() {
     }
   };
 
-  const cambiarEstado = async (estado) => {
+  const cambiarEstado = async (estado, { crearTrabajo = false } = {}) => {
     setConfirmarEstado(null);
+    setConfirmarDeshacer(null);
     const p = await guardado();
     if (!p) return;
     try {
       const r = await presupuestosService.estado(p.id, estado);
       recargarForm(r);
       notify.success('Estado cambiado');
+      if (crearTrabajo) setCreandoTrabajo(true);
     } catch (err) {
       notify.error(err.message);
     }
+  };
+
+  // Quien pulsa un estado: aceptar y rechazar piden confirmación; deshacer la
+  // aceptación de un presupuesto con trabajos, el aviso de cuáles se quedan
+  const pedirEstado = (a) => {
+    if (presupuesto?.estado === 'aceptado' && trabajos.length) setConfirmarDeshacer(a.estado);
+    else if (a.confirmar) setConfirmarEstado(a.estado);
+    else cambiarEstado(a.estado);
   };
 
   const duplicar = async () => {
@@ -385,6 +409,7 @@ export default function PresupuestoEditor() {
               )}
               <button className="btn-secondary" onClick={descargarPdf} disabled={guardando}>Descargar PDF</button>
               {id && <button className="btn-secondary" onClick={duplicar} disabled={guardando}>Duplicar</button>}
+              {solo && <button className="btn-primary" onClick={() => setCreandoTrabajo(true)}>Crear trabajo</button>}
               {id && presupuesto?.estado === 'borrador' && (
                 <button className="btn-secondary text-bad-600 sm:ml-auto" onClick={() => setConfirmarBorrar(true)}>Borrar</button>
               )}
@@ -394,7 +419,7 @@ export default function PresupuestoEditor() {
                 <span className="text-neutral-500">Estado:</span>
                 {ESTADOS_ACCION.filter(a => a.estado !== presupuesto.estado).map(a => (
                   <button key={a.estado} className="btn-secondary py-1.5" disabled={guardando}
-                    onClick={() => (a.confirmar ? setConfirmarEstado(a.estado) : cambiarEstado(a.estado))}>
+                    onClick={() => pedirEstado(a)}>
                     {a.etiqueta}
                   </button>
                 ))}
@@ -402,6 +427,13 @@ export default function PresupuestoEditor() {
             )}
             {dirty && <p className="text-xs text-warn-600">Hay cambios sin guardar.</p>}
           </div>
+
+          {id && presupuesto && (
+            <div className="mt-4">
+              <PresupuestoTrabajos presupuestoId={presupuesto.id} trabajos={trabajos} aceptado={solo}
+                onCambio={(lista) => setPresupuesto(p => ({ ...p, trabajos: lista }))} />
+            </div>
+          )}
         </div>
 
         <div className={`${previa ? '' : 'hidden lg:block'} lg:sticky lg:top-4`}>
@@ -416,7 +448,23 @@ export default function PresupuestoEditor() {
         message={confirmarEstado === 'aceptado'
           ? 'Un presupuesto aceptado ya no se edita (se puede duplicar). Siempre puedes volver a borrador.'
           : 'El presupuesto queda como rechazado. Siempre puedes volver a borrador.'}
-        confirmText={confirmarEstado === 'aceptado' ? 'Marcar aceptado' : 'Marcar rechazado'} />
+        confirmText={confirmarEstado === 'aceptado' ? 'Marcar aceptado' : 'Marcar rechazado'}
+        secondaryText={confirmarEstado === 'aceptado' ? 'Aceptar y crear el trabajo' : ''}
+        onSecondary={() => cambiarEstado('aceptado', { crearTrabajo: true })} />
+
+      <ConfirmDialog isOpen={!!confirmarDeshacer} onClose={() => setConfirmarDeshacer(null)}
+        onConfirm={() => cambiarEstado(confirmarDeshacer)}
+        title="Este presupuesto tiene trabajos"
+        message={`Este presupuesto tiene ${trabajos.length} trabajo${trabajos.length === 1 ? '' : 's'}: ${
+          trabajos.map(t => t.identificador).join(', ')}. Seguirán como están y enlazados a él; en Trabajos se verá que el presupuesto ya no está aceptado. Si no se van a hacer, bórralos desde su ficha.`}
+        confirmText="Cambiar igual" />
+
+      {creandoTrabajo && delPresupuesto && (
+        <TrabajoForm inicial={delPresupuesto.inicial}
+          presupuesto={{ id: presupuesto.id, referencia: delPresupuesto.referencia }}
+          onClose={() => setCreandoTrabajo(false)}
+          onSaved={(t) => { setCreandoTrabajo(false); navigate(`/trabajos/${t.id}`); }} />
+      )}
 
       <ConfirmDialog isOpen={confirmarBorrar} onClose={() => setConfirmarBorrar(false)} onConfirm={borrar} danger
         title="¿Borrar el borrador?"
