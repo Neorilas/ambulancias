@@ -1,6 +1,6 @@
 /**
  * services/presupuestos.service.js
- * SQL de los presupuestos (v69, MAPA_CODIGO.md §2.16): numeración, fichas de
+ * SQL de los presupuestos (v69, MAPA_CODIGO.md §2.17): numeración, fichas de
  * cliente, líneas, ajustes de la empresa y lectura del presupuesto.
  *
  * Todo lo que escribe recibe la `conn` de `transaction()`: `LAST_INSERT_ID()`

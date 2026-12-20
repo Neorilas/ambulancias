@@ -116,6 +116,11 @@ describe('constantes', () => {
     assert.equal(bPre.numeroPresupuesto(1, 2026).startsWith(`${bC.PRESUPUESTO_PREFIJO} `), true);
   });
 
+  test('postulantes: estados, con su texto en pantalla', () => {
+    assert.deepEqual(fC.POSTULANTE_ESTADOS, bC.POSTULANTE_ESTADOS);
+    assert.deepEqual(Object.keys(fC.POSTULANTE_ESTADO_LABELS), bC.POSTULANTE_ESTADOS);
+  });
+
   test('estados del mapa de flota', () => assert.deepEqual(fC.FLOTA_ESTADOS, bFlo.ESTADOS));
 });
 

@@ -1,7 +1,7 @@
 /**
  * controllers/presupuestos.controller.js
  * Presupuestos, clientes, numeración y ajustes de la empresa (v69,
- * MAPA_CODIGO.md §2.16).
+ * MAPA_CODIGO.md §2.17).
  *
  * Solo `gestionar_presupuestos` (administrador; el superadmin por código), y
  * OCULTO para el resto: lo pone presupuestos.routes.js (404, no 403).

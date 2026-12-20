@@ -1,6 +1,6 @@
 /**
  * utils/presupuestos.js
- * Lógica de los presupuestos (v69, MAPA_CODIGO.md §2.16): importes, número,
+ * Lógica de los presupuestos (v69, MAPA_CODIGO.md §2.17): importes, número,
  * documento del cliente, formulario y, sobre todo, `documentoPresupuesto()`,
  * el objeto que pintan LA VISTA PREVIA y EL PDF (así no pueden diferir).
  *

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Retención de los datos personales de los presupuestos (v69, mapa §2.16 y
+ * Retención de los datos personales de los presupuestos (v69, mapa §2.17 y
  * §6.5). Plazo decidido por el usuario: 2 meses (PRESUPUESTO_RETENCION_MESES).
  *
  *   - Borradores y enviados con la validez pasada hace más de 2 meses, y los

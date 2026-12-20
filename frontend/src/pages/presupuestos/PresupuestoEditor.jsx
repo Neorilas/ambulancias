@@ -5,7 +5,7 @@
  * y `/presupuestos/:id`). El formulario vive en `useState` por bloques; la
  * vista previa y el PDF pintan EL MISMO objeto (`documentoPresupuesto`).
  *
- * Reglas (mapa §2.16):
+ * Reglas (mapa §2.17):
  *   - el número `PR n/aaaa` lo da el backend AL CREAR (también en borrador);
  *   - un aceptado queda en solo lectura (el backend también lo rechaza):
  *     para cambiarlo, se duplica;

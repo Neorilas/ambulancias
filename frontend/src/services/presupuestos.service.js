@@ -3,7 +3,7 @@ import api from './api.js';
 /**
  * services/presupuestos.service.js
  * Presupuestos, clientes, numeración y ajustes de la empresa (v69, MAPA_CODIGO.md
- * §2.16). Solo administrador y superadmin: cualquier otro se lleva el 404 del
+ * §2.17). Solo administrador y superadmin: cualquier otro se lleva el 404 del
  * backend (routes/presupuestos.routes.js).
  */
 

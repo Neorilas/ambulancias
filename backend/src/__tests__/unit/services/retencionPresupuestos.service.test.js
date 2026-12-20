@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Retención de presupuestos y clientes (mapa §2.16 y §6.5): 2 meses.
+ * Retención de presupuestos y clientes (mapa §2.17 y §6.5): 2 meses.
  *
  * Con la BD simulada se comprueba QUÉ se pide a MySQL (qué estados se borran,
  * qué se anonimiza, con qué límite y por tandas); que el SQL haga lo que dice

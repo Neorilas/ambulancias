@@ -368,6 +368,54 @@ o alargar el trabajo después no lo recomprueba.
   las que no cuadren (campo del Resumen). `scripts/seed-local.js` repite el
   cálculo porque siembra después de las migraciones.
 
+## §2.16 Postulantes: los CV del buzón de RRHH (2026-12-20, v71, v15.0.0)
+
+Funcionamiento actual: mapa §2.15. Decisiones del usuario (2026-12-20), que
+mandan sobre el primer plan:
+
+- **Buzón en solo lectura, siempre**: la app nunca borra, mueve ni marca
+  correos de `rrhh@`; los originales los gestiona RRHH a mano. Consecuencia
+  que se aceptó: la política de 9 meses solo se cumple dentro de la app.
+- **Fuera de las copias de Drive**: los dumps no se borran nunca y un CV dentro
+  viviría para siempre. Coste: tras restaurar se reimporta del buzón y se
+  pierden estados y notas.
+- **Sin estado «contratado»** y sin excepción en la retención: se anonimiza
+  todo a los 9 meses desde la recepción. No se lleva el control de quién
+  acabó contratado.
+- **Una lectura al día** (7:00 Madrid) en vez de cada 15 min: no hace falta
+  más para unos CV, y un deploy no dispara pasadas (solo si la última tiene
+  más de 24 h).
+- **Primera importación de 6 meses** (la retención sigue siendo de 9), y solo
+  `INBOX`.
+
+Numeración: v68 es de Botiquines y v69/v70 de Presupuestos (otras sesiones). En
+esta rama la migración es la **v71**; el runner aplica por nombre, así que el
+salto no molesta.
+
+Descartado: guardar los CV en `uploads/` (se sirve estático con URL firmada),
+pintar el HTML del correo, push de «nuevo postulante» y contador en el menú
+(no se pidieron; se pueden añadir).
+
+**Vista previa del CV y avisos de datos mal sacados (2026-12-20, misma v71).**
+Vista previa con pdf.js en `<canvas>` y no con `<iframe>`/`<object>`: la CSP no
+tiene `frame-src` (cae en `default-src 'self'`), tiene `object-src 'none'` y
+Chrome de Android no pinta PDF en iframe; abrirla para un blob era un riesgo y
+no se tocó la CSP. Los datos salen del correo, no del PDF, y el usuario pidió un
+sitio donde decir «esto está mal y por qué» para mejorar las reglas: de ahí
+`postulante_correcciones`. La app no aprende sola; se revisa a mano.
+
+**Datos de contacto sacados del CV (2026-12-20, misma v71).** El usuario quiere
+nombre, email y teléfono del documento, no del correo (el remitente suele ser
+otro, p. ej. un portal de empleo). Decisión: el CV primero y el correo de
+respaldo, campo a campo, con el origen guardado (`*_origen`) para que la ficha
+lo diga y la reextracción respete lo corregido a mano. Reglas puras en un
+fichero (`extraccionCv.utils.js`) porque una tarea programada cada lunes revisa
+`postulante_correcciones` y las ajusta. DOCX leído a mano con `zlib` en vez de
+`mammoth` (solo hace falta texto plano; una dependencia menos que vigilar con
+npm 10). Descartado: OCR de PDF escaneados (se quedan con el correo) y
+extraer el DOC binario antiguo. El texto extraído se guarda en el adjunto, sin
+exponerlo, para poder ver contra qué falló una regla.
+
 ## §3.3 Página → servicios que usa → endpoint
 
 <a id="sesion-colgada-con-mala-cobertura-refresco-sin-timeout"></a>
@@ -765,11 +813,11 @@ Descartado: reutilizar `material_productos` (sus lotes y tipos no encajan y
 arrastra el import del AppSheet) y una tabla de lotes por talla (no hay
 caducidad: la clave del stock es prenda + talla).
 
-## §2.16 Presupuestos y clientes (2026-12, v69, v16.0.0)
+## §2.17 Presupuestos y clientes (2026-12, v69, v17.0.0)
 
 ### 2026-12-20 — Presupuestos: decisiones y lo que se descartó
 
-Funcionamiento actual: mapa §2.16. Decisiones del usuario, a propósito:
+Funcionamiento actual: mapa §2.17. Decisiones del usuario, a propósito:
 
 - **Solo administración** (administrador y superadmin), como Facturas: el gestor no ve
   nada y la ruta le da 404.

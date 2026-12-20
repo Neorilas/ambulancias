@@ -1,6 +1,6 @@
 /**
  * utils/presupuestos.utils.js
- * Lógica pura de los presupuestos (v69, MAPA_CODIGO.md §2.16): importes en
+ * Lógica pura de los presupuestos (v69, MAPA_CODIGO.md §2.17): importes en
  * céntimos, número «PR n/aaaa», fechas de validez y documentos de cliente.
  *
  * SIN `require` a propósito: lo carga scripts/espejos.test.mjs sin `npm ci`.

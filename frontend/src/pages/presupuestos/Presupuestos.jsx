@@ -1,7 +1,7 @@
 /**
  * pages/presupuestos/Presupuestos.jsx
  *
- * Presupuestos y clientes (v69, MAPA_CODIGO.md §2.16), en dos pestañas
+ * Presupuestos y clientes (v69, MAPA_CODIGO.md §2.17), en dos pestañas
  * (`?vista=presupuestos|clientes`). Solo `gestionar_presupuestos`
  * (administrador; superadmin): para el resto la ruta no existe (404).
  *

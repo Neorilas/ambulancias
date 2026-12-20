@@ -77,12 +77,14 @@ export const PERMISSIONS = {
   TRABAJO_DE_CAMPO:     'trabajo_de_campo',
   // v69: presupuestos y clientes (solo administrador; el superadmin por código)
   GESTIONAR_PRESUPUESTOS: 'gestionar_presupuestos',
+  // v71: los CV del buzón de RRHH
+  VER_POSTULANTES:      'ver_postulantes',
 };
 
 // Permisos que NO hacen «de mando» (espejo del backend, config/constants.js)
 export const PERMISOS_SIN_MANDO = ['trabajo_de_campo'];
 
-// ---- Presupuestos (v69, MAPA_CODIGO.md §2.16). Espejo del backend ----
+// ---- Presupuestos (v69, MAPA_CODIGO.md §2.17). Espejo del backend ----
 // 'caducado' no se guarda: es `enviado` con `valido_hasta` pasada.
 export const PRESUPUESTO_ESTADOS = ['borrador', 'enviado', 'aceptado', 'rechazado'];
 export const PRESUPUESTO_ESTADO_LABELS = {
@@ -244,6 +246,12 @@ export const TIPO_MOV_MEDICACION_LABELS = {
 export const TALLAS_ROPA = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'];
 export const TIPOS_MOV_ROPA = ['entrada', 'entrega', 'devolucion', 'ajuste'];
 export const TIPO_MOV_ROPA_LABELS = { entrada: 'Entrada', entrega: 'Entrega', devolucion: 'Devolución', ajuste: 'Recuento' };
+
+// ── Postulantes (MAPA_CODIGO.md §2.16). Espejo de backend/src/config/constants.js ──
+export const POSTULANTE_ESTADOS = ['nuevo', 'interesante', 'descartado', 'contactado'];
+export const POSTULANTE_ESTADO_LABELS = {
+  nuevo: 'Nuevo', interesante: 'Interesante', descartado: 'Descartado', contactado: 'Contactado',
+};
 
 export const ASIGNACION_ESTADO_COLORS = {
   programada: 'badge-yellow',

@@ -55,7 +55,7 @@ se retiró (§6.2, §7).
 
 `server.js` → helmet/cors/compress/morgan/json → `/uploads` estático (solo con URL firmada, §8 «fotos») →
 `routes/index.js` (aplica `apiLimiter` y `exigirVersionMinima` (§2.3), monta `/auth /users /vehicles /trabajos
-/asignaciones /admin /features /push /flota /informes /facturas /almacen /reposicion /chat`) → `routes/*.routes.js` (middleware por ruta) →
+/asignaciones /admin /features /push /flota /informes /facturas /postulantes /almacen /reposicion /chat`) → `routes/*.routes.js` (middleware por ruta) →
 `controllers/*.controller.js` → `config/database.js` (`query`) → MySQL.
 Errores: `middleware/error.middleware.js` (5xx van a `error_logs`, origen
 `servidor`). Lo que ve la app y no llega a Express lo manda ella misma a
@@ -82,9 +82,9 @@ saber cuáles ha cambiado de verdad (§2.5).
 
 #### Tareas programadas: candado y registro (v52, 2026-12-06)
 
-Las ocho tareas de `server.js` —`auto_activar` (60 s), `limpieza_errores`
+Las diez tareas de `server.js` —`auto_activar` (60 s), `limpieza_errores`
 (6 h), `anonimizacion_empleados` y `limpieza_registros` (6 h, §6.5), `buzon_facturas` (apagada por env), `retencion_asignaciones` (6 h, si
-está encendida) `chat_archivo` (15 min, §2.12) y `retencion_presupuestos` (6 h, §2.16)— pasan por `programable(nombre, fn)` de
+está encendida), `chat_archivo` (15 min, §2.12), `anonimizacion_postulantes` (6 h, siempre) y `buzon_postulantes` (una vez al día, apagada por env, §2.16) y `retencion_presupuestos` (6 h, §2.17)— pasan por `programable(nombre, fn)` de
 `services/tareasProgramadas.service.js`. Siguen dentro del proceso HTTP con
 `setInterval`, con su lógica y sus intervalos de siempre; el envoltorio añade:
 
@@ -147,7 +147,7 @@ tablas de abajo listan la ruta **sin** ese prefijo.
 | `/push` | `push.routes.js` | `push.controller.js` | GET `/vapid-public-key` · POST `/estado` (el GET con `?endpoint=` se retiró el 2026-10-12: el endpoint en la query acababa en el log de peticiones, y en PRO no se usaba desde el 22-sep) · POST/DELETE `/subscribe` · POST `/test`. Cualquier autenticado (hasta 2026-09-25 exigía `MANAGE_TRABAJOS`); cada endpoint solo toca las suscripciones del propio usuario. **Todo `/push` da 403 impersonando** (§6.3) |
 | `/almacen` | `almacen.routes.js` | `almacen.controller.js` | GET/POST `/productos` · GET/PUT `/productos/:id` · PUT `/lotes/:id` (corregir caducidad) · POST `/lotes/:id/recuento` · POST `/productos/:id/recuento` (todos los lotes de una vez) · GET/POST `/movimientos`. **Permiso `gestionar_almacen` (administrador y superadmin), y oculto para el resto (gestor incluido): 404 como una ruta inexistente** (`ocultarSinPermiso`), como Facturas. §2.10, §6.4 · **Medicación (§2.13, `medicacion.controller.js`, mismo permiso y mismo 404):** GET/POST `/medicamentos` · PUT `/medicamentos/:id` · GET/POST `/medicacion/ubicaciones` · GET/PUT/DELETE `/medicacion/ubicaciones/:id` · POST `/medicacion/ubicaciones/:id/lotes` · POST `/medicacion/lotes/:id/{uso,descarte,recuento,traslado,fecha}` · POST `/medicacion/reposiciones` · POST/DELETE `/medicacion/descartes/:id/cerrar` · POST `/medicacion/sembrar` · GET `/medicacion/{caducidades,pendientes,avisos,movimientos}` · **Ropa (§2.14, `ropa.controller.js`, mismo permiso y mismo 404):** GET/POST `/ropa/prendas` · PUT `/ropa/prendas/:id` · POST `/ropa/prendas/:id/recuento` · GET/POST `/ropa/movimientos` · GET `/ropa/empleados` · GET `/ropa/entregado` |
 | `/botiquines` | `botiquines.routes.js` | `botiquines.controller.js` | GET/POST `/` · GET `/almacen?buscar=` (lotes del almacén con stock, no caducados) · GET `/para-asignacion/:asignacionId` (selector del trabajo: `ya_lleva`, `ocupado` con texto) · POST `/asignaciones/:asignacionId` `{botiquin_id}` · DELETE `/asignaciones/:asignacionId/:botiquinId` · GET/PUT `/:id` · GET `/:id/movimientos` · POST `/:id/{carga,devolucion,descarte,recuento}`. **Permiso `gestionar_botiquines` (administrador, gestor, superadmin); oculto para el resto** (404, `ocultarSinPermiso`; `oculta_gestion` en `autorizacion-rutas.test.js`). Rutas fijas antes de `/:id`. §2.15 |
-| `/presupuestos` | `presupuestos.routes.js` | `presupuestos.controller.js` → `presupuestos.service` | GET/POST `/` (`?estado` con `caducado`, `?anio`, `?cliente_id`, `?q`, `?page`; devuelve también `anios` y `numeracion`) · GET/PUT/DELETE `/:id` · POST `/:id/estado` · POST `/:id/duplicar` · GET/PUT `/ajustes` · GET `/contadores` · PUT `/contadores/:anio` · GET `/clientes` · GET `/clientes/documento/:doc` · GET/PUT `/clientes/:id`. Las rutas fijas van antes de `/:id`. **Permiso `gestionar_presupuestos` (administrador y superadmin), y oculto para el resto: 404** (`ocultarSinPermiso`). §2.16 |
+| `/presupuestos` | `presupuestos.routes.js` | `presupuestos.controller.js` → `presupuestos.service` | GET/POST `/` (`?estado` con `caducado`, `?anio`, `?cliente_id`, `?q`, `?page`; devuelve también `anios` y `numeracion`) · GET/PUT/DELETE `/:id` · POST `/:id/estado` · POST `/:id/duplicar` · GET/PUT `/ajustes` · GET `/contadores` · PUT `/contadores/:anio` · GET `/clientes` · GET `/clientes/documento/:doc` · GET/PUT `/clientes/:id`. Las rutas fijas van antes de `/:id`. **Permiso `gestionar_presupuestos` (administrador y superadmin), y oculto para el resto: 404** (`ocultarSinPermiso`). §2.17 |
 | `/reposicion` | `reposicion.routes.js` | `reposicion.controller.js` | GET `/?estado=pendiente|repuesto` · GET `/pendientes` (`{ pendientes }`, contador del menú: gasto + faltas) · GET `/faltas?estado=pendiente|repuesto` · GET `/botiquines?estado=` · POST `/botiquines/:id/{repuesto,descartado}` · DELETE `/botiquines/:id/repuesto` (v68, `:id` = fila de `asignacion_botiquines`; van antes de `/:id/repuesto`) · POST/DELETE `/faltas/:id/repuesto` (v51, `:id` = id de la **revisión**; van antes de `/:id/repuesto`) · POST `/faltas/:id/descartado` · POST `/:id/repuesto` · POST `/:id/descartado` (v59) · DELETE `/:id/repuesto` (deshacer, también lo descartado; `:id` = asignación). **Permiso `reponer_material` (administrador, gestor, superadmin); oculto para el resto** (404, `ocultarSinPermiso`; clase `oculta_gestion` en `autorizacion-rutas.test.js`). §2.11 |
 | `/chat` | `chat.routes.js` | `chat.controller.js` → `chat.service` | GET `/conversaciones?vista=administracion|trabajos|archivados` · GET `/no-leidos` (`{ total }`, contador del menú) · POST `/trabajos/:trabajoId/conversacion` · POST `/administracion/conversacion` (empleado) · POST `/administracion/:userId/conversacion` (Administración, `requirePermission(chat_administracion)`) · GET/POST `/conversaciones/:id/mensajes` (`?antes=`/`?despues=`; POST con `chatLimiter`, 409 cerrado, 403 impersonando) · GET `/conversaciones/:id/participantes` (`{ participantes }`, v10.1.0) · POST `/conversaciones/:id/leido` (204) · POST `/difusiones` (Administración, `requirePermission(chat_administracion)`, `chatLimiter`). Todas con `requireFeature('menu_chat')`. Sin acceso: **404**, no 403. §2.12 |
 | `/csp-report` | `index.js` (directo) | `csp.controller.js` | POST público: informes de la CSP del frontend (`report-uri` del `.htaccess`). Solo log (`CSP: <directiva> ha bloqueado …`; la CSP es obligatoria desde 2026-10-12, §9), sin BD, URLs sin query, cada violación una vez por hora |
@@ -155,6 +155,7 @@ tablas de abajo listan la ruta **sin** ese prefijo.
 | `/flota` | `flota.routes.js` | `flota.controller.js` | GET `/ubicaciones` (mapa de flota). **Permiso `ver_mapa_flota` (administrador; superadmin por código)**; el flag `menu_flota` se retiró el 2026-12-06 (§2.6, §7) |
 | `/informes` | `informes.routes.js` | `informes.controller.js` | GET `/mensual?mes=YYYY-MM` (el mes + resumen del anterior y del mismo mes del año pasado) y GET `/tecnico/:userId?mes=YYYY-MM` (los servicios de un técnico con sus horas y lo que no cuadra). **Permiso `ver_informes` (administrador y superadmin)**: lleva el desglose nominal por técnico. (§2.7) |
 | `/facturas` | `facturas.routes.js` | `facturas.controller.js` | GET `/` (todas, sin el PDF, con su vehículo y revisión si son de mantenimiento; `?vehicle_id=N` solo las de ese vehículo) · POST `/leer` (multipart `fichero`: paso 1 de la subida, lee el PDF y devuelve los datos **sin guardar**; `uploadLimiter` + `subirPdf`) · POST `/` (multipart `fichero` + `proveedor`, `numero`, `fecha_emision`, `importe?`, `notas?`, `vehicle_id?`, `revision_id?` —factura de mantenimiento, §2.8—; `uploadLimiter` + `subirPdf`) · GET `/:id/descarga` · DELETE `/:id` · GET `/buzon` (estado del buzón) · POST `/buzon/revisar` (revisa ya; 409 si no está configurado). **Permiso `ver_facturas` (administrador y superadmin), y oculta para el resto: 404 como una ruta inexistente** (`ocultarSinPermiso`, antes de multer). (§2.8) |
+| `/postulantes` | `postulantes.routes.js` | `postulantes.controller.js` → `postulantes.service` / `buzonPostulantes.service` | GET `/buzon` (estado del buzón) · POST `/buzon/revisar` (lee ya; 409 si no está configurado) · GET `/` (`?q=&estado=&page=`; `estado` también vale `anonimizado`) · GET `/:id` (ficha con cuerpo y adjuntos sin contenido; `ver_postulante` en la auditoría) · PATCH `/:id` (`estado`, `notas`, `nombre`, `email`, `telefono`) · POST `/:id/anonimizar` · GET `/:id/adjuntos/:adjuntoId/descarga` (`descargar_cv` en cada descarga; con `?vista=1`, `ver_cv`) · POST `/:id/correcciones` · GET `/correcciones` · PATCH `/correcciones/:id` (datos mal sacados). Las fijas (también `/correcciones`) van antes de `/:id`. **Permiso `ver_postulantes` (administrador y superadmin), oculta para el resto: 404** (`ocultarSinPermiso`). **No sale en `GET /api/`.** (§2.16) |
 
 Funciones internas útiles. **Los controladores solo traducen HTTP; lo que
 se comparte está en `services/`** (y ningún servicio importa un
@@ -233,10 +234,11 @@ de los listados, tres parámetros). El estado derivado vive en
 | `services/chat.service.js` | Todo el chat (§2.12): `accesoConversacion` (la ÚNICA puerta por conversación), abrir (get-or-create), `listar`, `mensajes`, `participantes`, `enviar`, `marcarLeido`, `noLeidos`, `difundir`, `archivarYPurgar` |
 | `services/avisosChat.service.js` | Push de mensajes y difusiones con agrupación por usuario (`chat_lecturas.push_at`, 5 min) y los admins con «avisos de todos los chats» (`idsAvisosTodos`, v63). **Nunca lanza** |
 | `services/anonimizacion.service.js` | Anonimiza a los empleados de baja a los 90 días sin entrar, con aviso push 7 días antes a quien tiene `administrar_usuarios` (admins y superadmin) y «Conservar» en `/admin` (superadmin) y en `/usuarios` (administradores). Tarea `anonimizacion_empleados` (al arrancar y cada 6 h). Nunca lanza. Todo en **§6.5** |
-| `services/limpiezaRegistros.service.js` | Retención: `audit_logs` a 24 meses (salvo `purga_retencion`, `purga_registros` y `anonimizar_usuario`, que son la prueba de un borrado) e `impersonaciones` a 12. Tarea `limpieza_registros`, al arrancar y cada 6 h, siempre encendida. Nunca lanza. §6.5 |
+| `services/limpiezaRegistros.service.js` | Retención: `audit_logs` a 24 meses (salvo `purga_retencion`, `purga_registros`, `anonimizar_usuario`, `anonimizar_postulantes` y `anonimizar_postulante`, que son la prueba de un borrado) e `impersonaciones` a 12. Tarea `limpieza_registros`, al arrancar y cada 6 h, siempre encendida. Nunca lanza. §6.5 |
 | `services/limpiezaErrores.service.js` | Purga de `error_logs`: los de la app (`cliente`) a 30 días, los del servidor a 180, por tandas de 5000. **Siempre encendida** (son logs, no datos del servicio; no depende del backup como la retención). `server.js` la lanza al arrancar y cada 6 h. Nunca lanza |
 | `services/informes.service.js` | Informe mensual (§2.7): `calcularInforme` (en vivo), `obtenerInforme` (archivado si lo hay, si no en vivo), `archivarMeses` (lo llama la retención antes de purgar; **lanza** si no puede guardar) y `detalleTecnico` (siempre en vivo; requiere `SQL_REVISAR_FIN_EVENTO` de `revisionFinEvento.service`) |
 | `services/lectorFacturas.service.js` | Lee el texto de un PDF de factura (`unpdf`, pdf.js sin dependencias nativas) y saca proveedor, número, fecha e importe para el paso 1 de la subida (§2.8). Heurístico: lo dudoso, null. **Nunca lanza** |
+| `services/buzonPostulantes.service.js` · `services/postulantes.service.js` · `utils/postulantes.utils.js` | El buzón de RRHH por IMAP (solo lectura), el listado/ficha/anonimización de postulantes y sus funciones puras (`tipoAdjunto` por bytes, `telefonoDe`, `esCorreoAutomatico`, `cabecerasDe`, `hashMessageId`, `nombreDescargaCv`). §2.16 |
 | `services/buzonFacturas.service.js` | Lee el buzón de facturas@ por IMAP y guarda los PDF de los remitentes permitidos (§2.8). **Apagado desde 2026-10-04** (Google no adjunta el PDF): solo con `FACTURAS_BUZON_ACTIVO=1` y `FACTURAS_IMAP_USUARIO/CONTRASENA`. **Nunca lanza** |
 | `services/cartrack.service.js` | Posiciones del GPS de la flota (API de Cartrack). Caché compartida, **nunca lanza** (§2.6) |
 | `utils/flota.utils.js` | El cruce GPS ↔ nuestros vehículos y el estado de cada uno (§2.6) |
@@ -1889,9 +1891,218 @@ Reposición `repuesto_at/repuesto_por/descartado`; CASCADE con la asignación),
 
 ---
 
+### 2.16 Postulantes: los CV del buzón de RRHH (2026-12-20, v71, v16.0.0)
+
+Pantalla `/postulantes` (`pages/postulantes/Postulantes.jsx` + panel
+`components/postulantes/DetallePostulante.jsx`) ← `services/postulantes.service.js`
+← `/postulantes` (`postulantes.controller.js`). Los administradores ven los
+correos que llegan a `rrhh@vapss.net`: quién escribe, email, teléfono, el texto
+y el CV para descargar; cambian el estado (`nuevo / interesante / descartado /
+contactado`), apuntan notas y pueden anonimizar a mano. **Todo se anonimiza solo
+a los 9 meses de recibido.**
+
+**La cadena.** `server.js` → tarea `buzon_postulantes` →
+`buzonPostulantes.service.revisarBuzon()` (IMAP, imapflow + mailparser, copiado
+de `buzonFacturas.service.js`, que no se toca) → `importarCorreo()` → tablas
+`postulantes` + `postulante_adjuntos` (v71, MEDIUMBLOB) y `postulantes_buzon`
+(una fila por carpeta: `uidvalidity`, `ultimo_uid`, última pasada y su
+resumen, que sobrevive a un reinicio).
+
+**Cuándo lee.** **Una vez al día**, a `POSTULANTES_BUZON_HORA` (7, hora de
+Madrid): `server.js` mira cada 10 min `toca(ultima_pasada_at)` (ya es la hora
+y la última pasada es anterior a la de hoy; si el backend estaba caído a las
+7:00, la hace al volver). Al arrancar **no** lee, salvo que
+`postulantes_buzon.ultima_pasada_at` sea nula o tenga más de 24 h: un deploy no
+dispara pasadas de más. El botón «Revisar ahora» (`POST /buzon/revisar`) lee
+cuando se quiera. Una pasada fallida también apunta `ultima_pasada_at`: no se
+reintenta hasta mañana (para eso está el botón). La **anonimización**, en
+cambio, corre **siempre** (aunque el buzón esté apagado), al arrancar y cada 6 h.
+
+**Variables** (`POSTULANTES_*`, tanto en `docker-compose.yml` como en
+`backend/.env.example`; sin estar en el compose el `.env` no llega al
+contenedor): `_IMAP_HOST` (`imap.servidor-correo.net`, el de Hostalia que casa
+con su certificado), `_IMAP_PORT` (993), `_IMAP_USUARIO`, `_IMAP_CONTRASENA`,
+`_IMAP_CARPETA` (INBOX), `_BUZON_ACTIVO` (0), `_BUZON_HORA` (7),
+`_IMPORTAR_DESDE` (`YYYY-MM-DD`; vacío = hoy − 6 meses), `_MAX_ADJUNTO_MB`
+(10, tope 15 por el MEDIUMBLOB). **Usuario y contraseña, solo en el `.env` del
+servidor.** `backend/scripts/sonda-buzon-postulantes.js` comprueba host y
+contraseña en solo lectura (UIDVALIDITY, nº de mensajes, sin asuntos ni
+remitentes): `docker exec ambulancia-backend node scripts/sonda-buzon-postulantes.js`.
+
+**Solo lectura de verdad.** El buzón se abre con `getMailboxLock(carpeta,
+{ readOnly: true })` (EXAMINE: el servidor no pone `\Seen` al descargar) y
+nada llama a `messageFlagsAdd/Set`, `messageMove`, `messageDelete` ni
+`mailboxOpen`; un test lo vigila. Solo `INBOX`, sin subcarpetas ni Spam. Los
+originales los gestiona RRHH a mano (la D4 lo dice): **la política de 9 meses
+solo se cumple en la app, no en Hostalia.**
+
+**Reanudar por UID.** Se guarda `UIDVALIDITY` + último UID. La primera vez
+(`ultimo_uid = 0`) se busca `since: importarDesde`; después `uid: N+1:*`,
+**filtrando siempre `uid > ultimo`** (en IMAP `N:*` devuelve el último mensaje
+aunque su UID sea menor que N), de menor a mayor y con tope de 50 por pasada.
+Si cambia UIDVALIDITY se vuelve a 0 y se avisa en el log; los ya importados no
+se duplican porque `message_id_hash` es UNIQUE (SHA-256 del Message-ID; sin él,
+de fecha|remitente|asunto|tamaño). Cada correo avanza el UID, **también si
+falla por sí mismo** (parseo, datos): si no, uno malo bloquearía a todos los de
+detrás. **Pero un fallo de conexión o de bloqueo de la BD** (`ECONN*`,
+`PROTOCOL_*`, `ER_LOCK_*`…, `esFalloDeInfraestructura`) **corta la pasada sin
+avanzar**: si avanzara, ese CV no se volvería a leer nunca (`uid > ultimo`).
+
+**Fecha de recepción = INTERNALDATE.** `recibido_at`, del que cuenta la
+retención de 9 meses, es la llegada al servidor IMAP (`internalDate`), no el
+`Date:` del correo, que lo pone el remitente (2099 = no se anonimizaría nunca;
+2010 = se borraría al llegar). Sin INTERNALDATE, el `Date:` pero nunca en el
+futuro.
+
+**Qué entra y qué no.** Primero solo sobre, tamaño y 4 cabeceras
+(`auto-submitted`, `list-id`, `list-unsubscribe`, `precedence`): lo automático
+(rebotes, boletines, respuestas automáticas, `no-reply`) cuenta en
+`descartados`, no se descarga y avanza. Más de 30 MB: se guarda con los datos
+del sobre, sin cuerpo y con `aviso = 'correo_demasiado_grande'`. El resto, con
+`simpleParser`: el cuerpo es **solo `text`** (mailparser lo saca del HTML),
+hasta 100 000 caracteres; **nunca se guarda ni se pinta HTML**. Teléfono
+heurístico (`telefonoDe`, normaliza a `+34 6XX XXX XXX`, recorta la entrada a
+20 000 caracteres antes de la regex). Adjuntos: hasta 5, cada uno ≤ 10 MB y
+**de tipo decidido por los bytes** (`%PDF-`; OLE y nombre `.doc`; ZIP y nombre
+`.docx`), nunca por el mimetype: un `.exe` llamado `cv.pdf` o un `.xlsm` no
+entran y suman a `adjuntos_descartados` («N adjuntos no admitidos» en la
+ficha). Un correo sin adjuntos válidos entra igual (el CV puede ir en el texto).
+Postulante y adjuntos van en **una transacción**.
+
+**Trampas.**
+- **`cliente.on('error')` es obligatorio**: sin él, un corte de red tras
+  conectar tumba la API (`uncaughtException` → `exit(1)`), igual que en facturas.
+- **No se agota nada dentro del bucle del `fetch`**: se recogen primero los
+  sobres y luego se piden los correos (imapflow no admite otro comando dentro
+  de `for await`).
+- **Logs sin datos personales**: solo UID y `err.code`. Ojo con `query()`, que
+  ante un error vuelca los parámetros (§2.8): el catch nunca registra `err.sql`.
+- **Descarga del CV**: por el servicio (`api.get` blob + `<a download>`), nunca
+  `window.open` ni `<a href>` (no llevaría el token y abriría el fichero). La
+  API contesta `application/octet-stream`, `attachment`, `nosniff`,
+  `Content-Security-Policy: default-src 'none'; sandbox` y `no-store`; no hay
+  «abrir» (un DOC/DOCX puede traer macros) y la vista previa solo existe para
+  PDF, ver «Vista previa del CV». Cada descarga queda
+  en la auditoría (`descargar_cv`), sin deduplicar por hora.
+- **Vista previa del CV (solo PDF).** Botón «Ver CV» por adjunto →
+  `components/postulantes/VistaPreviaPdf.jsx`: **pdf.js (`pdfjs-dist` 5.4.624,
+  build `legacy`) pintando en `<canvas>`**, página a página (Anterior /
+  Siguiente). **No `<iframe>` ni `<object>`**: la CSP de PRO no tiene
+  `frame-src` (cae en `default-src 'self'`), tiene `object-src 'none'`, y Chrome
+  de Android no pinta PDF en iframe. **No se toca la CSP**: el worker sale de
+  `'self'` (import `?url` de Vite; `worker-src 'self' blob:` ya lo permite),
+  `isEvalSupported: false` y sin `'wasm-unsafe-eval'`, así que un decodificador
+  de imagen (JPX/JBIG2) que necesite wasm puede fallar: la vista sale con aviso
+  y «Puedes descargarlo», nunca rompe la ficha. Los bytes vienen del endpoint de
+  descarga con `?vista=1` (`responseType: 'arraybuffer'`), que audita **`ver_cv`**
+  en vez de `descargar_cv`. pdf.js se importa con `import()` al pulsar «Ver CV»;
+  **fuera del precache** (`globIgnores` de `vite.config.js`): la librería sale
+  como `pdf-<hash>.js` (nombre sacado de `pdf.mjs`, lo cubre `**/pdf-*.js`, el
+  de jsPDF) y el worker como `pdf.worker.min-<hash>.mjs` más un puente `.js`
+  de 70 bytes (`**/pdf.worker*`). Trampa: si se sube `pdfjs-dist`, mirar que
+  `dist/sw.js` siga sin nombrar ni `pdf` ni `Postulantes`. Lock con npm 10.
+- **De dónde sale cada dato (nombre, email, teléfono).** `importarCorreo` →
+  por cada campo, **el CV primero y, si el CV no lo da, el correo**
+  (`elegirDatos` en `utils/extraccionCv.utils.js`). Con varios adjuntos, el
+  primero que da ese dato manda. Correo: nombre del `From` (o la parte local),
+  email de `Reply-To`/`From`, teléfono del asunto+cuerpo. Se apunta el origen en
+  `postulantes.nombre_origen / email_origen / telefono_origen`
+  (`cv` | `correo` | `manual` | NULL = sin dato); la ficha lo enseña bajo cada
+  dato («del CV», «del correo», «corregido a mano»). `manual` lo pone el PATCH
+  (solo si el valor cambia de verdad: la pantalla manda los tres datos juntos) y
+  una corrección con valor.
+- **Texto del CV: `services/textoCv.service.js`.** PDF: `textoDePdf` de
+  `lectorFacturas.service.js` (unpdf, ahora con `{paginas, timeoutMs}`; aquí 3
+  páginas y 10 s) **en un `worker_thread`** (`textoCvPdf.worker.js`, tope de 256 MB
+  y se mata a los 12 s): los CV los manda cualquiera y pdf.js en Node corre en el
+  hilo principal, donde un `setTimeout` no salta si el hilo está ocupado; un PDF
+  hostil congelaría la API (revisión del 2026-12-20). En Jest se lee en el mismo
+  hilo (unpdf está mockeado y el mock no llega a un worker). Un PDF escaneado no tiene texto: sin OCR, se queda con el
+  correo. **DOCX sin dependencia**: es un ZIP; se lee el directorio central a
+  mano, se infla con `zlib.inflateRawSync` con un **presupuesto TOTAL de 10 MB
+  inflados** (no por entrada: un ZIP con 2000 entradas que apuntan al mismo
+  bloque son 20 GB y un OOM que ni `uncaughtException` captura), cada nombre una
+  sola vez y como mucho 1 cuerpo + 3 cabeceras antes de inflar; ZIP64 se ignora `word/document.xml` y las cabeceras `word/header*.xml`
+  (cabeceras primero: muchas plantillas ponen ahí el nombre) y se sacan los
+  `<w:t>`. Se prefirió a `mammoth` porque solo hace falta texto plano y mammoth
+  arrastra jszip y otras dependencias sin necesidad. **DOC** (binario antiguo):
+  sin extracción. Tope 50 000 caracteres; nunca lanza (un fallo = se importa con
+  los datos del correo). Se guarda en **`postulante_adjuntos.texto`**
+  (MEDIUMTEXT) para ver contra qué se equivocó una regla; **no sale por la API
+  ni se enseña**, se borra con el adjunto al anonimizar y queda fuera del backup
+  como el resto.
+- **Las reglas, en un sitio: `utils/extraccionCv.utils.js`** (puras, con tests
+  en `__tests__/unit/utils/extraccionCv.utils.test.js`). `emailDe` (primer email
+  que no sea de `@vapss.net`, portales de empleo ni `noreply`; listas
+  `EMAIL_DOMINIOS_EXCLUIDOS` y `EMAIL_LOCAL_EXCLUIDO`), `nombreDe` (primeras 15
+  líneas: 2-5 palabras con mayúscula inicial, «de/del/la…» en medio, sin cifras,
+  @, URL ni palabras de encabezado o cargo —`PALABRAS_NO_NOMBRE`—; admite
+  «Nombre: …» y todo en mayúsculas, que pasa a Título; null si no hay candidato
+  claro) y `telefonoDe` (la de `postulantes.utils.js`). **Para ajustar una regla:
+  tocar su lista o función y añadir en el test el CV que falló.** La lista de
+  palabras va en una cadena a propósito: `sinRolesEnCodigo.test.js` veta
+  «tecnico», «conductor»… entre comillas.
+- **Revisión semanal de las correcciones.** Cada lunes una tarea programada
+  local (`revisar-correcciones-postulantes`, en el equipo del usuario) lee en
+  PRO, en solo lectura, las correcciones nuevas y abre un PR a `develop` con las
+  reglas ajustadas; las marcadas «revisadas» las marca el usuario. La corrección
+  guarda el `origen` que tenía el dato (`postulante_correcciones.origen`) para
+  saber qué regla falló.
+- **Volver a sacar los datos: `POST /postulantes/:id/reextraer`**
+  (`ver_postulantes`, oculto; auditoría `reextraer_postulante` con solo los
+  nombres de campo). Repite la extracción sobre los adjuntos guardados y
+  actualiza su `texto`. **No pisa** un campo con origen `manual`, y si el CV no
+  da un dato deja el que había (no baja al correo ni lo borra). Botón «Volver a
+  sacar los datos» en la ficha (solo con adjuntos). Sirve para los ya importados
+  y para probar tras ajustar reglas. Trampa: los postulantes anteriores a esta
+  función tienen origen NULL aunque un admin ya los corrigiera a mano; la
+  reextracción los pisa.
+- **Datos mal sacados: `postulante_correcciones`** (en la v71). La ficha enseña
+  de dónde salió cada dato y junto a nombre, email y teléfono hay
+  «No es correcto» (más «Otro error en los datos») → `FormularioCorreccion`:
+  valor correcto opcional + motivo obligatorio (≤ 1000). **Para qué sirve:** es
+  el registro que se revisa (a mano o en una sesión de Claude) para ajustar
+  `utils/postulantes.utils.js` (`telefonoDe`, nombre desde el `From`, email
+  desde `Reply-To`/`From`); **la app no aprende sola** (la revisión semanal, arriba). Endpoints (mismo
+  router, `ver_postulantes`, ocultos; `/correcciones` va **antes** de `/:id`):
+  `POST /:id/correcciones` `{campo, valor_correcto?, motivo}` (guarda el valor
+  actual como `valor_extraido`; con `valor_correcto` en nombre/email/teléfono
+  **también corrige al postulante**, en la misma transacción; 409 si está
+  anonimizado; auditoría `corregir_postulante` solo con el campo),
+  `GET /correcciones?revisada=0|1&page=` (con `pendientes`) y
+  `PATCH /correcciones/:id {revisada}`. `GET /:id` trae `correcciones`. En
+  `Postulantes.jsx`, «Datos mal sacados (N pendientes)» (`?vista=correcciones`)
+  → `ListaCorrecciones`. **Se borran al anonimizar** (`anonimizarUno`, manual o
+  a los 9 meses): valores y motivo pueden llevar datos personales. Fuera del
+  backup como el resto (`LEFT(table_name, 10) = 'postulante'` ya la incluye).
+- **Los CV viven en la BD, no en `uploads/`**: `/uploads` se sirve estático con
+  URL firmada y un CV no debe quedar detrás de una URL.
+- **Fuera del backup de Drive** (`docs/BACKUPS.md` §1.3): los dumps de Drive no
+  se borran nunca y un CV dentro viviría para siempre. `backup-ambulancia.sh`
+  excluye las tablas `postulante*` y deja solo su estructura. Tras restaurar:
+  `UPDATE postulantes_buzon SET ultimo_uid = 0, uidvalidity = NULL;` y
+  «Revisar ahora»; **estados y notas se pierden**. El script que corre en el
+  Hetzner es una copia: **reinstalarlo es una escritura en PRO que autoriza el
+  usuario**; hasta entonces los postulantes SÍ entrarían en el dump, así que no
+  se enciende el buzón en PRO antes.
+- **Anonimizar es irreversible** y repite `anonimizado_at IS NULL` en el UPDATE.
+  Deja `id`, `recibido_at`, `estado` y `message_id_hash` (sin el hash un cambio
+  de UIDVALIDITY lo reimportaría). Borra los adjuntos. `actualizar` sobre un
+  anonimizado da 409. La auditoría guarda de los cambios solo el nombre del
+  campo, nunca el valor.
+- **El plazo cuenta desde `recibido_at`**, no desde el último cambio: una nota
+  no lo reinicia. Sin estado «contratado» ni excepciones.
+- **Oculta**: `ocultarSinPermiso(VER_POSTULANTES)` antes de nada, 404 para el
+  resto, ni en `GET /api/` ni en el precache (`globIgnores` `Postulantes-*.js`).
+  Orden del deploy: backend (migración + permiso) y luego frontend.
+- Un estado nuevo = ENUM de la v71 (migración nueva) + `POSTULANTE_ESTADOS` en
+  las dos `constants.js` (`espejos.test.mjs` los compara) + colores en
+  `utils/postulantes.js`.
+- **Numeración**: v71 porque v69-v70 son de Presupuestos (otra rama); v68 es Botiquines (§2.15).
+
 ---
 
-### 2.16 Presupuestos y clientes (2026-12, v69, v16.0.0)
+### 2.17 Presupuestos y clientes (2026-12, v69, v17.0.0)
 
 Pantalla `/presupuestos` (pestañas **Presupuestos** y **Clientes**), editor
 `/presupuestos/nuevo` y `/presupuestos/:id`, PDF generado en el navegador.
@@ -2055,6 +2266,7 @@ e `images-cache` al cerrar sesión (`AuthContext.logout` y `clearAuth` de
 | `/flota` | `flota/MapaFlota.jsx`: filtro, búsqueda y la elegida en la URL (`?filtro`, `?q`, `?vehiculo`) | **admin, super** (permiso `ver_mapa_flota`) | — |
 | `/informes` | `informes/Informes.jsx`: mes y pestaña de técnicos en la URL (`?mes`, `?tecnico`); el detalle de un técnico es un panel (`DetalleTecnico.jsx`, `?detalle=<id>` con `usePanelEnUrl`) | admin, super | — |
 | `/facturas` | `facturas/Facturas.jsx` | admin, super | — |
+| `/postulantes` | `postulantes/Postulantes.jsx` (lazy, **fuera del precache**; ficha en `components/postulantes/DetallePostulante.jsx`, panel `?ver=<id>`) | `ver_postulantes` (admin, super) | — |
 | `/admin` | `AdminPanel.jsx` (pestañas Funcionalidades, Resumen, Auditoría, Errores, Backups, Roles y permisos —`components/admin/TabRolesPermisos.jsx`, §6.4—, Accesos —`components/admin/TabAccesos.jsx`, §2.4 «Sesiones robadas»—, Anonimización —`components/admin/TabAnonimizacion.jsx`, §6.5, el mismo componente que sale en `/usuarios` a los administradores; `?tab=<clave>` abre una pestaña, lo usa el push de sesión robada; el de anonimización abre `/usuarios?apartado=anonimizacion`—; en Resumen, las cards «Errores totales» y «Errores hoy» abren la pestaña Errores sin filtros, `StatCard` con `onClick`) | solo super | — |
 | `/dashboard` | `Dashboard.jsx`. Solo tiene la vista de mando: la de técnico (`DashboardOperacional`) se borró el 2026-12-06 porque nunca se podía abrir (la ruta exige permiso de mando y esa vista exigía no tenerlo) | admin, gestor, super (permiso `ver_panel_gestion`) | — |
 | `/mis-trabajos` | `MisTrabajos.jsx`: la portada del técnico (v33, D7). Tarjetas por trabajo (hoy arriba, próximos debajo y **finalizados al final**, del más reciente al más antiguo, 2026-10-11: pide `misTrab` con `finalizados: 1`, de 50 en 50 con «Ver más») con «Tu ambulancia» y su estado, «Coordinas este trabajo» o «Estás en el equipo de este trabajo» (`en_equipo`); **un único botón, «Ver trabajo»**: la tarjeta no ejecuta nada. **«Lista | Calendario»** (2026-10-11): el calendario es `components/calendar/CalendarioPersonal.jsx` (`GET /trabajos/mi-calendario`), lo suyo del mes **también ya cerrado**; vista y día van en la URL (`?vista=calendario&dia=yyyy-MM-dd`, con `replace`) para que «‹» desde la ficha vuelva al mismo día, y la vista elegida se recuerda en el dispositivo (`vistaMisTrabajos` de `sessionStorage.js`, se borra al cerrar sesión). En calendario no se pide `misTrab`. Mes del ancho de un móvil y, desde `lg`, el día a la derecha, como `CalendarioTrab` | **cualquiera** (el backend filtra) | — |
@@ -2104,6 +2316,7 @@ añada su fila a la tabla «menú por rol» de
 | `Informes` | `informes.service` + `utils/informes.js` + `utils/pdfInformeTecnico.js` | `GET /informes/mensual`, `GET /informes/tecnico/:id` |
 | `Presupuestos` / `PresupuestoEditor` (+ `components/presupuestos/*`, `pdfPresupuesto`) | `presupuestos.service` (todo: lista, ficha, estado, duplicar, ajustes, contadores, clientes; `clientePorDocumento` da `null` en 404) | `/presupuestos/*` (§2.2) |
 | `Facturas` (+ `components/facturas/SubirFactura`) | `facturas.service` (`leer` y `subir`, los dos pasos de la subida, §2.8; `subir` con el timeout de las fotos, `SUBIDA_FOTO_TIMEOUT_MS`; `descargar` como blob) | `/facturas` |
+| `Postulantes` (+ `components/postulantes/DetallePostulante`, `VistaPreviaPdf`, `FormularioCorreccion`, `ListaCorrecciones`) | `postulantes.service` → `listar`, `obtener`, `actualizar`, `anonimizar`, `buzon`, `revisarBuzon` (timeout largo), `descargarCv` (blob + `<a download>`, nunca `window.open`), `vistaCv` (bytes para pdf.js), `corregir`, `listarCorrecciones`, `marcarCorreccion` | `/postulantes`, `/postulantes/:id`, `/postulantes/:id/anonimizar`, `/postulantes/:id/adjuntos/:adjuntoId/descarga`, `/postulantes/buzon`, `/postulantes/buzon/revisar`, `/postulantes/:id/correcciones`, `/postulantes/correcciones` (§2.16) |
 | `Login`, `AuthContext` | `auth.service` | `/auth/*` |
 | `Perfil` → `AvisosPush` (todos; hasta 2026-09-25 solo `MANAGE_TRABAJOS`) | `push.service` + `utils/push.js` | `/push/*` |
 | `Perfil` → `PermisoCamara` (todos, también impersonando) | `utils/permisos.js` | — (solo el navegador; §3.5 «Permiso de cámara») |
@@ -2703,7 +2916,7 @@ trabajo_usuarios, vehicle_images` + eventos de limpieza (las vistas
 `asignaciones_libres.aviso_sin_iniciar_at` (v18 + v19),
 `asignaciones_libres.material_usado` (v21), `asignacion_usuarios` (v23),
 `trabajos.descripcion/ubicacion` + ciclo de vida en `trabajo_vehiculos` +
-`trabajo_vehiculo_responsables` (v25, retirados en v54), `v54_retirar_v25` (borra esas dos tablas y las columnas `trabajos.activado_por/motivo_finalizacion_anticipada`, `vehicle_images.trabajo_id`, `vehicle_incidencias.trabajo_id`), `asignaciones_libres.llegada_servicio_at` (v26), `asignaciones_libres.fin_servicio_at` (v29), `error_logs.origen/user_agent/ocurrido_at` (v30), `vehicles.asignaciones_purgadas` (v27, contador de la retención), `informe_mensual` (v28, informe de un mes archivado antes de purgarlo, §2.7), `impersonaciones` (v31, sesiones de «Ver como» para poder revocarlas, §6.3), `facturas` (v32, con el PDF dentro, §2.8), `facturas.vehicle_id/revision_id` (v36, facturas de mantenimiento, §2.8), `asignaciones_libres.trabajo_id` + `trabajos.coordinador_user_id/cerrado_at/cerrado_por` + estado `pendiente_cierre` (v33, el trabajo padre), `trabajos.ubicacion_url` (v34, enlace de Google Maps, §6.2), `trabajo_coordinadores` (v35, varios coordinadores, §6.2), `trabajos.coordinador_como_conductor` (v65, llamar «Conductor» al coordinador, §6.2), `vehicles.km_proximo_mantenimiento` + `vehicle_revisiones.km/km_proximo` (v37, mantenimiento por km, §2.9), `vehicles.aviso_mantenimiento_km` (v38, candado del push de mantenimiento, §2.9), `trabajo_jornadas` + `asignacion_jornadas` + `asignaciones_libres.horario_propio` (v39, jornadas por día, §6.1), estado `previsto` de `trabajos` (v41, trabajo a semanas vista sin ambulancia ni coordinador, §6.2), `trabajos.evento_inicio/evento_fin` (v42, horas del evento dentro del trabajo, §6.2), `asignaciones_libres.solo_personal` + `vehicle_id` NULL (v43, asignación de solo personal sin ambulancia, §6.1), `material_productos` + `material_lotes` + `material_movimientos` (v44, almacén de material, §2.10), `asignacion_material` (v45, productos gastados al cerrar una asignación, §2.10; ya no se escribe salvo PWAs viejas), `asignacion_gasto_tandas` + `asignacion_medicacion` + `medicamentos.es_suero` (v67, gasto durante el servicio, §2.10), `trabajos.aviso_cierre_olvidado_at` (v47, candado del recordatorio de trabajo sin cerrar, §6.2), `asignaciones_libres.gasto_material/material_repuesto_at/material_repuesto_por` (v48, reposición del material gastado, §2.11), tipos `botiquin` y `logistica_nave` de `trabajos.tipo` (v49: es un ENUM, así que un tipo nuevo de trabajo pide migración además de `TRABAJO_TIPOS` en `backend/src/config/constants.js` —lo valida `trabajos.routes.js`—, `TRABAJO_TIPOS`/`TIPO_LABELS` en `frontend/src/utils/constants.js` ; las `<option>` salen solas de ahí desde 2026-12, §8 «Un tipo de trabajo nuevo»), `tareas_programadas` (v52, última pasada de cada tarea programada, §2.1 «Tareas programadas»), `schema_migrations` (control). Filas, no tablas: rol `superadmin` (v3),
+`trabajo_vehiculo_responsables` (v25, retirados en v54), `v54_retirar_v25` (borra esas dos tablas y las columnas `trabajos.activado_por/motivo_finalizacion_anticipada`, `vehicle_images.trabajo_id`, `vehicle_incidencias.trabajo_id`), `asignaciones_libres.llegada_servicio_at` (v26), `asignaciones_libres.fin_servicio_at` (v29), `error_logs.origen/user_agent/ocurrido_at` (v30), `vehicles.asignaciones_purgadas` (v27, contador de la retención), `informe_mensual` (v28, informe de un mes archivado antes de purgarlo, §2.7), `impersonaciones` (v31, sesiones de «Ver como» para poder revocarlas, §6.3), `facturas` (v32, con el PDF dentro, §2.8), `facturas.vehicle_id/revision_id` (v36, facturas de mantenimiento, §2.8), `asignaciones_libres.trabajo_id` + `trabajos.coordinador_user_id/cerrado_at/cerrado_por` + estado `pendiente_cierre` (v33, el trabajo padre), `trabajos.ubicacion_url` (v34, enlace de Google Maps, §6.2), `trabajo_coordinadores` (v35, varios coordinadores, §6.2), `trabajos.coordinador_como_conductor` (v65, llamar «Conductor» al coordinador, §6.2), `vehicles.km_proximo_mantenimiento` + `vehicle_revisiones.km/km_proximo` (v37, mantenimiento por km, §2.9), `vehicles.aviso_mantenimiento_km` (v38, candado del push de mantenimiento, §2.9), `trabajo_jornadas` + `asignacion_jornadas` + `asignaciones_libres.horario_propio` (v39, jornadas por día, §6.1), estado `previsto` de `trabajos` (v41, trabajo a semanas vista sin ambulancia ni coordinador, §6.2), `trabajos.evento_inicio/evento_fin` (v42, horas del evento dentro del trabajo, §6.2), `asignaciones_libres.solo_personal` + `vehicle_id` NULL (v43, asignación de solo personal sin ambulancia, §6.1), `material_productos` + `material_lotes` + `material_movimientos` (v44, almacén de material, §2.10), `asignacion_material` (v45, productos gastados al cerrar una asignación, §2.10; ya no se escribe salvo PWAs viejas), `asignacion_gasto_tandas` + `asignacion_medicacion` + `medicamentos.es_suero` (v67, gasto durante el servicio, §2.10), `postulantes` + `postulante_adjuntos` + `postulantes_buzon` + `postulante_correcciones` (v71, CV del buzón de RRHH y avisos de datos mal sacados, **fuera del backup**, §2.16), `trabajos.aviso_cierre_olvidado_at` (v47, candado del recordatorio de trabajo sin cerrar, §6.2), `asignaciones_libres.gasto_material/material_repuesto_at/material_repuesto_por` (v48, reposición del material gastado, §2.11), tipos `botiquin` y `logistica_nave` de `trabajos.tipo` (v49: es un ENUM, así que un tipo nuevo de trabajo pide migración además de `TRABAJO_TIPOS` en `backend/src/config/constants.js` —lo valida `trabajos.routes.js`—, `TRABAJO_TIPOS`/`TIPO_LABELS` en `frontend/src/utils/constants.js` ; las `<option>` salen solas de ahí desde 2026-12, §8 «Un tipo de trabajo nuevo»), `tareas_programadas` (v52, última pasada de cada tarea programada, §2.1 «Tareas programadas»), `schema_migrations` (control). Filas, no tablas: rol `superadmin` (v3),
 permisos y su reparto (v4), flags (v9, v20), rol `tes_conductor` (v22),
 email liberado en usuarios ya borrados (v24).
 
@@ -2733,7 +2946,7 @@ botiquines 1─N asignacion_botiquines N─1 asignaciones_libres (CASCADE; marca
 botiquines 1─N botiquin_movimientos N─1 material_lotes (stock propio del botiquín por lote del almacén; carga/devolucion enlazan con material_movimientos `salida_botiquin`/`devolucion_botiquin`; v68)
 asignacion_gasto_tandas.botiquin_id → botiquines (NULL = ambulancia) 1─N asignacion_botiquin_material (líneas de la tanda, movimiento_id → el `uso`, v68)
 ropa_prendas 1─N ropa_movimientos (cantidad con signo; talla ENUM; empleado_id → users o destino texto, v66, §2.14)
-clientes 1─N presupuestos 1─N presupuesto_lineas (importes en céntimos; el presupuesto guarda su copia del cliente y del emisor; v69, §2.16)
+clientes 1─N presupuestos 1─N presupuesto_lineas (importes en céntimos; el presupuesto guarda su copia del cliente y del emisor; v69, §2.17)
 presupuesto_contadores (año → `ultimo` / `max_usado`) · presupuesto_ajustes (clave/valor: empresa, pago, validez, condiciones)
 medicacion_lotes 1─N medicacion_movimientos (cantidad con signo); medicacion_movimientos.repone_id → el descarte que repone, relacionado_id → la otra mitad de un traslado / cambio de fecha (v60, §2.13)
 asignaciones_libres 1─N asignacion_revisiones_material (UNIQUE asignación+momento 'inicio'|'fin', ON DELETE CASCADE) 1─N asignacion_revision_material_items N─1 revision_material_productos (v50, revisión de material: §6.1; el item copia el nombre del producto; v51: la cabecera lleva `repuesto_at`/`repuesto_por`, §2.11 «Faltas de la revisión»)
@@ -2817,7 +3030,7 @@ La v40 borró las vistas, `access_admin` y `test_rol_api`, y pasó `app_features
 
 **Migraciones en dos tandas (`PENDIENTES_DE_TANDA` en `migrations.js`).** Una migración destructiva que el backend en PRO aún lee se escribe y se deja en `PENDIENTES_DE_TANDA` (fuera de `MIGRATIONS`): tanda 1, el código que deja de usarlo; tanda 2, días después, repetir en PRO el `COUNT` de lo que borra, sacarla de la lista y desplegar. Motivo: durante el deploy el backend viejo convive unos segundos con la migración y, si leía lo borrado, da 500 sin vuelta atrás (MySQL no revierte DDL). Mientras una esté en la lista, ninguna migración nueva puede depender de ella (puede llevar número mayor: el runner mira el nombre en `schema_migrations`, no el orden). `runMigrations(lista)` acepta otra lista solo para los tests (`TODAS_LAS_MIGRACIONES`). **Hoy la lista está vacía**: `v54_retirar_v25` (tablas `trabajo_vehiculos`/`trabajo_vehiculo_responsables` y columnas `trabajos.activado_por/motivo_finalizacion_anticipada`, `vehicle_images.trabajo_id`, `vehicle_incidencias.trabajo_id`; lanza si encuentra datos) y `v56_retirar_flags_decididos` (los 13 flags de §7) se aplican desde la tanda 2 del 2026-12-08, comprobado antes en PRO: 0 filas v25 y solo PWA 12.4.0 en el log.
 
-Última migración: **v69_presupuestos** (`clientes`, `presupuestos`, `presupuesto_lineas`, `presupuesto_contadores`, `presupuesto_ajustes`; permiso `gestionar_presupuestos` solo para administrador y superadmin, §2.16). Antes **v68_botiquines** (`botiquines`, `asignacion_botiquines`, `botiquin_movimientos`, `asignacion_botiquin_material`; ENUM de `material_movimientos.tipo` + `salida_botiquin`/`devolucion_botiquin`; `material_movimientos.botiquin_id` y `asignacion_gasto_tandas.botiquin_id`; permiso `gestionar_botiquines` con `REPARTO_V68`; los «no repite» llevan las dos columnas en `COLUMNAS_V57`/`V58`, §2.15). Antes **v67_gasto_durante_servicio** (`medicamentos.es_suero` + `asignacion_gasto_tandas` + `asignacion_medicacion`, §2.10; los «no repite» llevan `medicamentos.es_suero` en `COLUMNAS_V57`/`V58`). Antes **v66_ropa** (`ropa_prendas` + `ropa_movimientos`: ropa por prenda y talla, solo crea tablas, §2.14). Antes **v65_coordinador_como_conductor** (`trabajos.coordinador_como_conductor`, solo el rótulo). Antes **v64_ampularios** (ENUM `medicacion_ubicaciones.tipo` + `ampulario`, columna `nombre` y las cuatro ubicaciones de ampulario, §2.13; los «no repite» de los tests llevan `medicacion_ubicaciones.nombre` en `COLUMNAS_V57`). Antes **v63_avisos_chat_todos** (`users.avisos_chat_todos` TINYINT NOT NULL DEFAULT 0; la enciende a fjtamayo solo al crear la columna, §2.12 «Push»). Antes **v62_comprobaciones_fin** (`asignaciones_libres.comprobaciones_fin` JSON NULL, §3.3: «Al dejar la ambulancia»). Antes **v61_trabajos_encadenados** (`asignaciones_libres.tramo_de` y `trabajos.trabajo_padre_id`, con índice y FK `ON DELETE SET NULL`, §6.1). Antes **v60_medicacion** (catálogo, ubicaciones, lotes y movimientos de medicación; solo crea tablas, catálogo y ubicaciones, §2.13). Antes **v59_reposicion_descartar** (marca «descartado» en el gasto y en las faltas, §2.11). Antes **v58_anonimizacion** (`users`: `baja_at`, `aviso_anonimizar_at`, `conservar_hasta`, `anonimizado_at`, y asegura `ultimo_acceso_at` por si llega antes que la v57; §6.5). Antes, **v57_sesiones_accesos** (`users.ultimo_acceso_at` y `refresh_tokens.rotado_a`, §2.4 «Sesiones robadas»). Antes **v55_permisos_bd** (permisos en BD, §6.4; la v54 y la v56 se aplican desde la tanda 2 del 2026-12-08, §5; antes v53_chat, tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
+Última migración: **v71_postulantes** (`postulantes`, `postulante_adjuntos` —CV en MEDIUMBLOB—, `postulantes_buzon` —UID por carpeta— y `postulante_correcciones` —avisos de datos mal sacados—, y el permiso `ver_postulantes`, §2.16; la v70 está reservada a la fase 2 de Presupuestos: el runner aplica por nombre y el hueco no importa). Antes **v69_presupuestos** (`clientes`, `presupuestos`, `presupuesto_lineas`, `presupuesto_contadores`, `presupuesto_ajustes`; permiso `gestionar_presupuestos` solo para administrador y superadmin, §2.17). Antes **v68_botiquines** (`botiquines`, `asignacion_botiquines`, `botiquin_movimientos`, `asignacion_botiquin_material`; ENUM de `material_movimientos.tipo` + `salida_botiquin`/`devolucion_botiquin`; `material_movimientos.botiquin_id` y `asignacion_gasto_tandas.botiquin_id`; permiso `gestionar_botiquines` con `REPARTO_V68`; los «no repite» llevan las dos columnas en `COLUMNAS_V57`/`V58`, §2.15). Antes **v67_gasto_durante_servicio** (`medicamentos.es_suero` + `asignacion_gasto_tandas` + `asignacion_medicacion`, §2.10; los «no repite» llevan `medicamentos.es_suero` en `COLUMNAS_V57`/`V58`). Antes **v66_ropa** (`ropa_prendas` + `ropa_movimientos`: ropa por prenda y talla, solo crea tablas, §2.14). Antes **v65_coordinador_como_conductor** (`trabajos.coordinador_como_conductor`, solo el rótulo). Antes **v64_ampularios** (ENUM `medicacion_ubicaciones.tipo` + `ampulario`, columna `nombre` y las cuatro ubicaciones de ampulario, §2.13; los «no repite» de los tests llevan `medicacion_ubicaciones.nombre` en `COLUMNAS_V57`). Antes **v63_avisos_chat_todos** (`users.avisos_chat_todos` TINYINT NOT NULL DEFAULT 0; la enciende a fjtamayo solo al crear la columna, §2.12 «Push»). Antes **v62_comprobaciones_fin** (`asignaciones_libres.comprobaciones_fin` JSON NULL, §3.3: «Al dejar la ambulancia»). Antes **v61_trabajos_encadenados** (`asignaciones_libres.tramo_de` y `trabajos.trabajo_padre_id`, con índice y FK `ON DELETE SET NULL`, §6.1). Antes **v60_medicacion** (catálogo, ubicaciones, lotes y movimientos de medicación; solo crea tablas, catálogo y ubicaciones, §2.13). Antes **v59_reposicion_descartar** (marca «descartado» en el gasto y en las faltas, §2.11). Antes **v58_anonimizacion** (`users`: `baja_at`, `aviso_anonimizar_at`, `conservar_hasta`, `anonimizado_at`, y asegura `ultimo_acceso_at` por si llega antes que la v57; §6.5). Antes, **v57_sesiones_accesos** (`users.ultimo_acceso_at` y `refresh_tokens.rotado_a`, §2.4 «Sesiones robadas»). Antes **v55_permisos_bd** (permisos en BD, §6.4; la v54 y la v56 se aplican desde la tanda 2 del 2026-12-08, §5; antes v53_chat, tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
 y no existe en el código.)
 
@@ -4329,6 +4542,7 @@ las PWA sin actualizar preguntan por ellos.
 | `ver_facturas` | `/facturas` (oculta), facturas en la ficha | sí | — | — |
 | `gestionar_almacen` | `/almacen` (oculto) | sí | — | — |
 | `gestionar_botiquines` | `/botiquines` (oculto), asignar botiquines a una ambulancia del trabajo (nació en la v68, `REPARTO_V68`, no en la v55) | sí | sí | — |
+| `ver_postulantes` (v71) | `/postulantes` (oculta): los CV del buzón de RRHH, §2.16 | sí | — | — |
 | `gestionar_presupuestos` | `/presupuestos` (oculto) | sí | — | — |
 | `ver_mapa_flota` | `/flota` y recorrido | sí | — | — |
 | `inicio_en_trabajos` | La portada es «Trabajos» (preferencia, solo frontend; `rutaPortada` exige además `ver_panel_gestion`, la guardia de `/trabajos`, o habría bucle, §3.2) | sí | — | — |
@@ -4485,12 +4699,14 @@ Trampas:
   acceso reciente → no se tocan; técnico borrado y enfermero desactivado →
   aviso en la 1.ª pasada, nada en la 2.ª, anonimizados en la de +8 días.
 
+**Postulantes a 9 meses** (v71, §2.16; borra también sus `postulante_correcciones`): `anonimizacion_postulantes` cada 6 h anonimiza **todo** postulante con `recibido_at` de hace más de 9 meses, sea cual sea su estado (no hay «contratado» ni excepción), y borra sus CV. El plazo cuenta desde que llegó el correo, no desde el último cambio. «Anonimizar ahora» en la ficha cubre el derecho de supresión. El buzón de `rrhh@` **no se toca**: los originales los borra RRHH a mano.
+
 **Retención de registros** (`services/limpiezaRegistros.service.js`, tarea
 `limpieza_registros` cada 6 h, mismos plazos por defecto que aceptó el
 usuario): `audit_logs` a **24 meses** e `impersonaciones` a **12** (desde
 `inicio_at`), por tandas de 5000, con el corte calculado en Node
 (`haceMeses`: mismo día del mes; un 31 cae en el último del mes corto). Nunca
-se borran `purga_retencion`, `purga_registros` ni `anonimizar_usuario`: sin
+se borran `purga_retencion`, `purga_registros`, `anonimizar_usuario` ni `anonimizar_postulante(s)`: sin
 ellas no se puede demostrar qué borró la retención (docs/BACKUPS.md §8). Cada
 pasada que borra algo deja un `purga_registros` con los recuentos y los cortes.
 **Chat individual y difusiones a 6 meses** (2026-12-08, v12.6.0):
@@ -4517,7 +4733,7 @@ puede salir alguna fila de más, que es aceptable para un rastro. Las etiquetas
 están en `ACTION_LABEL` de `AdminPanel`. Un endpoint nuevo que enseñe
 ubicación, horas o datos personales de alguien debería llamarlo igual.
 
-**Presupuestos y clientes (v69, 2 meses).** La tarea `retencion_presupuestos` borra o anonimiza lo que lleva más de 2 meses sin uso: borradores, enviados con la validez pasada y rechazados se borran; los aceptados se anonimizan; la ficha sin presupuestos se borra y la que lleva tiempo sin uso se anonimiza. Anonimizar vacía contacto, cargo, correo y teléfono; la razón social, el documento, la dirección y la web se quedan (decisión del usuario). **Los backups conservan el dato hasta que caducan**, como con el resto de retenciones. Detalle y trampas: §2.16.
+**Presupuestos y clientes (v69, 2 meses).** La tarea `retencion_presupuestos` borra o anonimiza lo que lleva más de 2 meses sin uso: borradores, enviados con la validez pasada y rechazados se borran; los aceptados se anonimizan; la ficha sin presupuestos se borra y la que lleva tiempo sin uso se anonimiza. Anonimizar vacía contacto, cargo, correo y teléfono; la razón social, el documento, la dirección y la web se quedan (decisión del usuario). **Los backups conservan el dato hasta que caducan**, como con el resto de retenciones. Detalle y trampas: §2.17.
 
 
 ## 7. Feature flags
@@ -4654,10 +4870,11 @@ El `personal` de las asignaciones es el EQUIPO de la ambulancia: en BD sigue `pe
 | Impersonación (superadmin «Ver como») | `admin.controller.impersonar` + `jwt.utils.generateImpersonationToken` + `auth.middleware` (claim `imp`) + `auditoria.service.logAudit` (vía `contextoPeticion`) + `push.routes` (bloqueo) → `utils/impersonacion.js`, `AuthContext`, `api.js` (401), `FranjaImpersonacion`, `UserList` (botón), `Perfil`. Un sitio nuevo que audite **fuera** de la petición (un `res.on('finish')`, un cron lanzado desde ella) tiene que pasar `impersonadoPor` a mano, como `auditoria403`. Una ruta de subida: `subirImagen` + `reabrirContexto` detrás. La sesión vive en `impersonaciones` (v31): lo que cambie su duración o su cierre toca `impersonar`, `auth.middleware` y `finImpersonacion` a la vez. §6.3 |
 | La retención de asignaciones (qué se borra, cuándo) | `RETENCION_ASIGNACIONES_MESES` en `config/constants.js` **y** en el `environment` de `docker-compose.yml` (si no está ahí, el `.env` no llega al contenedor) → `services/retencion.service.js` → el total de la ficha en `vehicles.controller` (`getVehicle`: vivas + `asignaciones_purgadas`). **Una tabla nueva que cuelgue de `asignaciones_libres` hay que borrarla en `purgarUna`** si su FK no es CASCADE, o queda huérfana (le pasa a `vehicle_images`, que es SET NULL). `docs/BACKUPS.md` §8 |
 | El informe mensual (qué se mide, umbral, quién lo ve; con jornadas, `jornadasPorAsignacion`/`analizarJornadas` y `tramosEvento`) | `INICIO_TARDIO_MINUTOS` en backend `config/constants.js` → `services/informes.service.js` (`analizarServicio`, `calcularInforme`; si cambia la forma del JSON, subir `VERSION_INFORME`) → `controllers/informes.controller.js` → `routes/informes.routes.js` (rol) → `frontend/utils/informes.js` (`METRICAS`: denominador de cada tasa y si bajar es mejor) → `pages/informes/Informes.jsx`. El detalle de un técnico: `avisosServicio`/`detalleTecnico` del servicio (códigos y cortes) → `TEXTO_AVISO` de `utils/informes.js` (lo que dicen, igual en pantalla y PDF) → `DetalleTecnico.jsx` y `utils/pdfInformeTecnico.js`; una ruta nueva va también en `ACCESO`/`NIVEL` de `autorizacion-rutas.test.js`. §2.7 | Los tramos (`tramo_de`) no suman horas de asignación, cierres ni `sin_finalizar`; `VERSION_INFORME` 5 (§2.7).
+| Los postulantes (buzón, retención, quién los ve) | `POSTULANTES_*` en `docker-compose.yml` **y** `backend/.env.example` (sin el compose el `.env` no llega al contenedor) → `buzonPostulantes.service.js` (solo lectura, UID) → `postulantes.service.js` (retención, `POSTULANTE_ESTADOS` en las dos `constants.js` + `espejos.test.mjs` + el ENUM de la v71) → `postulantes.routes.js` (`ocultarSinPermiso`) + `lazy()` en `App.jsx` y `globIgnores` en `vite.config.js` + `ACTION_LABEL` de `AdminPanel` + `ACCESO` de `autorizacion-rutas.test.js` + `scripts/backup/backup-ambulancia.sh`. Si cambian las reglas de extracción (nombre/email/teléfono del CV): `extraccionCv.utils.js` + su test (el CV que falló) + el registro `postulante_correcciones`; si cambia cómo se lee el PDF/DOCX: `textoCv.service.js` (§2.16). Una ruta nueva de postulantes: también `ACCESO` de `autorizacion-rutas.test.js`. pdf.js: `globIgnores` de `vite.config.js` (`pdf-*`, `pdf.worker*`). §2.16 |
 | Las facturas (quién las ve, qué se acepta, cómo llegan) | `routes/facturas.routes.js` (`ocultarSinPermiso`) + `FLAG_PERMISO` de `features.controller` + `lazy()` en `App.jsx` y `globIgnores` en `vite.config.js` (las tres cosas: está oculta, no solo prohibida) → `controllers/facturas.controller.js` (validación, `esPdf`, `COLUMNAS` sin el PDF, `nombreDescarga`) → lo que se lee del PDF en el paso 1: `services/lectorFacturas.service.js` (`datosDelTexto`, `ALIAS`; usa `importeValido`/`fechaValida` del controlador) → `facturas.service.js` → `pages/facturas/Facturas.jsx` (que repite `nombreDescarga` y la regla del importe). Acciones `create_factura`/`delete_factura` en `ACTION_LABEL` de `AdminPanel`. Lo que llega por correo: `services/buzonFacturas.service.js` (`datosDeFactura`, `FACTURAS_REMITENTES`) + variables `FACTURAS_*` en `docker-compose.yml` **y** el `.env` del servidor + cron en `server.js`; `import_factura` en `ACTION_LABEL` (§2.8) |
 | La medicación (stock, descarte, reposición) | `services/medicacion.service.js` (SQL compartido: `STOCK_LOTES_MED`, `bloquearLoteMed`, `apuntar`, `loteDe`, `repartirReposicion`, `pendientesReponer`, `contarAvisos`) → `controllers/medicacion.controller.js` → rutas en `almacen.routes.js` (+ `ACCESO` `oculta` en `autorizacion-rutas.test.js`) → `almacen.service` + `utils/medicacion.js` → componentes de `components/almacen/` → `Almacen.jsx`. Constantes en los **dos** `constants.js` (`TIPOS_DOSIS`, `TIPOS_MOV_MEDICACION`; espejo en `scripts/espejos.test.mjs`). Un tipo de movimiento nuevo es un ENUM: migración. §2.13 |
 | El contador del menú de Almacén | `GET /almacen/medicacion/avisos` (`contarAvisos`) → `avisosMedicacion.service` → `useAvisosMedicacion` en `Sidebar.jsx`; se refresca con `EVENTO_MEDICACION` (lo emite `almacen.service` tras cada escritura). Las pestañas de Almacén cogen sus números de `GET /medicacion/ubicaciones`, no de este. §2.13 |
-| Los presupuestos (un campo, la numeración, el PDF, quién los ve) | Migración nueva (§5) + `presupuestos.service` (`COLUMNAS`) + `presupuestos.controller` (validación, auditoría **sin datos de contacto**) + `presupuestos.routes` (`ocultarSinPermiso`, `autorizacion-rutas.test.js`). **Importes, número, fechas y documentos tienen espejo** (`utils/presupuestos.utils.js` ↔ `frontend/src/utils/presupuestos.js`, `scripts/espejos.test.mjs`). Lo que sale en el PDF y en la vista previa es `documentoPresupuesto()`: se toca ahí, no en `PresupuestoVista` ni en `pdfPresupuesto` por separado. Un campo del cliente nuevo: ficha (`clientes`), copia en `presupuestos`, `retencionPresupuestos.service` (si es personal), `formDesdeFicha` y `ACTION_LABEL` si hay acción. Chunks nuevos de administración a `globIgnores` (§2.16) |
+| Los presupuestos (un campo, la numeración, el PDF, quién los ve) | Migración nueva (§5) + `presupuestos.service` (`COLUMNAS`) + `presupuestos.controller` (validación, auditoría **sin datos de contacto**) + `presupuestos.routes` (`ocultarSinPermiso`, `autorizacion-rutas.test.js`). **Importes, número, fechas y documentos tienen espejo** (`utils/presupuestos.utils.js` ↔ `frontend/src/utils/presupuestos.js`, `scripts/espejos.test.mjs`). Lo que sale en el PDF y en la vista previa es `documentoPresupuesto()`: se toca ahí, no en `PresupuestoVista` ni en `pdfPresupuesto` por separado. Un campo del cliente nuevo: ficha (`clientes`), copia en `presupuestos`, `retencionPresupuestos.service` (si es personal), `formDesdeFicha` y `ACTION_LABEL` si hay acción. Chunks nuevos de administración a `globIgnores` (§2.17) |
 | La ropa (tallas, stock, entregas) | `TALLAS_ROPA`/`TIPOS_MOV_ROPA` en los **dos** `constants.js` (espejo en `scripts/espejos.test.mjs`) **y** el ENUM de la v66 (una talla nueva = migración `MODIFY COLUMN` + las dos constantes) → `controllers/ropa.controller.js` → rutas en `almacen.routes.js` (+ `ACCESO` `oculta`) → `almacen.service` (`ropa*`) + `utils/ropa.js` → `RopaAlmacen`/`HistorialRopa`/`FormulariosRopa` → `Almacen.jsx`; acciones en `ACTION_LABEL`. §2.14 |
 | El almacén (quién lo ve, cómo se calcula el stock, la importación) | `routes/almacen.routes.js` (`ocultarSinPermiso`) + `FLAG_PERMISO` de `features.controller` + `lazy()` en `App.jsx` y `Almacen-*.js` en `globIgnores` de `vite.config.js` + rutas `oculta` en `autorizacion-rutas.test.js` → `controllers/almacen.controller.js` (`STOCK_LOTES`/`COLUMNAS_PRODUCTO`: el stock es la suma de movimientos; `bloquearLote` para las salidas y el recuento) → `services/almacen.service.js` → `pages/almacen/Almacen.jsx` + `components/almacen/FormulariosAlmacen.jsx` + `utils/almacen.js` (avisos, filtros, `CADUCA_PRONTO_DIAS`). Importación: `services/importacionAlmacen.service.js` + `scripts/importar-almacen.js`. Acciones en `ACTION_LABEL` de `AdminPanel` (§2.10) |
 | Qué cuenta como «gasto de material» (pantalla Reposición) | `backend/src/utils/gastoMaterial.js` (`huboGastoMaterial`) → `finalizarAsignacion` guarda `gasto_material` → `reposicion.controller` (lista, contador) → `Reposicion.jsx` y contador de `Sidebar.jsx`. Añadir el texto real al test `gastoMaterial.test.js`. Los cierres ya guardados no se reclasifican solos (§2.11) |
@@ -4871,6 +5088,13 @@ El mapa de flota necesita `CARTRACK_USER`/`CARTRACK_KEY` **en el `.env` de
 cada servidor**, igual que las claves VAPID: no están en el repo y el workflow
 no las toca. Sin ellas la pantalla se explica sola y el resto de la app
 funciona igual. En local van en `backend/.env`, que está en `.gitignore`.
+**El buzón de RRHH (postulantes) necesita `POSTULANTES_IMAP_USUARIO`,
+`POSTULANTES_IMAP_CONTRASENA` y `POSTULANTES_BUZON_ACTIVO=1` en el `.env` de
+cada servidor** (§2.15): las pone el usuario por SSH, nunca el repo (público) ni
+el chat; el resto (`_HOST`, `_PORT`, `_CARPETA`, `_BUZON_HORA`,
+`_IMPORTAR_DESDE`, `_MAX_ADJUNTO_MB`) tiene valor por defecto y ya está en el
+`environment` de `docker-compose.yml`. Sin ellas el buzón queda apagado y la
+pantalla lo dice.
 **Backups: `scripts/backup/` + `docs/BACKUPS.md`** (escrito el 2026-09-26;
 **instalado y en verde en PRO desde el 2026-10-01**, cron a las 02:00 UTC; lo
 que falta está en `docs/BACKUPS.md`: aviso de healthchecks.io, encender la

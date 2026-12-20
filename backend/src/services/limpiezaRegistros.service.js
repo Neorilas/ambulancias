@@ -33,7 +33,9 @@ const MESES_IMPERSONACIONES = 12;
 const MESES_CHAT_INDIVIDUAL = 6;
 const TANDA       = 5000;
 const TANDAS_MAX  = 100; // tope por pasada: 500 000 filas
-const ACCIONES_QUE_SE_QUEDAN = ['purga_retencion', 'purga_registros', 'anonimizar_usuario'];
+const ACCIONES_QUE_SE_QUEDAN = ['purga_retencion', 'purga_registros', 'anonimizar_usuario',
+  // La prueba de que un CV se borró, y cuándo (mapa §2.16)
+  'anonimizar_postulantes', 'anonimizar_postulante'];
 
 /** Mismo día del mes `meses` atrás, en UTC (el 31 cae al último día del mes). */
 function haceMeses(meses, desde) {

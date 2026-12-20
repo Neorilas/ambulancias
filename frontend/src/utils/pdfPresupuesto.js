@@ -1,6 +1,6 @@
 /**
  * utils/pdfPresupuesto.js
- * El PDF del presupuesto (v69, MAPA_CODIGO.md §2.16), con jsPDF +
+ * El PDF del presupuesto (v69, MAPA_CODIGO.md §2.17), con jsPDF +
  * jspdf-autotable en el navegador y la misma estructura que
  * `pdfInformeTecnico.js`: jsPDF y autoTable se INYECTAN (los tests usan uno
  * falso) y solo `descargarPdfPresupuesto` los importa con `import()`, para que
@@ -12,7 +12,7 @@
  * margen, Helvetica y la paleta de la marca. Sin CIF o dirección de la
  * empresa esas líneas no salen (ya lo decide `documentoPresupuesto`).
  *
- * WinAnsi: un emoji en un texto sale roto. Se acepta (mapa §2.16).
+ * WinAnsi: un emoji en un texto sale roto. Se acepta (mapa §2.17).
  */
 
 import { documentoPresupuesto, nombreFicheroPdf } from './presupuestos.js';

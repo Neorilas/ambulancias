@@ -55,6 +55,12 @@ module.exports = {
   TALLAS_ROPA: ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL'],
   TIPOS_MOV_ROPA: ['entrada', 'entrega', 'devolucion', 'ajuste'],
 
+  // ---- Postulantes: los CV del buzón de RRHH (MAPA_CODIGO.md §2.16) ----
+  // Mismo orden que el ENUM de postulantes.estado (v71). Sin «contratado»:
+  // no se lleva ese control y la retención alcanza a todos.
+  POSTULANTE_ESTADOS: ['nuevo', 'interesante', 'descartado', 'contactado'],
+  POSTULANTES_RETENCION_MESES: 9,
+
   // ---- Tipos de imágenes de vehículo ----
   // ENUM completo de la columna `vehicle_images.tipo_imagen` (incluye 'niveles_liquidos' histórico)
   IMAGEN_TIPOS: [
@@ -261,13 +267,15 @@ module.exports = {
     TRABAJO_DE_CAMPO:     'trabajo_de_campo',
     // v69: presupuestos y clientes (solo administrador; el superadmin por código)
     GESTIONAR_PRESUPUESTOS: 'gestionar_presupuestos',
+    // v71: los CV del buzón de RRHH (solo administrador)
+    VER_POSTULANTES:      'ver_postulantes',
   },
 
   // Permisos que NO hacen «de mando» a quien los tiene: el personal de campo
   // (trabajo_de_campo) no manda. Espejo en frontend/src/utils/constants.js.
   PERMISOS_SIN_MANDO: ['trabajo_de_campo'],
 
-  // ---- Presupuestos (v69, MAPA_CODIGO.md §2.16). Espejo en frontend/src/utils/constants.js ----
+  // ---- Presupuestos (v69, MAPA_CODIGO.md §2.17). Espejo en frontend/src/utils/constants.js ----
   // 'caducado' no se guarda: es `enviado` con `valido_hasta` pasada.
   PRESUPUESTO_ESTADOS: ['borrador', 'enviado', 'aceptado', 'rechazado'],
   PRESUPUESTO_PREFIJO: 'PR',

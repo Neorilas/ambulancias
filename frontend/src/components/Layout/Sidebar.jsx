@@ -185,6 +185,7 @@ export default function Sidebar({ isOpen, onClose }) {
             { to: '/informes', label: 'Informes',   show: hasPermission(PERMISSIONS.VER_INFORMES) },
             { to: '/facturas', label: 'Facturas',   show: hasPermission(PERMISSIONS.VER_FACTURAS) },
             { to: '/presupuestos', label: 'Presupuestos', show: hasPermission(PERMISSIONS.GESTIONAR_PRESUPUESTOS) },
+            { to: '/postulantes', label: 'Postulantes', show: hasPermission(PERMISSIONS.VER_POSTULANTES) },
             { to: '/almacen',  label: 'Almacén',    show: veAlmacen,
               unidad: ['aviso', 'avisos'], contador: textoContador(avisosMedicacion) },
             { to: '/botiquines', label: 'Botiquines', show: hasPermission(PERMISSIONS.GESTIONAR_BOTIQUINES) },

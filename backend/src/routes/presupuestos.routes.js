@@ -1,6 +1,6 @@
 /**
  * routes/presupuestos.routes.js
- * Presupuestos, clientes, numeración y ajustes (v69, MAPA_CODIGO.md §2.16).
+ * Presupuestos, clientes, numeración y ajustes (v69, MAPA_CODIGO.md §2.17).
  *
  * Solo quien tiene `gestionar_presupuestos` (administrador; superadmin por
  * código), y OCULTA para el resto como Facturas: el mismo 404 que una ruta que

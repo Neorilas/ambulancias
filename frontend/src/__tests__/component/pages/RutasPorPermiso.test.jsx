@@ -65,6 +65,7 @@ vi.mock('../../../pages/asignaciones/MisAsignaciones.jsx', () => ({ default: () 
 vi.mock('../../../pages/Perfil.jsx', () => ({ default: () => 'pantalla:Perfil' }));
 vi.mock('../../../pages/chat/Chat.jsx', () => ({ default: () => 'pantalla:Chat' }));
 vi.mock('../../../pages/facturas/Facturas.jsx', () => ({ default: () => 'pantalla:Facturas' }));
+vi.mock('../../../pages/postulantes/Postulantes.jsx', () => ({ default: () => 'pantalla:Postulantes' }));
 vi.mock('../../../pages/almacen/Almacen.jsx', () => ({ default: () => 'pantalla:Almacen' }));
 vi.mock('../../../pages/botiquines/Botiquines.jsx', () => ({ default: () => 'pantalla:Botiquines' }));
 vi.mock('../../../pages/botiquines/BotiquinDetalle.jsx', () => ({ default: () => 'pantalla:BotiquinDetalle' }));
@@ -94,6 +95,7 @@ const RUTAS = {
   '/presupuestos': ADMIN,
   '/presupuestos/nuevo': ADMIN,
   '/presupuestos/7': ADMIN,
+  '/postulantes': ADMIN,
   '/almacen': ADMIN,
   '/botiquines': GESTION,
   '/botiquines/1': GESTION,

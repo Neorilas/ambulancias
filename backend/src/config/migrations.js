@@ -26,7 +26,7 @@ const { instanteEnEspana, ahora: ahoraUtc } = require('../utils/fecha.utils');
 const { esValVir } = require('../services/medicacion.service');
 const { DOTACION_MINIMA_UVI_2026 } = require('./medicacionMinima');
 const { SQL_FIJAR_PROXIMO_MANTENIMIENTO } = require('../utils/mantenimiento.utils');
-const { TALLAS_ROPA, TIPOS_MOV_ROPA } = require('./constants');
+const { TALLAS_ROPA, TIPOS_MOV_ROPA, POSTULANTE_ESTADOS } = require('./constants');
 
 // ============================================================
 // Helpers idempotentes
@@ -326,6 +326,17 @@ const PERMISOS_V68 = [
 ];
 const REPARTO_V68 = { gestionar_botiquines: ['administrador', 'gestor'] };
 
+// Permiso que crea la v71 (los CV del buzón de RRHH) y su reparto. Solo el
+// administrador; el superadmin entra por código y además recibe la fila.
+// Nota: v69-v70 son de Presupuestos (otra rama): el runner aplica por NOMBRE,
+// así que el hueco no le importa.
+const PERMISOS_V71 = [
+  ['ver_postulantes', 'Postulantes: ver los CV del buzón de RRHH, cambiar su estado y descargarlos'],
+];
+const REPARTO_V71 = {
+  ver_postulantes: ['administrador'],
+};
+
 const REPARTO_V55 = {
   administrar_usuarios: ['administrador'],
   borrar_registros:     ['administrador'],
@@ -342,7 +353,7 @@ const REPARTO_V55 = {
   trabajo_de_campo:     ['tecnico', 'enfermero', 'medico', 'tes_conductor'],
 };
 
-// v69 (presupuestos, mapa §2.16): un permiso nuevo, solo para el administrador
+// v69 (presupuestos, mapa §2.17): un permiso nuevo, solo para el administrador
 // (el superadmin pasa por código y la migración le da su fila para /admin).
 // La v68 es la de botiquines: no hay dependencia entre las dos.
 const PERMISOS_V69 = [
@@ -2619,7 +2630,7 @@ const TODAS_LAS_MIGRACIONES = [
                     WHERE r.nombre = 'superadmin' AND p.nombre = 'gestionar_botiquines'`);
     },
   },
-  // Presupuestos y clientes (§2.16). Numeración en `presupuesto_contadores`
+  // Presupuestos y clientes (§2.17). Numeración en `presupuesto_contadores`
   // (una fila por año: `ultimo` y `max_usado`); una ficha de cliente por
   // documento; el presupuesto lleva su COPIA del cliente y de la empresa. Los
   // importes son DECIMAL; las fechas-hora, UTC con ahora(). Solo añade.
@@ -2783,6 +2794,114 @@ const TODAS_LAS_MIGRACIONES = [
       }
     },
   },
+  // Postulantes (§2.16): los CV que llegan a rrhh@ se copian a la BD (cuerpo y
+  // adjuntos en MEDIUMBLOB, nunca en uploads/) y se anonimizan a los 9 meses.
+  // Estas tres tablas quedan FUERA del backup de Drive (scripts/backup).
+  {
+    version: 71,
+    name: 'v71_postulantes',
+    description: 'Postulantes: CV del buzón de RRHH (candidatos, adjuntos, estado del buzón) y permiso ver_postulantes',
+    async run() {
+      const estados = POSTULANTE_ESTADOS.map(e => `'${e}'`).join(',');
+      await query(`
+        CREATE TABLE IF NOT EXISTS postulantes (
+          id                   INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          message_id_hash      CHAR(64)     NOT NULL COMMENT 'SHA-256 del Message-ID; se queda tras anonimizar',
+          imap_uidvalidity     BIGINT UNSIGNED NULL DEFAULT NULL,
+          imap_uid             INT UNSIGNED NULL DEFAULT NULL,
+          remitente            VARCHAR(190) NULL DEFAULT NULL COMMENT 'From',
+          nombre               VARCHAR(150) NOT NULL COMMENT '«Anonimizado» tras anonimizar',
+          email                VARCHAR(190) NULL DEFAULT NULL COMMENT 'Reply-To o From',
+          telefono             VARCHAR(30)  NULL DEFAULT NULL COMMENT 'heurístico',
+          nombre_origen        ENUM('cv','correo','manual') NULL DEFAULT NULL COMMENT 'de dónde salió el nombre',
+          email_origen         ENUM('cv','correo','manual') NULL DEFAULT NULL COMMENT 'de dónde salió el email',
+          telefono_origen      ENUM('cv','correo','manual') NULL DEFAULT NULL COMMENT 'de dónde salió el teléfono',
+          asunto               VARCHAR(255) NULL DEFAULT NULL,
+          cuerpo               MEDIUMTEXT   NULL DEFAULT NULL COMMENT 'solo texto, hasta 100 000 caracteres',
+          recibido_at          DATETIME     NOT NULL COMMENT 'UTC; fecha del correo',
+          estado               ENUM(${estados}) NOT NULL DEFAULT 'nuevo',
+          notas                TEXT         NULL DEFAULT NULL,
+          adjuntos_descartados TINYINT UNSIGNED NOT NULL DEFAULT 0,
+          aviso                VARCHAR(40)  NULL DEFAULT NULL COMMENT 'correo_demasiado_grande',
+          estado_por           INT UNSIGNED NULL DEFAULT NULL,
+          estado_at            DATETIME     NULL DEFAULT NULL COMMENT 'UTC',
+          anonimizado_at       DATETIME     NULL DEFAULT NULL COMMENT 'UTC',
+          created_at           DATETIME     NOT NULL COMMENT 'UTC',
+          updated_at           DATETIME     NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (id),
+          UNIQUE KEY uq_postulante_msg (message_id_hash),
+          INDEX idx_postulante_estado_fecha (estado, recibido_at),
+          INDEX idx_postulante_recibido (recibido_at),
+          INDEX idx_postulante_anon (anonimizado_at, recibido_at),
+          CONSTRAINT fk_postulante_estado_por FOREIGN KEY (estado_por) REFERENCES users (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+      await query(`
+        CREATE TABLE IF NOT EXISTS postulante_adjuntos (
+          id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          postulante_id  INT UNSIGNED NOT NULL,
+          nombre_fichero VARCHAR(255) NOT NULL,
+          tipo           ENUM('pdf','doc','docx') NOT NULL,
+          tamano         INT UNSIGNED NOT NULL,
+          contenido      MEDIUMBLOB   NOT NULL,
+          texto          MEDIUMTEXT   NULL DEFAULT NULL COMMENT 'texto sacado del CV (≤ 50 000 car.); no sale por la API',
+          created_at     DATETIME     NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (id),
+          INDEX idx_postulante_adj (postulante_id),
+          CONSTRAINT fk_postulante_adj FOREIGN KEY (postulante_id) REFERENCES postulantes (id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+      await query(`
+        CREATE TABLE IF NOT EXISTS postulantes_buzon (
+          carpeta          VARCHAR(100) NOT NULL,
+          uidvalidity      BIGINT UNSIGNED NULL DEFAULT NULL,
+          ultimo_uid       INT UNSIGNED NOT NULL DEFAULT 0,
+          ultima_pasada_at DATETIME     NULL DEFAULT NULL COMMENT 'UTC',
+          ultimo_ok_at     DATETIME     NULL DEFAULT NULL COMMENT 'UTC',
+          ultimo_error     VARCHAR(300) NULL DEFAULT NULL,
+          ultimo_resumen   JSON         NULL DEFAULT NULL,
+          PRIMARY KEY (carpeta)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      // Avisos de «este dato está mal sacado»: el registro con el que se
+      // ajustan las reglas de postulantes.utils.js. Se borra al anonimizar.
+      await query(`
+        CREATE TABLE IF NOT EXISTS postulante_correcciones (
+          id             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+          postulante_id  INT UNSIGNED NOT NULL,
+          campo          ENUM('nombre','email','telefono','otro') NOT NULL,
+          valor_extraido VARCHAR(255) NULL DEFAULT NULL COMMENT 'lo que sacó la app',
+          valor_correcto VARCHAR(255) NULL DEFAULT NULL COMMENT 'lo que debía ser',
+          origen         ENUM('cv','correo','manual') NULL DEFAULT NULL COMMENT 'de dónde había salido valor_extraido',
+          motivo         TEXT         NOT NULL,
+          revisada       TINYINT(1)   NOT NULL DEFAULT 0,
+          created_by     INT UNSIGNED NULL DEFAULT NULL,
+          created_at     DATETIME     NOT NULL COMMENT 'UTC',
+          PRIMARY KEY (id),
+          INDEX idx_postulante_corr_revisada (revisada, created_at),
+          INDEX idx_postulante_corr_post (postulante_id),
+          CONSTRAINT fk_postulante_corr_post FOREIGN KEY (postulante_id) REFERENCES postulantes (id) ON DELETE CASCADE,
+          CONSTRAINT fk_postulante_corr_user FOREIGN KEY (created_by) REFERENCES users (id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+
+      // Permiso: reparto solo si ningún rol lo tiene aún (no resucitar lo que
+      // alguien revoque a mano) y fila explícita del superadmin (§6.4).
+      for (const [nombre, descripcion] of PERMISOS_V71) {
+        await query('INSERT IGNORE INTO permissions (nombre, descripcion) VALUES (?, ?)', [nombre, descripcion]);
+      }
+      for (const [permiso, roles] of Object.entries(REPARTO_V71)) {
+        const [ya] = await query(
+          `SELECT COUNT(*) AS c FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
+            WHERE p.nombre = ?`, [permiso]);
+        if (Number(ya[0]?.c) > 0) continue;
+        await query(
+          `INSERT IGNORE INTO role_permissions (role_id, permission_id)
+           SELECT r.id, p.id FROM roles r JOIN permissions p ON p.nombre = ?
+            WHERE r.nombre IN (${roles.map(() => '?').join(',')})`, [permiso, ...roles]);
+      }
+      await query(`INSERT IGNORE INTO role_permissions (role_id, permission_id)
+                   SELECT r.id, p.id FROM roles r, permissions p
+                    WHERE r.nombre = 'superadmin' AND p.nombre = 'ver_postulantes'`);
+    },
+  },
 ];
 
 // Las ubicaciones de la v64, en el orden en que se crean (y se enseñan).
@@ -2861,5 +2980,5 @@ async function runMigrations(lista = MIGRATIONS) {
 
 module.exports = {
   runMigrations, MIGRATIONS, TODAS_LAS_MIGRACIONES, PENDIENTES_DE_TANDA, ensureColumn,
-  REPARTO_V55, PERMISOS_V55, REPARTO_V68, PERMISOS_V68, REPARTO_V69, PERMISOS_V69, CONDICIONES_V69,
+  REPARTO_V55, PERMISOS_V55, REPARTO_V68, PERMISOS_V68, REPARTO_V69, PERMISOS_V69, CONDICIONES_V69, REPARTO_V71, PERMISOS_V71,
 };
