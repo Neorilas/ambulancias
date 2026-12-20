@@ -150,11 +150,14 @@ de un dump viviría para siempre y la retención no serviría de nada.
   `UPDATE postulantes_buzon SET ultimo_uid = 0, uidvalidity = NULL;` y pulsar
   «Revisar ahora» (o esperar a la pasada diaria). Importa los de los últimos
   6 meses (o desde `POSTULANTES_IMPORTAR_DESDE`).
-- **Pendiente de instalar** en el Hetzner: el script que corre allí es una
-  copia (`/usr/local/sbin/backup-ambulancia.sh`). Reinstalarlo es una escritura
-  en producción y la autoriza el usuario en el chat; antes, copia como
-  `backup-ambulancia.sh.antes-postulantes`. Mientras no se instale, los
-  postulantes SÍ entrarían en el dump: no encender el buzón en PRO antes.
+- **Instalado en el Hetzner el 2026-12-20** (autorizado por el usuario): el
+  script de `/usr/local/sbin/backup-ambulancia.sh` es el del repo en e0e865f
+  (mismo sha256), y la versión anterior quedó en
+  `backup-ambulancia.sh.antes-postulantes`. Comprobado contra
+  `information_schema` de PRO: deja fuera las 4 tablas `postulante*` junto a
+  las 4 `chat_*`. El primer dump con la regla es el de las 02:00 UTC del
+  2026-12-21. Trampa de siempre: lo instalado es una copia, y cada cambio del
+  script en el repo hay que reinstalarlo a mano.
 
 ## 2. Instalación (una vez)
 
