@@ -258,6 +258,13 @@ async function marcarCorreccion(id, revisada) {
  * guardar el `texto` de cada adjunto. null si no existe.
  * @returns {Promise<{cambios: object}|null>} `cambios`: campo -> true, solo los que cambiaron
  */
+/**
+ * `col = IF(origen = 'manual', col, ?)`: si alguien lo corrige a mano mientras
+ * se lee el PDF (lento), el UPDATE no lo pisa. MySQL asigna de izquierda a
+ * derecha, así que la columna de origen va SIEMPRE la última de su grupo.
+ */
+const siNoManual = (col, origen) => `${col} = IF(${origen} = 'manual', ${col}, ?)`;
+
 async function reextraer(id) {
   const [filas] = await query(
     `SELECT id, nombre, email, telefono, nombre_origen, email_origen, telefono_origen,
@@ -284,21 +291,27 @@ async function reextraer(id) {
     const nuevo = deCv.map(d => d[campo]).find(Boolean);
     if (!nuevo) continue;
     if (nuevo !== actual[campo] || actual[col] !== 'cv') {
-      sets.push(`${campo} = ?`, `${col} = 'cv'`);
+      sets.push(siNoManual(campo, col), `${col} = IF(${col} = 'manual', ${col}, 'cv')`);
       params.push(nuevo);
       if (nuevo !== actual[campo]) cambios[campo] = true;
     }
   }
-  const pc = elegirPerfilCarnet(textos.map(t => t.texto).filter(Boolean), { asunto: actual.asunto, cuerpo: actual.cuerpo });
-  if (actual.perfil_origen !== 'manual' && (pc.perfil !== (actual.perfil ?? null) || pc.perfil_origen !== (actual.perfil_origen ?? null))) {
-    sets.push('perfil = ?', 'perfil_origen = ?');
-    params.push(pc.perfil, pc.perfil_origen);
+  const conTexto = textos.map(t => t.texto).filter(Boolean);
+  const pc = elegirPerfilCarnet(conTexto, { asunto: actual.asunto, cuerpo: actual.cuerpo });
+  // Sin texto (PDF que no se pudo leer esta vez, lento, escaneado) no se baja
+  // un perfil o carnet que salió del CV al correo o a nada (revisión).
+  const quedaDelCv = (origen) => !conTexto.length && origen === 'cv';
+  if (actual.perfil_origen !== 'manual' && !quedaDelCv(actual.perfil_origen) && (pc.perfil !== (actual.perfil ?? null) || pc.perfil_origen !== (actual.perfil_origen ?? null))) {
+    sets.push(siNoManual('perfil', 'perfil_origen'), siNoManual('perfil_origen', 'perfil_origen'));
+    params.push(pc.perfil);
+    params.push(pc.perfil_origen);
     if (pc.perfil !== (actual.perfil ?? null)) cambios.perfil = true;
   }
   const carnetAntes = actual.carnet === null || actual.carnet === undefined ? null : Number(actual.carnet);
-  if (actual.carnet_origen !== 'manual' && (pc.carnet !== carnetAntes || pc.carnet_tipos !== (actual.carnet_tipos ?? null)
+  if (actual.carnet_origen !== 'manual' && !quedaDelCv(actual.carnet_origen) && (pc.carnet !== carnetAntes || pc.carnet_tipos !== (actual.carnet_tipos ?? null)
       || pc.carnet_origen !== (actual.carnet_origen ?? null))) {
-    sets.push('carnet = ?', 'carnet_tipos = ?', 'carnet_origen = ?');
+    sets.push(siNoManual('carnet', 'carnet_origen'), siNoManual('carnet_tipos', 'carnet_origen'),
+      siNoManual('carnet_origen', 'carnet_origen'));
     params.push(pc.carnet, pc.carnet_tipos, pc.carnet_origen);
     if (pc.carnet !== carnetAntes || pc.carnet_tipos !== (actual.carnet_tipos ?? null)) cambios.carnet = true;
   }

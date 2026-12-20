@@ -1975,8 +1975,7 @@ regla sin adjunto siguen en la BD. Postulante y adjuntos van en **una transacci�
 **Cuerpo de un HTML con adjunto:** mailparser solo saca `text` del HTML cuando el
 correo es SOLO HTML; si el HTML va en un `multipart/mixed` con el CV, `text` sale
 vacío y la carta se perdía. Ahí se convierte en `textoDeHtml` con `html-to-text`
-(dependencia de mailparser, no declarada en `package.json`: si mailparser la
-suelta, el test del correo HTML lo cantará).
+(la misma que usa mailparser, declarada en `backend/package.json`).
 
 **Trampas.**
 - **`cliente.on('error')` es obligatorio**: sin él, un corte de red tras
@@ -2070,7 +2069,12 @@ suelta, el test del correo HTML lo cantará).
   (`RELLENO_CARNET`): así «Carnet B. Idiomas: inglés C1» no cuenta el C1 del
   idioma; «C/ Mayor» no es un C; «BTP» cuenta suelto; «sin carnet» / «carnet:
   no» = 0. Tipos `TIPOS_CARNET` (B, B+E, BTP, C1, C1+E, C, C+E, D1, D1+E, D,
-  D+E; sin A). `elegirPerfilCarnet`: todos los CV juntos y, si no dan nada, el
+  D+E; sin A); si tras el disparador no queda nada en su línea, mira la
+  siguiente con texto. **Trampa: los espacios de las regex van ACOTADOS**
+  (`\s{1,3}`, `[\s:]{0,6}`): con `\s*:?\s*` un CV con 20 000 espacios tras
+  «carnet» costaba ~1 s de event loop (O(n²)); un test con textos hostiles lo
+  vigila. En el asunto, «técnico» suelto NO da TES («técnico de mantenimiento»):
+  hace falta «técnico en/de emergencias|transporte|ambulancia». `elegirPerfilCarnet`: todos los CV juntos y, si no dan nada, el
   correo (`perfilDeCorreo`: el cuerpo con las mismas reglas y el **asunto con la
   palabra suelta**, «Candidatura TES»). Columnas `postulantes.perfil /
   perfil_origen / carnet` (1 tiene, 0 no, NULL no consta) `/ carnet_tipos`
@@ -2096,7 +2100,11 @@ suelta, el test del correo HTML lo cantará).
   da un dato deja el que había (no baja al correo ni lo borra). **Perfil y
   carnet, en cambio, se recalculan enteros** (CV y, si no, asunto + cuerpo, como
   al importar; pueden volver a «sin clasificar» si una regla cambia), también
-  sin pisar lo `manual`. Botón «Volver a
+  sin pisar lo `manual`; **pero si esta vez ningún CV da texto** (PDF lento o
+  roto) no se baja un perfil/carnet de origen `cv` al correo ni a NULL. El
+  UPDATE va con `col = IF(origen = 'manual', col, ?)` (`siNoManual`, la columna
+  de origen la última: MySQL asigna de izquierda a derecha): una corrección a
+  mano hecha mientras se lee el PDF no se pisa. Botón «Volver a
   sacar los datos» en la ficha (solo con adjuntos). Sirve para los ya importados
   y para probar tras ajustar reglas. Trampa: los postulantes anteriores a esta
   función tienen origen NULL aunque un admin ya los corrigiera a mano; la

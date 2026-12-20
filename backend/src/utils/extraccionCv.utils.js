@@ -157,7 +157,8 @@ const PISTAS_PERFIL = {
     [/\b(?:grado|licenciad[oa]|licenciatura|doctor(?:ad[oa]|a)?)\s+(?:universitari[oa]\s+)?(?:en\s+)?medicina\b/g, 3],
     [/\bmedic[oa](?:\/a)?\s+(?:especialista|adjunt[oa]|residente|intern[oa]|general|de\s+(?:familia|urgencias|emergencias|atencion\s+primaria|empresa)|en\s+(?:urgencias|emergencias))\b/g, 3],
     [/\bespecialidad\s+en\s+medicina\b|\bmedicina\s+(?:familiar|de\s+familia|intensiva|interna)\b/g, 2],
-    [/\bmir\b|\bfacultativ[oa]\b|\bmedic[oa]\/a\b/g, 2],
+    [/\bmir\b|\bmedic[oa]\/a\b/g, 2],
+    [/\bfacultativ[oa]\b/g, 1],   // suelto no basta: hay facultativos que no son médicos
   ],
   enfermeria: [
     [/\b(?:grado|diplomad[oa]|diplomatura|licenciad[oa])\s+(?:universitari[oa]\s+)?(?:en\s+)?enfermeria\b/g, 3],
@@ -177,7 +178,8 @@ const NO_ES_ENFERMERIA = /\b(?:tecnic[oa]s?(?:\/a)?\s+(?:en\s+)?)?(?:cuidados\s+
 const PISTAS_ASUNTO = {
   medicina: /\bmedic[oa]s?\b|\bmedicina\b/,
   enfermeria: /\benfermer[oa]s?\b|\benfermeria\b|\bdue\b/,
-  tes: /\btes\b|\btecnic[oa]s?\b|\bemergencias\s+sanitarias\b|\btransporte\s+sanitario\b|\bambulancias?\b/,
+  // «técnico» suelto no: «CV técnico de mantenimiento» no es TES
+  tes: /\btes\b|\btecnic[oa]s?\s(?:en|de)\s(?:emergencias|transporte|ambulancias?)\b|\bemergencias\ssanitarias\b|\btransporte\ssanitario\b|\bambulancias?\b/,
 };
 const PERFIL_MINIMO = 2;
 const ORDEN_PERFIL = ['medicina', 'enfermeria', 'tes'];   // desempate
@@ -216,7 +218,9 @@ function perfilDeCorreo(asunto, cuerpo) {
 const TIPOS_CARNET = ['B', 'B+E', 'BTP', 'C1', 'C1+E', 'C', 'C+E', 'D1', 'D1+E', 'D', 'D+E'];
 const ES_TIPO = new Set(TIPOS_CARNET.map(t => t.toLowerCase()));
 /** Dónde empieza a hablarse del carnet. */
-const CARNET_DISPARADOR = /\b(?:carnets?|carnes?|permisos?|licencias?)\s+(?:de\s+)?(?:conducir|conduccion)\b|\b(?:carnets?|carnes?|permisos?)\b(?=\s*:?\s*(?:tipo\s+|clase\s+)?(?:btp|[bcd]1?)(?![a-z0-9]))/g;
+// Espacios ACOTADOS ({1,3}, [\s:]{0,6}): con `\s*:?\s*` una racha de 20 000
+// espacios tras «carnet» costaba O(n²), ~1 s de event loop por CV (revisión).
+const CARNET_DISPARADOR = /\b(?:carnets?|carnes?|permisos?|licencias?)\s{1,3}(?:de\s{1,3})?(?:conducir|conduccion)\b|\b(?:carnets?|carnes?|permisos?)\b(?=[\s:]{0,6}(?:tipo\s{1,3}|clase\s{1,3})?(?:btp|[bcd]1?)(?![a-z0-9]))/g;
 /** Palabras que pueden ir entre los tipos sin cortar la lista («B y C1 desde 2015»). */
 const RELLENO_CARNET = new Set((
   'tipo tipos clase clases de del y e o u con carnet carnets carne carnes permiso permisos ' +
@@ -227,7 +231,11 @@ const SIN_CARNET_ANTES = /\b(?:sin|no\s+(?:tengo|dispongo\s+de|tiene|dispone\s+d
 
 /** Los tipos que siguen a un disparador, hasta la primera palabra que no es de la lista. */
 function tiposTras(resto) {
-  const palabras = resto.split(/\n/)[0].slice(0, 80)
+  // La línea del disparador o, si ahí no queda nada («Carnet de conducir:» y
+  // los tipos debajo), la siguiente con texto
+  const lineas = resto.slice(0, 200).split(/\n/);
+  const linea = /[a-z0-9]/.test(lineas[0]) ? lineas[0] : (lineas.slice(1).find(l => /[a-z0-9]/.test(l)) || '');
+  const palabras = linea.slice(0, 80)
     .replace(/\bc\/\s*/g, ' calle ')               // «C/ Mayor» no es un carnet C
     .replace(/\s*\+\s*/g, '+')
     .split(/[\s,;:.()\-–]+/).filter(Boolean);

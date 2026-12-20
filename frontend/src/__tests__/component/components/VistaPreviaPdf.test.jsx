@@ -56,6 +56,21 @@ describe('VistaPreviaPdf', () => {
     expect(screen.getByRole('button', { name: 'Reducir' })).toBeDisabled();
   });
 
+  it('a 300 % el canvas no pasa de 16 M de píxeles (Safari lo dejaría en blanco)', async () => {
+    // Un recuadro ancho: sin el tope, 300 % serían ~47 M de píxeles
+    const espia = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(2000);
+    render(<VistaPreviaPdf postulante={P} adjunto={A} onCerrar={() => {}} />);
+    await screen.findByText('Página 1 de 3');
+    for (let i = 0; i < 6; i++) fireEvent.click(screen.getByRole('button', { name: 'Ampliar' }));
+    await waitFor(() => expect(screen.getByText('300 %')).toBeInTheDocument());
+    await waitFor(() => {
+      const c = document.querySelector('canvas');
+      expect(c.width * c.height).toBeLessThanOrEqual(16_000_000);
+      expect(c.width).toBeGreaterThan(3000);
+    });
+    espia.mockRestore();
+  });
+
   it('con onDescargar enseña «Descargar»; sin él, no', async () => {
     const descargar = vi.fn();
     const { rerender } = render(<VistaPreviaPdf postulante={P} adjunto={A} onCerrar={() => {}} onDescargar={descargar} />);

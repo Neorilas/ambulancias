@@ -123,7 +123,8 @@ describe('perfilDe', () => {
 
   it('con empate gana medicina, luego enfermería', () => {
     expect(u.perfilDe('Enfermero. TES')).toBe('enfermeria');
-    expect(u.perfilDe('Facultativo. Enfermero')).toBe('medicina');
+    expect(u.perfilDe('MIR. Enfermero')).toBe('medicina');
+    expect(u.perfilDe('Facultativo')).toBeNull();   // suelto no basta
   });
 });
 
@@ -132,12 +133,17 @@ describe('perfilDeCorreo', () => {
     expect(u.perfilDeCorreo('Candidatura TES', '')).toBe('tes');
     expect(u.perfilDeCorreo('CV enfermera', null)).toBe('enfermeria');
     expect(u.perfilDeCorreo('Currículum médico', '')).toBe('medicina');
-    expect(u.perfilDeCorreo('Oferta de técnico', '')).toBe('tes');
   });
   it('el cuerpo, con las reglas del CV', () => {
     expect(u.perfilDeCorreo('Currículum', 'Soy técnico en emergencias sanitarias')).toBe('tes');
     expect(u.perfilDeCorreo('Currículum', 'Adjunto mi CV')).toBeNull();
   });
+  it('«técnico» suelto en el asunto no es TES («técnico de mantenimiento»)', () => {
+    expect(u.perfilDeCorreo('CV técnico de mantenimiento', '')).toBeNull();
+    expect(u.perfilDeCorreo('Técnico informático', '')).toBeNull();
+    expect(u.perfilDeCorreo('Candidatura técnico en emergencias', '')).toBe('tes');
+  });
+
   it('«auxiliar de enfermería» en el asunto no es enfermería', () => {
     expect(u.perfilDeCorreo('CV auxiliar de enfermería', '')).toBeNull();
   });
@@ -163,6 +169,19 @@ describe('carnetDe', () => {
     expect(u.carnetDe('Sin carnet de conducir')).toEqual({ carnet: 0, tipos: [] });
     expect(u.carnetDe('Carnet de conducir: no')).toEqual({ carnet: 0, tipos: [] });
     expect(u.carnetDe('No tengo carnet de conducir')).toEqual({ carnet: 0, tipos: [] });
+  });
+
+  it('los tipos pueden ir en la línea de abajo', () => {
+    expect(u.carnetDe('Carnet de conducir:\nB y C1\nIdiomas')).toEqual({ carnet: 1, tipos: ['B', 'C1'] });
+  });
+
+  it('un texto hostil (rachas de espacios o saltos) no bloquea: lineal', () => {
+    const hostiles = ['carnet' + ' '.repeat(19990) + 'x', 'carnet' + '\n'.repeat(19990) + 'x',
+      'permiso' + ' '.repeat(9990) + ':' + ' '.repeat(9990), 'auxiliar' + ' '.repeat(19990) + 'x',
+      'tecnico/a' + ' '.repeat(19990) + 'en', 'carnet: '.repeat(2500)];
+    const t0 = Date.now();
+    for (const t of hostiles) { u.carnetDe(t); u.perfilDe(t); u.perfilDeCorreo(t.slice(0, 500), t); }
+    expect(Date.now() - t0).toBeLessThan(500);
   });
 
   it('no confunde niveles de idioma ni otros carnés', () => {

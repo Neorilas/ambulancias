@@ -203,7 +203,9 @@ describe('postulantes.service', () => {
         expect(r.cambios).toEqual({ nombre: true, email: true, telefono: true });
         expect(conn.query.mock.calls[0]).toEqual(['UPDATE postulante_adjuntos SET texto = ? WHERE id = ?', [CV, 9]]);
         const [sql, params] = conn.query.mock.calls[1];
-        expect(sql).toContain("nombre_origen = 'cv'");
+        expect(sql).toContain("nombre_origen = IF(nombre_origen = 'manual', nombre_origen, 'cv')");
+        // Si alguien lo corrige a mano mientras se lee el PDF, el UPDATE no lo pisa
+        expect(sql).toContain("nombre = IF(nombre_origen = 'manual', nombre, ?)");
         expect(sql).toContain('AND anonimizado_at IS NULL');
         expect(params).toEqual(['Lucía Prueba Ortega', 'lucia@ejemplo.test', '+34 611 223 344', expect.any(Date), 3]);
       });
@@ -217,7 +219,7 @@ describe('postulantes.service', () => {
         const sql = conn.query.mock.calls[1][0];
         expect(sql).not.toContain('nombre =');
         expect(sql).not.toContain('email =');
-        expect(sql).toContain('telefono = ?');
+        expect(sql).toContain('telefono = IF(');
       });
 
       it('si el CV no da un dato, se deja el que había (no baja al correo ni se borra)', async () => {
@@ -235,7 +237,8 @@ describe('postulantes.service', () => {
         const r = await s.reextraer(3);
         expect(r.cambios).toEqual({ perfil: true, carnet: true });
         const [sql, params] = conn.query.mock.calls[1];
-        expect(sql).toContain('perfil = ?, perfil_origen = ?');
+        expect(sql).toContain("perfil = IF(perfil_origen = 'manual', perfil, ?), perfil_origen = IF(perfil_origen = 'manual', perfil_origen, ?)");
+        expect(sql).toMatch(/carnet_tipos = IF\(carnet_origen = 'manual'.*carnet_origen = IF\(/);
         expect(params.slice(0, 5)).toEqual(['enfermeria', 'correo', 1, 'B', 'correo']);
       });
 
@@ -249,6 +252,15 @@ describe('postulantes.service', () => {
         conn.query.mockClear();
         query.mockResolvedValueOnce([[ficha({ perfil: 'tes', perfil_origen: 'cv', carnet: 1, carnet_tipos: 'B', carnet_origen: 'cv' })]])
           .mockResolvedValueOnce([[{ id: 9, tipo: 'pdf', contenido: Buffer.from('%PDF-') }]]);
+        expect((await s.reextraer(3)).cambios).toEqual({});
+        expect(conn.query).toHaveBeenCalledTimes(1);
+      });
+
+      it('si el CV no da texto esta vez, no baja a «correo» ni borra lo que salió del CV', async () => {
+        query.mockResolvedValueOnce([[ficha({ perfil: 'tes', perfil_origen: 'cv', carnet: 1, carnet_tipos: 'B', carnet_origen: 'cv',
+          asunto: 'CV enfermera', cuerpo: 'sin carnet de conducir' })]])
+          .mockResolvedValueOnce([[{ id: 9, tipo: 'pdf', contenido: Buffer.from('%PDF-') }]]);
+        textoDeAdjunto.mockResolvedValue('');
         expect((await s.reextraer(3)).cambios).toEqual({});
         expect(conn.query).toHaveBeenCalledTimes(1);
       });

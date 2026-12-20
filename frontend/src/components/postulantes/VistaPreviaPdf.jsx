@@ -21,6 +21,8 @@ import { postulantesService } from '../../services/postulantes.service.js';
 const ANCHO_POR_DEFECTO = 560;
 /** Pasos del zoom, sobre el ancho de la ficha (1 = 100 %). */
 export const ZOOMS = [0.75, 1, 1.25, 1.5, 2, 2.5, 3];
+/** Tope de píxeles del canvas (iOS/Safari deja en blanco uno de más de ~16,7 M). */
+const MAX_PIXELES = 16_000_000;
 
 export default function VistaPreviaPdf({ postulante, adjunto, onCerrar, onDescargar, descargando = false }) {
   const contenedor = useRef(null);
@@ -75,13 +77,19 @@ export default function VistaPreviaPdf({ postulante, adjunto, onCerrar, onDescar
         const ancho = Math.max(200, (contenedor.current?.clientWidth || ANCHO_POR_DEFECTO) - 16) * zoom;
         const base = pag.getViewport({ scale: 1 });
         const escala = ancho / base.width;
-        const viewport = pag.getViewport({ scale: escala * Math.min(window.devicePixelRatio || 1, 2) });
+        // Nitidez por la densidad de pantalla, pero sin pasar de MAX_PIXELES:
+        // a 300 % en una tablet el canvas saldría en blanco en Safari (≈16,7 M)
+        let densidad = Math.min(window.devicePixelRatio || 1, 2);
+        const pixeles = (base.width * escala * densidad) * (base.height * escala * densidad);
+        if (pixeles > MAX_PIXELES) densidad *= Math.sqrt(MAX_PIXELES / pixeles);
+        const viewport = pag.getViewport({ scale: escala * densidad });
         const canvas = lienzo.current;
         if (!canvas) return;
+        // Cancelar el pintado anterior ANTES de cambiar el tamaño del canvas
+        tarea.current?.cancel?.();
         canvas.width = Math.floor(viewport.width);
         canvas.height = Math.floor(viewport.height);
         canvas.style.width = `${Math.floor(ancho)}px`;
-        tarea.current?.cancel?.();
         tarea.current = pag.render({ canvas, viewport });
         await tarea.current.promise;
       } catch (err) {
