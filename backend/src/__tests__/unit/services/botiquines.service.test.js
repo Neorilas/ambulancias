@@ -11,6 +11,45 @@ const conn = (...respuestas) => {
 };
 
 describe('botiquines.service', () => {
+  describe('botiquinOcupadoTrasMover', () => {
+    const FILA = { botiquin_id: 4, id: 21, tramo_de: null,
+      fecha_inicio: new Date('2026-12-21T07:00:00Z'), fecha_fin: new Date('2026-12-21T15:00:00Z') };
+    const conExec = (filas, ...respuestas) => {
+      const c = conn(...respuestas);
+      c.execute = jest.fn().mockResolvedValueOnce([filas]);
+      return c;
+    };
+
+    it('sin asignaciones no consulta nada', async () => {
+      const c = conExec([]);
+      expect(await S.botiquinOcupadoTrasMover(c, [])).toBeNull();
+      expect(c.execute).not.toHaveBeenCalled();
+    });
+
+    it('sin botiquines en esas asignaciones: null, sin bloquear', async () => {
+      const c = conExec([]);
+      expect(await S.botiquinOcupadoTrasMover(c, [21, 21, null])).toBeNull();
+      expect(c.execute.mock.calls[0][1]).toEqual([21]);
+      expect(c.query).not.toHaveBeenCalled();
+    });
+
+    it('bloquea el botiquín, mira el solape con las horas ya guardadas y da el texto del primero', async () => {
+      const c = conExec([FILA],
+        [[{ id: 4, nombre: 'Carreras', activo: 1 }]],
+        [[{ id: 30, fecha_inicio: new Date('2026-12-21T13:00:00Z'), fecha_fin: new Date('2026-12-21T18:00:00Z'),
+            identificador: 'TRB-2026-0130', nombre: 'Carrera', ambulancia: 'UVI-07' }]]);
+      const t = await S.botiquinOcupadoTrasMover(c, [21]);
+      expect(t).toMatch(/^El botiquín «Carreras» ya va: En UVI-07 · TRB-2026-0130, 21\/12 14:00–19:00$/);
+      expect(c.query.mock.calls[0][0]).toContain('FOR UPDATE');
+      expect(c.query.mock.calls[1][1]).toEqual([4, 21, FILA.fecha_fin, FILA.fecha_inicio, 21]);
+    });
+
+    it('sin solape: null', async () => {
+      const c = conExec([FILA], [[{ id: 4, nombre: 'Carreras', activo: 1 }]], [[]]);
+      expect(await S.botiquinOcupadoTrasMover(c, [21])).toBeNull();
+    });
+  });
+
   it('bloquearBotiquin: FOR UPDATE, activo como booleano, null si no existe', async () => {
     let c = conn([[{ id: 4, nombre: 'Carreras', activo: 1 }]]);
     expect(await S.bloquearBotiquin(c, 4)).toEqual({ id: 4, nombre: 'Carreras', activo: true });

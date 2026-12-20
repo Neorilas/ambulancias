@@ -19,6 +19,7 @@ const { errorMotivo }            = require('../utils/motivo.utils');
 const { SQL_FIJAR_PROXIMO_MANTENIMIENTO } = require('../utils/mantenimiento.utils');
 const avisos                     = require('../services/avisosAsignacion.service');
 const vigilancia                 = require('../services/vigilancia.service');
+const botiquinesSrv              = require('../services/botiquines.service');
 const estadoTrabajo              = require('../services/estadoTrabajo.service');
 const jornadasSrv                = require('../services/jornadas.service');
 const materialGastado            = require('../services/materialGastado.service');
@@ -626,6 +627,12 @@ async function updateAsignacion(req, res, next) {
         if ((cambiaVehiculo || cambiaTrabajo) && resUpd && resUpd.affectedRows === 0) {
           throw new VehiculoConEvidencia();
         }
+        // Botiquines (v68): mover las horas no puede dejar uno pisando otra
+        // asignación. Los tramos no llevan botiquines (van en la raíz).
+        if ((cambiaInicio || cambiaFin) && !asig.tramo_de) {
+          const ocupado = await botiquinesSrv.botiquinOcupadoTrasMover(conn, [asig.id]);
+          if (ocupado) throw new botiquinesSrv.BotiquinOcupado(ocupado);
+        }
         if (cambiaMiembros) await guardarMiembros(conn, asig.id, responsables, personal);
         if (trabajoFinal && !asig.solo_personal && (cambiaMiembros || cambiaTrabajo)) {
           await conductorAlEquipo(conn, trabajoFinal, responsables);
@@ -668,6 +675,7 @@ async function updateAsignacion(req, res, next) {
         }
       });
     } catch (err) {
+      if (err instanceof botiquinesSrv.BotiquinOcupado) return error(res, err.message, 409);
       if (err instanceof EmpezoEnMedio) {
         return error(res, 'No ha vuelto a programada: se acaba de iniciar el servicio en esta ambulancia', 409);
       }

@@ -1858,9 +1858,16 @@ Reposición `repuesto_at/repuesto_por/descartado`; CASCADE con la asignación),
 - **Claves botiquín + lote, nunca solo `lote_id`**: el mismo lote del almacén
   vive en varios botiquines (cola, `quedanConCola`, `key` de React,
   `totalBotiquin`). En Reposición, las claves de `ocupado` llevan prefijo `b`.
-- **Solape**: solo se comprueba al asignar. Mover horas (`updateAsignacion`) o
-  alargar el trabajo después puede dejar un solape sin aviso (aceptado, como el
-  vehículo).
+- **Solape: se bloquea al asignar y al mover horas** (v15.0.1). Editar las
+  horas de la ambulancia (`updateAsignacion`), alargar el trabajo con
+  «mover fin de ambulancias» (`updateTrabajo`) o retrasar la vuelta a base al
+  encadenar (`createTrabajo`) llaman, dentro de la transacción y tras el
+  UPDATE, a `botiquinOcupadoTrasMover` (botiquines.service): bloquea los
+  botiquines (asignación → botiquín) y, si uno pisa otra asignación abierta,
+  lanza `BotiquinOcupado` → 409 con dónde está. Se captura en el controlador y
+  no en el middleware: en PRO el middleware cambia el texto por «Error
+  interno». En los tests de asignaciones y trabajos el helper va mockeado (las
+  colas de `mockResolvedValueOnce` no lo admiten).
 - **El material entra solo por traspaso**: el recuento (`recontar`) solo
   ajusta lotes que ya han tenido movimientos en ese botiquín (409 si no), y
   `cargar` rechaza productos retirados del almacén (`activo = 0`).

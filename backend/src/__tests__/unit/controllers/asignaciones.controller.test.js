@@ -1,6 +1,14 @@
 'use strict';
 
 const { query, transaction } = require('../../../config/database');
+const botiquinesSrv = require('../../../services/botiquines.service');
+
+// El solape de botiquines al mover horas (v68) tiene sus tests en
+// botiquines.service.test.js; aquí solo SI se llama y qué pasa con un 409.
+jest.mock('../../../services/botiquines.service', () => ({
+  ...jest.requireActual('../../../services/botiquines.service'),
+  botiquinOcupadoTrasMover: jest.fn().mockResolvedValue(null),
+}));
 
 jest.mock('../../../services/auditoria.service', () => ({
   logAudit: jest.fn(),
@@ -612,6 +620,19 @@ describe('asignaciones.controller', () => {
         await updateAsignacion(mockReq({ params: { id: '1' }, body, user: ADMIN }), res, mockNext());
         return res;
       };
+
+      it('mover la hora mira los botiquines de la ambulancia; si uno queda pisando otra, 409 y se deshace', async () => {
+        botiquinesSrv.botiquinOcupadoTrasMover.mockResolvedValueOnce('El botiquín «Carreras» ya va: En UVI-07 · TRB-2026-0130, 21/12 08:00–13:00');
+        const res = await editar({ fecha_inicio: FUTURA });
+        expect(botiquinesSrv.botiquinOcupadoTrasMover).toHaveBeenCalledWith(expect.anything(), [1]);
+        expect(res.status).toHaveBeenCalledWith(409);
+        expect(res._json.message).toMatch(/Carreras.*ya va/);
+      });
+
+      it('una edición sin cambio de horas no mira los botiquines', async () => {
+        await editar({ notas: 'otra cosa' });
+        expect(botiquinesSrv.botiquinOcupadoTrasMover).not.toHaveBeenCalled();
+      });
 
       it('una activa sin empezar vuelve sola al moverle el inicio al futuro', async () => {
         const res = await editar({ fecha_inicio: FUTURA });
