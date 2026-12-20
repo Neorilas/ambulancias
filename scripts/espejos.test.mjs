@@ -256,6 +256,25 @@ describe('gasto durante el servicio', () => {
   test('mismo «Sin gasto de material»', () => {
     assert.equal(fGas.SIN_GASTO, bGm.SIN_GASTO);
   });
+  // Botiquines (v68): el texto del cierre no lleva lo del botiquín, y los
+  // totales se suman por (botiquín, lote)
+  const conBotiquin = [
+    ...tandas,
+    { material: '3 gasas', botiquin_id: 4, botiquin_nombre: 'Carreras', medicacion: [], botiquin: [
+      { lote_id: 8, nombre: 'Gasas', caducidad: null, cantidad: 3 },
+      { lote_id: 9, nombre: 'Venda', caducidad: '2028-01-31', cantidad: 1, quitada_at: '2026-12-19T10:00:00Z' },
+    ] },
+    { material: '', botiquin_id: 4, botiquin_nombre: 'Carreras', medicacion: [], botiquin: [{ lote_id: 8, nombre: 'Gasas', caducidad: null, cantidad: 2 }] },
+    { material: '', botiquin_id: 5, botiquin_nombre: 'Kickboxing', medicacion: [], botiquin: [{ lote_id: 8, nombre: 'Gasas', caducidad: null, cantidad: 4 }] },
+  ];
+  test('con tandas de botiquín: mismo texto (sin ellas) y mismo total por botiquín', () => {
+    assert.equal(fGas.textoGasto(conBotiquin), bGas.textoGasto(conBotiquin));
+    assert.equal(fGas.textoGasto(conBotiquin), bGas.textoGasto(tandas));
+    assert.equal(fGas.textoGasto(conBotiquin.slice(2)), '');
+    assert.deepEqual(fGas.totalBotiquin(conBotiquin), bGas.totalBotiquin(conBotiquin));
+    assert.deepEqual(fGas.totalBotiquin(conBotiquin).map(l => [l.botiquin_nombre, l.lote_id, l.cantidad]),
+      [['Carreras', 8, 5], ['Kickboxing', 8, 4]]);
+  });
 });
 
 // Presupuestos (v69): importes, número y documento del cliente. Lo que valida

@@ -42,7 +42,7 @@ describe('gastoServicio.service', () => {
 
     it('texto libre solo, sin casilla de caducidades', () => {
       expect(S.normalizarTanda({ material: ' 2 gasas ', cliente_id: UUID.toUpperCase() })).toEqual({
-        material: '2 gasas', medicacion: [], cliente_id: UUID, momento: 'servicio', apuntado_at: null,
+        material: '2 gasas', medicacion: [], botiquin_id: null, botiquin: [], cliente_id: UUID, momento: 'servicio', apuntado_at: null,
       });
     });
 
@@ -67,6 +67,25 @@ describe('gastoServicio.service', () => {
       [{ material: 'a', cliente_id: 'no-es-uuid' }, /cliente_id/],
     ])('rechaza %j', (body, msg) => {
       expect(S.normalizarTanda(body).error).toMatch(msg);
+    });
+
+    it('de botiquín: líneas sumadas, casilla obligatoria y un solo origen', () => {
+      const t = S.normalizarTanda({
+        botiquin_id: 4, botiquin: [{ lote_id: 8, cantidad: 1 }, { lote_id: 8, cantidad: 2 }], caducidades_revisadas: true,
+      });
+      expect(t.botiquin_id).toBe(4);
+      expect(t.botiquin).toEqual([{ lote_id: 8, cantidad: 3 }]);
+      expect(S.normalizarTanda({ botiquin_id: 4, botiquin: [{ lote_id: 8, cantidad: 1 }] }).error).toMatch(/caducidades/);
+      // Un botiquín sin material cargado vale solo con texto
+      expect(S.normalizarTanda({ botiquin_id: 4, material: '2 vendas' }).botiquin_id).toBe(4);
+      expect(S.normalizarTanda({ botiquin: [{ lote_id: 8, cantidad: 1 }], caducidades_revisadas: true }).error).toMatch(/botiquín/);
+      expect(S.normalizarTanda({
+        botiquin_id: 4, material: 'x', medicacion: [{ lote_id: 1, cantidad: 1 }], caducidades_revisadas: true,
+      }).error).toMatch(/otra tanda/);
+      expect(S.normalizarTanda({ botiquin_id: 'x', material: 'a' }).error).toMatch(/Botiquín/);
+      expect(S.normalizarTanda({ botiquin_id: 4, botiquin: 'no', material: 'a' }).error).toMatch(/lista/);
+      expect(S.normalizarTanda({ botiquin_id: 4, botiquin: [{ lote_id: 0, cantidad: 1 }], material: 'a' }).error).toMatch(/Lote/);
+      expect(S.normalizarTanda({ botiquin_id: 4, botiquin: [{ lote_id: 1, cantidad: 100 }], material: 'a' }).error).toMatch(/1 a 99/);
     });
 
     it('un apuntado_at que no es fecha se ignora', () => {
@@ -115,6 +134,26 @@ describe('gastoServicio.service', () => {
     });
   });
 
+  describe('texto del cierre con botiquines', () => {
+    const tandas = [
+      { material: 'guantes', medicacion: [], botiquin_id: null },
+      { material: '3 gasas', medicacion: [], botiquin_id: 4, botiquin_nombre: 'Carreras',
+        botiquin: [{ lote_id: 8, nombre: 'Gasas', caducidad: null, cantidad: 3 }] },
+      { material: '', medicacion: [], botiquin_id: 4, botiquin_nombre: 'Carreras',
+        botiquin: [{ lote_id: 8, nombre: 'Gasas', caducidad: null, cantidad: 2 }, { lote_id: 9, nombre: 'Venda', caducidad: null, cantidad: 1, quitada_at: new Date() }] },
+      { material: '', medicacion: [], botiquin_id: 5, botiquin_nombre: 'Kickboxing',
+        botiquin: [{ lote_id: 8, nombre: 'Gasas', caducidad: null, cantidad: 4 }] },
+    ];
+    it('el texto de la ambulancia no lleva lo del botiquín', () => {
+      expect(S.textoGasto(tandas)).toBe('guantes');
+      expect(S.textoGasto(tandas.slice(1))).toBe('');
+    });
+    it('totalBotiquin suma por botiquín y lote, sin lo quitado', () => {
+      expect(S.totalBotiquin(tandas).map(l => [l.botiquin_nombre, l.lote_id, l.cantidad]))
+        .toEqual([['Carreras', 8, 5], ['Kickboxing', 8, 4]]);
+    });
+  });
+
   describe('consultas', () => {
     it('cargarAsignacion: null si no está; si no, miembros y coordinadores', async () => {
       query.mockResolvedValueOnce([[]]);
@@ -131,22 +170,36 @@ describe('gastoServicio.service', () => {
     });
 
     it('medicacionDisponible: sin ambulancia, sin ubicación, sin cargar y con lotes (sin caducados)', async () => {
-      expect((await S.medicacionDisponible({ solo_personal: true }, '2026-12-19')).motivo).toBe('sin_ambulancia');
+      // La última consulta de cada caso es la de los botiquines de la asignación (v68)
       query.mockResolvedValueOnce([[]]);
+      expect((await S.medicacionDisponible({ solo_personal: true }, '2026-12-19')).motivo).toBe('sin_ambulancia');
+      query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[]]);
       expect((await S.medicacionDisponible({ vehicle_id: 4 }, '2026-12-19')).motivo).toBe('no_es_ubicacion');
-      query.mockResolvedValueOnce([[{ id: 8, nombre: 'UVI-07' }]]).mockResolvedValueOnce([[]]);
+      query.mockResolvedValueOnce([[{ id: 8, nombre: 'UVI-07' }]]).mockResolvedValueOnce([[]]).mockResolvedValueOnce([[]]);
       expect((await S.medicacionDisponible({ vehicle_id: 4 }, '2026-12-19')).motivo).toBe('sin_cargar');
       query.mockResolvedValueOnce([[{ id: 8, nombre: 'UVI-07' }]]).mockResolvedValueOnce([[
         { lote_id: 1, medicamento_id: 2, caducidad: '2027-03-31', quedan: '5', nombre: 'ADRENALINA', tipo_dosis: 'inyectable', es_suero: 0 },
         { lote_id: 3, medicamento_id: 4, caducidad: null, quedan: 2, nombre: 'SUERO', tipo_dosis: 'botes', es_suero: 1 },
-      ]]);
+      ]]).mockResolvedValueOnce([[]]);
       const r = await S.medicacionDisponible({ vehicle_id: 4 }, '2026-12-19');
       expect(r.motivo).toBeNull();
+      expect(r.botiquines).toEqual([]);
       expect(r.lotes[0]).toEqual(expect.objectContaining({ quedan: 5, es_suero: false }));
       expect(r.lotes[1]).toEqual(expect.objectContaining({ caducidad: null, es_suero: true }));
-      const [sql, params] = query.mock.calls.at(-1);
+      const [sql, params] = query.mock.calls.at(-2);
       expect(sql).toContain('ls.caducidad IS NULL OR ls.caducidad >= ?');
       expect(params).toEqual([8, '2026-12-19']);
+    });
+
+    it('medicacionDisponible: los botiquines de la asignación, con sus lotes, también sin ambulancia', async () => {
+      query.mockResolvedValueOnce([[{ id: 4, nombre: 'Carreras' }]])
+        .mockResolvedValueOnce([[{ lote_id: 9, producto_id: 2, nombre: 'Gasas', presentacion: 'Caja', tipo: 'producto', caducidad: null, quedan: '7' }]]);
+      const r = await S.medicacionDisponible({ id: 5, solo_personal: true }, '2026-12-19');
+      expect(r.motivo).toBe('sin_ambulancia');
+      expect(r.botiquines).toEqual([{ id: 4, nombre: 'Carreras', lotes: [expect.objectContaining({ lote_id: 9, quedan: 7 })] }]);
+      const [sql, params] = query.mock.calls.at(-1);
+      expect(sql).toContain('s.caducidad IS NULL OR s.caducidad >= ?');
+      expect(params).toEqual([4, '2026-12-19']);
     });
 
     it('leerGasto: sin tandas no pide líneas; con ellas, las reparte y marca las quitadas', async () => {
@@ -158,11 +211,14 @@ describe('gastoServicio.service', () => {
           { id: 1, tanda_id: 10, lote_id: 5, cantidad: '2', caducidad: null, es_suero: 1, nombre: 'SUERO', quitada_at: null },
           { id: 2, tanda_id: 11, lote_id: 6, cantidad: 1, caducidad: '2027-01-31', es_suero: 0, nombre: 'A',
             quitada_at: new Date(), quitada_por_nombre: 'Ana' },
-        ]]);
+        ]])
+        .mockResolvedValueOnce([[{ id: 5, tanda_id: 11, lote_id: 8, producto_id: 3, nombre: 'Gasas', presentacion: 'Caja', caducidad: null, cantidad: '2', quitada_at: null }]]);
       const t = await S.leerGasto(1, query, { bloquear: true });
       expect(query.mock.calls[1][0]).toContain('FOR SHARE OF g');
       expect(t[0]).toEqual(expect.objectContaining({ material: '', medicacion: [expect.objectContaining({ cantidad: 2, es_suero: true })] }));
       expect(t[1].medicacion[0].quitada_por).toBe('Ana');
+      expect(t[1].botiquin).toEqual([expect.objectContaining({ lote_id: 8, cantidad: 2, quitada_at: null })]);
+      expect(t[0].botiquin).toEqual([]);
     });
   });
 });

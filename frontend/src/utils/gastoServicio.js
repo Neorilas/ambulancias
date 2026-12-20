@@ -39,11 +39,36 @@ export function totalMedicacion(tandas) {
 }
 
 /**
- * El texto `material_usado` que montará el cierre (backend
- * utils/gastoTexto.utils.js; lo vigila scripts/espejos.test.mjs).
+ * El material de los botiquines sumado por (botiquín, lote), sin lo quitado
+ * (v68). Espejo del backend. La clave es botiquín + lote: el mismo lote del
+ * almacén puede estar en varios botiquines.
  */
-export function textoGasto(tandas) {
-  const lineas = (tandas || []).map(t => (t.material || '').trim()).filter(Boolean);
+export function totalBotiquin(tandas) {
+  const porClave = new Map();
+  for (const t of tandas || []) {
+    if (!t.botiquin_id) continue;
+    for (const l of t.botiquin || []) {
+      if (l.quitada_at) continue;
+      const clave = `${t.botiquin_id}:${l.lote_id}`;
+      const ya = porClave.get(clave);
+      if (ya) ya.cantidad += l.cantidad;
+      else porClave.set(clave, { ...l, botiquin_id: t.botiquin_id, botiquin_nombre: t.botiquin_nombre });
+    }
+  }
+  return [...porClave.values()].sort((a, b) =>
+    String(a.botiquin_nombre).localeCompare(String(b.botiquin_nombre), 'es')
+    || String(a.nombre).localeCompare(String(b.nombre), 'es')
+    || String(a.caducidad).localeCompare(String(b.caducidad)));
+}
+
+/**
+ * El texto `material_usado` que montará el cierre (backend
+ * utils/gastoTexto.utils.js; lo vigila scripts/espejos.test.mjs). Solo lo de
+ * la ambulancia: las tandas de botiquín (`botiquin_id`) quedan fuera.
+ */
+export function textoGasto(todas) {
+  const tandas = (todas || []).filter(t => !t.botiquin_id);
+  const lineas = tandas.map(t => (t.material || '').trim()).filter(Boolean);
   const med = totalMedicacion(tandas);
   if (med.length) {
     lineas.push('Medicación:');
@@ -64,12 +89,21 @@ export function separarLotes(lotes) {
  * Lo que queda de cada lote descontando lo que espera en la cola del móvil
  * (tandas sin enviar de esta asignación): sin red, la lista es la de la
  * última carga y lo apuntado después aún no ha restado en el servidor.
+ * Con `botiquinId`, los lotes son los de ese botiquín y solo se descuentan las
+ * líneas de las entradas de ese botiquín (la clave es botiquín + lote: el
+ * mismo lote del almacén puede estar en dos botiquines y en la ambulancia).
  */
-export function quedanConCola(lotes, pendientes) {
+export function quedanConCola(lotes, pendientes, botiquinId = null) {
   const enCola = new Map();
   for (const p of pendientes || []) {
     if (p.estado === 'rechazada') continue;
-    for (const l of p.medicacion || []) enCola.set(l.lote_id, (enCola.get(l.lote_id) || 0) + l.cantidad);
+    if (botiquinId) {
+      if (p.botiquin_id !== botiquinId) continue;
+      for (const l of p.botiquin || []) enCola.set(l.lote_id, (enCola.get(l.lote_id) || 0) + l.cantidad);
+    } else {
+      if (p.botiquin_id) continue;
+      for (const l of p.medicacion || []) enCola.set(l.lote_id, (enCola.get(l.lote_id) || 0) + l.cantidad);
+    }
   }
   return (lotes || []).map(l => ({ ...l, quedan: Math.max(0, l.quedan - (enCola.get(l.lote_id) || 0)) }));
 }
@@ -90,6 +124,8 @@ export function lineasElegidas(seleccion, lotes) {
     .map(l => ({
       lote_id: l.lote_id, medicamento_id: l.medicamento_id, nombre: l.nombre, tipo_dosis: l.tipo_dosis,
       es_suero: !!l.es_suero, caducidad: l.caducidad || null, cantidad: seleccion[l.lote_id],
+      // Lotes de un botiquín (v68): producto del almacén
+      ...(l.producto_id ? { producto_id: l.producto_id, presentacion: l.presentacion } : {}),
     }));
 }
 

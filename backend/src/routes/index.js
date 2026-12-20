@@ -26,6 +26,7 @@ const informesRoutes     = require('./informes.routes');
 const facturasRoutes     = require('./facturas.routes');
 const almacenRoutes      = require('./almacen.routes');
 const reposicionRoutes   = require('./reposicion.routes');
+const botiquinesRoutes   = require('./botiquines.routes');
 const chatRoutes         = require('./chat.routes');
 const presupuestosRoutes = require('./presupuestos.routes');
 
@@ -82,6 +83,7 @@ router.use('/informes',     informesRoutes);
 router.use('/facturas',     facturasRoutes);
 router.use('/almacen',      almacenRoutes);
 router.use('/reposicion',   reposicionRoutes);
+router.use('/botiquines',   botiquinesRoutes);
 router.use('/chat',         chatRoutes);
 router.use('/presupuestos', presupuestosRoutes);
 

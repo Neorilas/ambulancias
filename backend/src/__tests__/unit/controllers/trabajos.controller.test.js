@@ -1,6 +1,15 @@
 'use strict';
 
+const botiquinesSrv = require('../../../services/botiquines.service');
+
 const { query, transaction } = require('../../../config/database');
+
+// El solape de botiquines al mover horas (v68) tiene sus tests en
+// botiquines.service.test.js; aquí solo SI se llama y qué pasa con un 409.
+jest.mock('../../../services/botiquines.service', () => ({
+  ...jest.requireActual('../../../services/botiquines.service'),
+  botiquinOcupadoTrasMover: jest.fn().mockResolvedValue(null),
+}));
 
 jest.mock('../../../services/auditoria.service', () => ({
   logAudit: jest.fn(),
@@ -2214,6 +2223,16 @@ describe('trabajos.controller', () => {
           expect(res._json.data.ambulancias_alargadas).toBe(1);
         });
 
+        it('alargar mira los botiquines de las ambulancias movidas; si uno queda pisando otra, 409', async () => {
+          bd([existente, ...reglas]);
+          conAmbulancias(FILAS);
+          botiquinesSrv.botiquinOcupadoTrasMover.mockResolvedValueOnce('El botiquín «Carreras» ya va: En UVI-07 · TRB-2026-0130, 23/10 20:00–23:00');
+          const res = await editar({ fecha_fin: '2026-10-23 22:00:00', mover_fin_ambulancias: true });
+          expect(botiquinesSrv.botiquinOcupadoTrasMover).toHaveBeenCalledWith(expect.anything(), [201]);
+          expect(res.status).toHaveBeenCalledWith(409);
+          expect(res._json.message).toMatch(/Carreras.*ya va/);
+        });
+
         it('sin la casilla, las ambulancias se quedan con su fin', async () => {
           bd([existente, ...reglas]);
           const ejecutadas = conAmbulancias(FILAS);
@@ -2373,6 +2392,20 @@ describe('trabajos.controller', () => {
       expect(t.asignaciones.find(a => a.id === 201).jornadas).toEqual([
         expect.objectContaining({ id: 5, cierre_auto: false })]);
       expect(t.asignaciones.find(a => a.id === 202).jornadas).toEqual([]);
+    });
+
+    it('la ficha trae los botiquines de cada ambulancia (v68), y a una ajena no', async () => {
+      const filas = [['FROM asignacion_botiquines ab', [[{ asignacion_id: 201, id: 4, nombre: 'Carreras' }]]], ...trabajoConAsignaciones()];
+      bd(filas);
+      const res = mockRes();
+      await getTrabajo(mockReq({ params: { id: '1' }, user: admin }), res, mockNext());
+      const a = res._json.data.asignaciones;
+      expect(a.find(x => x.id === 201).botiquines).toEqual([{ id: 4, nombre: 'Carreras' }]);
+      expect(a.find(x => x.id === 202).botiquines).toEqual([]);
+      bd(filas);
+      const res2 = mockRes();
+      await getTrabajo(mockReq({ params: { id: '1' }, user: equipo }), res2, mockNext());
+      expect(res2._json.data.asignaciones.find(x => x.id === 202).botiquines).toBeUndefined();
     });
 
     it('de una ambulancia ajena no se ven sus jornadas', async () => {

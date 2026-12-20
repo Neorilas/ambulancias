@@ -66,6 +66,8 @@ vi.mock('../../../pages/Perfil.jsx', () => ({ default: () => 'pantalla:Perfil' }
 vi.mock('../../../pages/chat/Chat.jsx', () => ({ default: () => 'pantalla:Chat' }));
 vi.mock('../../../pages/facturas/Facturas.jsx', () => ({ default: () => 'pantalla:Facturas' }));
 vi.mock('../../../pages/almacen/Almacen.jsx', () => ({ default: () => 'pantalla:Almacen' }));
+vi.mock('../../../pages/botiquines/Botiquines.jsx', () => ({ default: () => 'pantalla:Botiquines' }));
+vi.mock('../../../pages/botiquines/BotiquinDetalle.jsx', () => ({ default: () => 'pantalla:BotiquinDetalle' }));
 vi.mock('../../../pages/reposicion/Reposicion.jsx', () => ({ default: () => 'pantalla:Reposicion' }));
 vi.mock('../../../pages/presupuestos/Presupuestos.jsx', () => ({ default: () => 'pantalla:Presupuestos' }));
 vi.mock('../../../pages/presupuestos/PresupuestoEditor.jsx', () => ({ default: () => 'pantalla:PresupuestoEditor' }));
@@ -93,6 +95,8 @@ const RUTAS = {
   '/presupuestos/nuevo': ADMIN,
   '/presupuestos/7': ADMIN,
   '/almacen': ADMIN,
+  '/botiquines': GESTION,
+  '/botiquines/1': GESTION,
   '/reposicion': GESTION,
   '/flota': ADMIN,
   '/admin': ['superadmin'],

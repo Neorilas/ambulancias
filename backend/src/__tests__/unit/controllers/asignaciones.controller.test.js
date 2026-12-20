@@ -1,6 +1,14 @@
 'use strict';
 
 const { query, transaction } = require('../../../config/database');
+const botiquinesSrv = require('../../../services/botiquines.service');
+
+// El solape de botiquines al mover horas (v68) tiene sus tests en
+// botiquines.service.test.js; aquí solo SI se llama y qué pasa con un 409.
+jest.mock('../../../services/botiquines.service', () => ({
+  ...jest.requireActual('../../../services/botiquines.service'),
+  botiquinOcupadoTrasMover: jest.fn().mockResolvedValue(null),
+}));
 
 jest.mock('../../../services/auditoria.service', () => ({
   logAudit: jest.fn(),
@@ -612,6 +620,19 @@ describe('asignaciones.controller', () => {
         await updateAsignacion(mockReq({ params: { id: '1' }, body, user: ADMIN }), res, mockNext());
         return res;
       };
+
+      it('mover la hora mira los botiquines de la ambulancia; si uno queda pisando otra, 409 y se deshace', async () => {
+        botiquinesSrv.botiquinOcupadoTrasMover.mockResolvedValueOnce('El botiquín «Carreras» ya va: En UVI-07 · TRB-2026-0130, 21/12 08:00–13:00');
+        const res = await editar({ fecha_inicio: FUTURA });
+        expect(botiquinesSrv.botiquinOcupadoTrasMover).toHaveBeenCalledWith(expect.anything(), [1]);
+        expect(res.status).toHaveBeenCalledWith(409);
+        expect(res._json.message).toMatch(/Carreras.*ya va/);
+      });
+
+      it('una edición sin cambio de horas no mira los botiquines', async () => {
+        await editar({ notas: 'otra cosa' });
+        expect(botiquinesSrv.botiquinOcupadoTrasMover).not.toHaveBeenCalled();
+      });
 
       it('una activa sin empezar vuelve sola al moverle el inicio al futuro', async () => {
         const res = await editar({ fecha_inicio: FUTURA });
@@ -1557,6 +1578,7 @@ describe('asignaciones.controller', () => {
         query.mockResolvedValueOnce([[]]); // bloqueo de la cadena de encadenados (v61)
         query.mockResolvedValueOnce([[{ id: 10, material: 'Se hace limpieza' }, { id: 11, material: null }]]); // tandas
         query.mockResolvedValueOnce([[{ id: 1, tanda_id: 11, lote_id: 30, nombre: 'ADRENALINA', caducidad: '2027-03-31', cantidad: 1 }]]);
+        query.mockResolvedValueOnce([[]]); // líneas de botiquín (v68)
         query.mockResolvedValueOnce([]); // UPDATE asignación
         query.mockResolvedValueOnce([]); // UPDATE km del vehículo
         mockGuardarRevision();
@@ -1577,6 +1599,29 @@ describe('asignaciones.controller', () => {
         }));
       });
 
+      it('con solo tandas de botiquín, el texto de la ambulancia queda «Sin gasto» y no hay gasto', async () => {
+        mockAsignacionCompleta({ estado: 'activa', fecha_fin: new Date(Date.now() - 3600000), num_tandas_gasto: 1 });
+        query.mockResolvedValueOnce([progresoCompletoRows()]);
+        mockProductosRevision();
+        query.mockResolvedValueOnce([[]]); // bloqueo de la cadena de encadenados (v61)
+        query.mockResolvedValueOnce([[{ id: 10, material: '3 gasas', botiquin_id: 4, botiquin_nombre: 'Carreras' }]]);
+        query.mockResolvedValueOnce([[]]); // medicación
+        query.mockResolvedValueOnce([[{ id: 1, tanda_id: 10, lote_id: 30, nombre: 'Gasas', caducidad: null, cantidad: 3 }]]);
+        query.mockResolvedValueOnce([]); // UPDATE asignación
+        query.mockResolvedValueOnce([]); // UPDATE km del vehículo
+        mockGuardarRevision();
+        mockAsignacionCompleta({ estado: 'finalizada' });
+
+        const res = mockRes();
+        await finalizarAsignacion(mockReq({
+          params: { id: '1' }, body: cuerpo({ gasto_revisado: true, material_usado: 'x' }), user: tec,
+        }), res, mockNext());
+        expect(res.status).toHaveBeenCalledWith(200);
+        const upd = query.mock.calls.find(([sql]) => sql.includes('UPDATE asignaciones_libres SET'));
+        expect(upd[1][2]).toBe('Sin gasto de material');
+        expect(upd[1][3]).toBe(0);
+      });
+
       it('si alguien apuntó una tanda justo antes del «No», 409 y no cierra', async () => {
         mockAsignacionCompleta({ estado: 'activa', fecha_fin: new Date(Date.now() - 3600000) });
         query.mockResolvedValueOnce([progresoCompletoRows()]);
@@ -1584,6 +1629,7 @@ describe('asignaciones.controller', () => {
         query.mockResolvedValueOnce([[]]); // bloqueo de la cadena
         query.mockResolvedValueOnce([[{ id: 12, material: 'gasas' }]]);
         query.mockResolvedValueOnce([[]]);
+        query.mockResolvedValueOnce([[]]); // líneas de botiquín (v68)
 
         const res = mockRes();
         await finalizarAsignacion(mockReq({

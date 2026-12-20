@@ -67,6 +67,7 @@ export const PERMISSIONS = {
   VER_INFORMES:         'ver_informes',
   VER_FACTURAS:         'ver_facturas',
   GESTIONAR_ALMACEN:    'gestionar_almacen',
+  GESTIONAR_BOTIQUINES: 'gestionar_botiquines',
   VER_MAPA_FLOTA:       'ver_mapa_flota',
   INICIO_EN_TRABAJOS:   'inicio_en_trabajos',
   VER_PANEL_GESTION:    'ver_panel_gestion',

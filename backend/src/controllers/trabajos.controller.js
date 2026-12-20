@@ -25,6 +25,7 @@ const { ahora, anioMesEnEspana, instanteEnEspana, instanteUtc } =
   require('../utils/fecha.utils');
 const estadoTrabajo                   = require('../services/estadoTrabajo.service');
 const avisos                          = require('../services/avisosAsignacion.service');
+const botiquinesSrv                   = require('../services/botiquines.service');
 const coordinadores                   = require('../services/coordinadores.service');
 const { FILTRO_PROPIOS, propios }     = require('../services/miembrosTrabajo.service');
 const revisionMaterial                 = require('../services/revisionMaterial.service');
@@ -211,6 +212,14 @@ async function leerAsignacionesDelTrabajo(id) {
      ORDER BY j.inicio, j.id`,
     [id]
   );
+  // Botiquines (v68). Una consulta al final; NO está en `ambulanciaAjena`.
+  const [filasBotiquines] = await query(
+    `SELECT ab.asignacion_id, b.id, b.nombre FROM asignacion_botiquines ab
+       JOIN botiquines b ON b.id = ab.botiquin_id
+       JOIN asignaciones_libres al ON al.id = ab.asignacion_id
+      WHERE al.trabajo_id = ? AND al.deleted_at IS NULL ORDER BY b.nombre`,
+    [id]
+  );
   const persona = ({ asignacion_id, rol, ...p }) => p;
   return asigs.map(({ revision_material_exenta, trabajo_tipo, revision_inicio, ...a }) => ({
     ...a,
@@ -235,6 +244,7 @@ async function leerAsignacionesDelTrabajo(id) {
       : progresoDe(fotos.filter(f => f.asignacion_id === a.id)),
     jornadas: (filasJornadas || []).filter(j => j.asignacion_id === a.id)
       .map(({ asignacion_id, cierre_auto, ...j }) => ({ ...j, cierre_auto: !!Number(cierre_auto) })),
+    botiquines: (filasBotiquines || []).filter(b => b.asignacion_id === a.id).map(({ id: bid, nombre }) => ({ id: bid, nombre })),
   }));
 }
 
@@ -1096,6 +1106,9 @@ async function createTrabajo(req, res, next) {
         vueltas.push(nuevaVueltaBase);
         raicesAtrasadas.push({ id: r.id, antes, despues: instanteUtc(nuevaVueltaBase) });
       }
+      // Botiquines (v68): retrasar la vuelta a base no puede dejar uno pisando otra asignación
+      const botOcupado = await botiquinesSrv.botiquinOcupadoTrasMover(conn, raicesAtrasadas.map(r => r.id));
+      if (botOcupado) throw new botiquinesSrv.BotiquinOcupado(botOcupado);
       const padreAtrasado = enc.tramos.size
         ? await atrasarFinPadre(conn, enc.padreId, finPadreAntes, [...vueltas, fecha_fin]) : null;
       await sincronizarEstadoTrabajo(conn, nuevoId);
@@ -1104,6 +1117,7 @@ async function createTrabajo(req, res, next) {
     }));
     } catch (err) {
       if (err instanceof FichajeRechazado) return error(res, err.message, err.status);
+      if (err instanceof botiquinesSrv.BotiquinOcupado) return error(res, err.message, 409);
       throw err;
     }
     auditarAtrasoEncadenado(req, atrasado, trabajoId);
@@ -1354,6 +1368,11 @@ async function updateTrabajo(req, res, next) {
             vueltas.push(fecha_fin);
             raicesAtrasadas.push({ id: r, antes, despues: instanteUtc(fecha_fin) });
           }
+          // Botiquines (v68): alargar no puede dejar uno pisando otra asignación
+          // (los tramos no llevan botiquines: van en su raíz)
+          const botOcupado = await botiquinesSrv.botiquinOcupadoTrasMover(conn,
+            [...movidas.filter(a => !a.tramo_de).map(a => a.id), ...raicesAtrasadas.map(r => r.id)]);
+          if (botOcupado) throw new botiquinesSrv.BotiquinOcupado(botOcupado);
           const padreAtrasado = raicesMovidas.length
             ? await atrasarFinPadre(conn, actual.trabajo_padre_id, finPadreAntes, [...vueltas, fecha_fin]) : null;
           atrasado = atrasadoEncadenado(raicesAtrasadas, padreAtrasado);
@@ -1501,6 +1520,7 @@ async function updateTrabajo(req, res, next) {
         return { id: m.id, nombre: a.vehiculo_alias || a.matricula || (a.solo_personal ? 'Solo personal' : `#${m.id}`) };
       }) }, 'Trabajo actualizado');
   } catch (err) {
+    if (err instanceof botiquinesSrv.BotiquinOcupado) return error(res, err.message, 409);
     next(err);
   }
 }

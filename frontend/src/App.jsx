@@ -40,6 +40,8 @@ const Reposicion = lazy(() => import('./pages/reposicion/Reposicion.jsx'));
 // (globIgnores de vite.config.js: `Presupuesto*-*.js` y `pdfPresupuesto-*.js`)
 const Presupuestos = lazy(() => import('./pages/presupuestos/Presupuestos.jsx'));
 const PresupuestoEditor = lazy(() => import('./pages/presupuestos/PresupuestoEditor.jsx'));
+const Botiquines = lazy(() => import('./pages/botiquines/Botiquines.jsx'));
+const BotiquinDetalle = lazy(() => import('./pages/botiquines/BotiquinDetalle.jsx'));
 
 /**
  * La portada: «Trabajos» para administración y «Mis trabajos» para los demás,
@@ -271,6 +273,25 @@ export default function App() {
                 element={
                   <ProtectedRoute requiredPermission={PERMISSIONS.GESTIONAR_ALMACEN}>
                     <Suspense fallback={<PageLoading />}><Almacen /></Suspense>
+                  </ProtectedRoute>
+                }
+              />
+
+              {/* Botiquines (v68): administradores y gestores (permiso
+                  `gestionar_botiquines`); el backend da 404 al resto. */}
+              <Route
+                path="/botiquines"
+                element={
+                  <ProtectedRoute requiredPermission={PERMISSIONS.GESTIONAR_BOTIQUINES}>
+                    <Suspense fallback={<PageLoading />}><Botiquines /></Suspense>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/botiquines/:id"
+                element={
+                  <ProtectedRoute requiredPermission={PERMISSIONS.GESTIONAR_BOTIQUINES}>
+                    <Suspense fallback={<PageLoading />}><BotiquinDetalle /></Suspense>
                   </ProtectedRoute>
                 }
               />

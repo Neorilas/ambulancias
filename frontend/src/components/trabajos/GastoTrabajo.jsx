@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { asignacionesService } from '../../services/asignaciones.service.js';
 import TandasGasto from '../asignaciones/TandasGasto.jsx';
 import {
-  totalMedicacion, totalPorMedicamento, textosJuntos, fechaCaducidad, horaTanda,
+  totalMedicacion, totalBotiquin, totalPorMedicamento, textosJuntos, fechaCaducidad, horaTanda,
 } from '../../utils/gastoServicio.js';
 
 /** Las ambulancias del trabajo cuyo gasto se pide: las que se ven enteras y ya han salido. */
@@ -40,6 +40,23 @@ function ChipsMedicacion({ lineas }) {
   );
 }
 
+/** Lo gastado de los botiquines (v68): el nombre del botiquín en cada chip. */
+function ChipsBotiquin({ lineas }) {
+  if (!lineas.length) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5" data-testid="chips-botiquin">
+      {lineas.map(l => (
+        // Clave botiquín + lote: el mismo lote puede estar en varios botiquines
+        <span key={`${l.botiquin_id}:${l.lote_id}`} className="text-xs bg-white border border-primary-200 rounded px-2 py-0.5">
+          <span className="font-medium text-primary-700">{l.botiquin_nombre}</span> · {l.nombre}
+          {l.caducidad !== undefined && <> · <span className="data">{fechaCaducidad(l.caducidad)}</span></>}
+          {' '}<span className="data font-medium">{l.cantidad}</span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Bloque «Material gastado» de una ambulancia en el trabajo, para el
  * coordinador y gestión: los textos de las tandas juntos, la medicación
@@ -51,6 +68,7 @@ export function GastoAmbulancia({ gasto, plegado = false }) {
   const tandas = gasto?.tandas || [];
   if (!tandas.length) return null;
   const med = totalMedicacion(tandas);
+  const bot = totalBotiquin(tandas);
   const ultima = tandas[tandas.length - 1];
   const textos = textosJuntos(tandas);
   return (
@@ -61,6 +79,7 @@ export function GastoAmbulancia({ gasto, plegado = false }) {
       </div>
       {!plegado && textos && <p className="text-sm text-neutral-800">{textos}</p>}
       {!plegado && <ChipsMedicacion lineas={med} />}
+      {!plegado && <ChipsBotiquin lineas={bot} />}
       {plegado && (
         <p className="text-xs text-neutral-600">
           {textos}{textos && ' · '}{med.length} medicamento{med.length === 1 ? '' : 's'}/sueros

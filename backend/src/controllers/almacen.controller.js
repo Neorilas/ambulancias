@@ -23,26 +23,22 @@ const { success, created, error, notFound, paginated } = require('../utils/respo
 const { ahora } = require('../utils/fecha.utils');
 const { logAudit } = require('../services/auditoria.service');
 const { escaparLike, texto, idOpcional, entero, caducidadValida } = require('../utils/validacion.utils');
+const { STOCK_LOTES, bloquearLote } = require('../services/material.service');
 
 const MAX = { nombre: 150, presentacion: 30, destino: 150, notas: 255 };
 const MAX_CANTIDAD = 100000;
 const TIPOS_PRODUCTO = ['producto', 'medicacion'];
 // Lo que se da de alta desde la pantalla. `ajuste` solo nace del recuento.
 const TIPOS_SALIDA = ['salida_ambulancia', 'salida_otros', 'descarte'];
-const TIPOS_MOVIMIENTO = ['entrada', ...TIPOS_SALIDA, 'ajuste'];
+// Los dos de botiquín solo nacen del traspaso (botiquines.controller): se
+// aceptan aquí para filtrar, nunca para dar de alta.
+const TIPOS_MOVIMIENTO = ['entrada', ...TIPOS_SALIDA, 'ajuste', 'salida_botiquin', 'devolucion_botiquin'];
 // Filtro de destino de las salidas en GET /movimientos. «Enfermería» no es un
 // tipo: es una `salida_otros` cuyo destino escrito a mano la nombra
 // («Botiquín enfermería»…). La colación (utf8mb4_unicode_ci) ya no distingue
 // mayúsculas ni tildes, y «enfermer» casa con enfermería y enfermero/a.
-const DESTINOS_SALIDA = ['ambulancia', 'enfermeria', 'otros'];
+const DESTINOS_SALIDA = ['ambulancia', 'enfermeria', 'otros', 'botiquin'];
 const ES_ENFERMERIA = "COALESCE(m.destino, '') LIKE '%enfermer%'";
-
-// Stock por lote. Un lote sin movimientos (recién creado y vaciado por un
-// error de alta) da 0, no NULL.
-const STOCK_LOTES = `SELECT l.id, l.producto_id, l.caducidad, COALESCE(SUM(m.cantidad), 0) AS stock
-                       FROM material_lotes l
-                       LEFT JOIN material_movimientos m ON m.lote_id = l.id
-                      GROUP BY l.id, l.producto_id, l.caducidad`;
 
 /**
  * Columnas del catálogo con su stock. `proxima_caducidad` es la del lote con
@@ -279,22 +275,6 @@ async function updateLote(req, res, next) {
   } catch (err) {
     next(err);
   }
-}
-
-/** Stock del lote bloqueándolo hasta el fin de la transacción. null si no existe. */
-async function bloquearLote(conn, loteId) {
-  const [lotes] = await conn.query(
-    `SELECT l.id, l.producto_id, DATE_FORMAT(l.caducidad, '%Y-%m-%d') AS caducidad, p.nombre, p.activo
-       FROM material_lotes l JOIN material_productos p ON p.id = l.producto_id
-      WHERE l.id = ? FOR UPDATE`,
-    [loteId]
-  );
-  if (!lotes[0]) return null;
-  const [suma] = await conn.query(
-    'SELECT COALESCE(SUM(cantidad), 0) AS stock FROM material_movimientos WHERE lote_id = ?',
-    [loteId]
-  );
-  return { ...lotes[0], stock: Number(suma[0].stock) };
 }
 
 /**
@@ -606,9 +586,10 @@ async function listMovimientos(req, res, next) {
     if (vehiculo && destino && destino !== 'ambulancia') return error(res, 'La ambulancia solo vale con «A ambulancia»', 400);
 
     if (destino === 'ambulancia') where.push("m.tipo = 'salida_ambulancia'");
+    else if (destino === 'botiquin') where.push("m.tipo = 'salida_botiquin'");
     else if (destino === 'enfermeria') where.push(`m.tipo = 'salida_otros' AND ${ES_ENFERMERIA}`);
     else if (destino === 'otros') where.push(`m.tipo = 'salida_otros' AND NOT (${ES_ENFERMERIA})`);
-    else if (tipo === 'salida') where.push(`m.tipo IN ('salida_ambulancia', 'salida_otros')`);
+    else if (tipo === 'salida') where.push(`m.tipo IN ('salida_ambulancia', 'salida_otros', 'salida_botiquin')`);
     else if (tipo) { where.push('m.tipo = ?'); params.push(tipo); }
     if (vehiculo) { where.push('m.vehicle_id = ?'); params.push(vehiculo); }
     // Sin cláusula ESCAPE: la de MySQL por defecto ya es «\».
@@ -623,7 +604,7 @@ async function listMovimientos(req, res, next) {
       `SELECT m.id, m.tipo, m.cantidad, m.destino, m.notas, m.fecha,
               m.lote_id, DATE_FORMAT(l.caducidad, '%Y-%m-%d') AS caducidad,
               p.id AS producto_id, p.nombre AS producto, p.presentacion,
-              m.vehicle_id, v.alias AS vehiculo_alias,
+              m.vehicle_id, v.alias AS vehiculo_alias, b.nombre AS botiquin_nombre,
               SUBSTRING_INDEX(v.matricula, '__del_', 1) AS vehiculo_matricula,
               COALESCE(NULLIF(TRIM(CONCAT(COALESCE(u.nombre, ''), ' ', COALESCE(u.apellidos, ''))), ''), m.usuario_origen) AS usuario,
               (m.codigo_origen IS NOT NULL) AS importado
@@ -631,6 +612,7 @@ async function listMovimientos(req, res, next) {
          JOIN material_lotes l ON l.id = m.lote_id
          JOIN material_productos p ON p.id = l.producto_id
          LEFT JOIN vehicles v ON v.id = m.vehicle_id
+         LEFT JOIN botiquines b ON b.id = m.botiquin_id
          LEFT JOIN users u ON u.id = m.user_id
         ${condicion}
         ORDER BY m.fecha DESC, m.id DESC

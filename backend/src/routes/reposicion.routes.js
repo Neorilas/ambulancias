@@ -27,6 +27,11 @@ router.get('/faltas', ctrl.listFaltas);
 router.post('/faltas/:id/repuesto', ctrl.marcarFaltaRepuesta);
 router.post('/faltas/:id/descartado', ctrl.descartarFalta);
 router.delete('/faltas/:id/repuesto', ctrl.desmarcarFaltaRepuesta);
+// Gasto de los botiquines (v68): antes que /:id/repuesto
+router.get('/botiquines', ctrl.listBotiquines);
+router.post('/botiquines/:id/repuesto', ctrl.marcarBotiquinRepuesto);
+router.post('/botiquines/:id/descartado', ctrl.descartarBotiquin);
+router.delete('/botiquines/:id/repuesto', ctrl.desmarcarBotiquinRepuesto);
 router.post('/:id/repuesto', ctrl.marcarRepuesto);
 router.post('/:id/descartado', ctrl.descartar);
 router.delete('/:id/repuesto', ctrl.desmarcarRepuesto);
