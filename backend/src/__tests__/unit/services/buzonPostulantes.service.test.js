@@ -324,6 +324,46 @@ describe('buzonPostulantes.service', () => {
     expect(log).not.toContain('ana@');
   });
 
+  it('un fallo de la BD o de la conexión corta la pasada SIN avanzar el UID: ese CV se reintenta', async () => {
+    mockCliente.search.mockResolvedValue([5, 6, 7]);
+    mockCliente.fetch.mockReturnValue(iterable([meta(5), meta(6), meta(7)]));
+    mockCliente.fetchOne
+      .mockResolvedValueOnce({ source: eml({ id: '<a@x>' }) })
+      .mockRejectedValueOnce(Object.assign(new Error('Deadlock'), { code: 'ER_LOCK_DEADLOCK' }))
+      .mockResolvedValueOnce({ source: eml({ id: '<c@x>' }) });
+    const r = await buzon.revisarBuzon();
+    expect(r).toMatchObject({ ok: false, importados: 1 });
+    expect(bd.fila.ultimo_uid).toBe(5);
+  });
+
+  it('esFalloDeInfraestructura: conexión y bloqueos sí; errores de datos de un correo, no', () => {
+    for (const code of ['ECONNRESET', 'PROTOCOL_CONNECTION_LOST', 'ER_LOCK_WAIT_TIMEOUT', 'ETIMEDOUT']) {
+      expect(buzon.esFalloDeInfraestructura({ code })).toBe(true);
+    }
+    for (const code of ['ER_DATA_TOO_LONG', 'ER_TRUNCATED_WRONG_VALUE', undefined]) {
+      expect(buzon.esFalloDeInfraestructura({ code })).toBe(false);
+    }
+  });
+
+  it('la retención cuenta desde la llegada al servidor (INTERNALDATE), no desde el «Date:» del remitente', async () => {
+    mockCliente.search.mockResolvedValue([5]);
+    mockCliente.fetch.mockReturnValue(iterable([meta(5, { internalDate: new Date('2026-12-15T08:00:00Z') })]));
+    mockCliente.fetchOne.mockResolvedValue({ source: eml({ extra: '' }) });
+    await buzon.revisarBuzon();
+    expect(bd.inserts[0][9]).toEqual(new Date('2026-12-15T08:00:00Z'));
+  });
+
+  it('un «Date:» en el futuro sin INTERNALDATE se queda en ahora (si no, no se anonimizaría nunca)', async () => {
+    const futuro = Buffer.from(eml().toString().replace('Date: Mon, 14 Dec 2026 10:00:00 +0000', 'Date: Fri, 1 Jan 2099 10:00:00 +0000'));
+    mockCliente.search.mockResolvedValue([5]);
+    mockCliente.fetch.mockReturnValue(iterable([meta(5, { envelope: { from: [{ address: 'ana@ejemplo.test' }], subject: 'x', date: new Date('2099-01-01T10:00:00Z') } })]));
+    mockCliente.fetchOne.mockResolvedValue({ source: futuro });
+    const antes = Date.now();
+    await buzon.revisarBuzon();
+    expect(bd.inserts[0][9].getTime()).toBeLessThanOrEqual(Date.now());
+    expect(bd.inserts[0][9].getTime()).toBeGreaterThanOrEqual(antes - 1000);
+  });
+
   it('respeta el límite de 50 por pasada y deja el resto para la siguiente', async () => {
     const todos = Array.from({ length: 70 }, (_, i) => i + 1);
     mockCliente.search.mockResolvedValue(todos);

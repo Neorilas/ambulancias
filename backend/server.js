@@ -362,7 +362,7 @@ async function startServer() {
       : 'Buzón de facturas: apagado (FACTURAS_BUZON_ACTIVO no es 1)');
   }
 
-  // Postulantes (§2.15). La anonimización a los 9 meses corre SIEMPRE (aunque
+  // Postulantes (§2.16). La anonimización a los 9 meses corre SIEMPRE (aunque
   // el buzón esté apagado), al arrancar y cada 6 h. Alcanza a todos.
   const postulantes = require('./src/services/postulantes.service');
   const pasadaAnonimizarPostulantes = programable('anonimizacion_postulantes', () => postulantes.anonimizarVencidos(ahora()));

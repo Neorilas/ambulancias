@@ -1942,7 +1942,16 @@ aunque su UID sea menor que N), de menor a mayor y con tope de 50 por pasada.
 Si cambia UIDVALIDITY se vuelve a 0 y se avisa en el log; los ya importados no
 se duplican porque `message_id_hash` es UNIQUE (SHA-256 del Message-ID; sin él,
 de fecha|remitente|asunto|tamaño). Cada correo avanza el UID, **también si
-falla**: si no, uno malo bloquearía a todos los de detrás.
+falla por sí mismo** (parseo, datos): si no, uno malo bloquearía a todos los de
+detrás. **Pero un fallo de conexión o de bloqueo de la BD** (`ECONN*`,
+`PROTOCOL_*`, `ER_LOCK_*`…, `esFalloDeInfraestructura`) **corta la pasada sin
+avanzar**: si avanzara, ese CV no se volvería a leer nunca (`uid > ultimo`).
+
+**Fecha de recepción = INTERNALDATE.** `recibido_at`, del que cuenta la
+retención de 9 meses, es la llegada al servidor IMAP (`internalDate`), no el
+`Date:` del correo, que lo pone el remitente (2099 = no se anonimizaría nunca;
+2010 = se borraría al llegar). Sin INTERNALDATE, el `Date:` pero nunca en el
+futuro.
 
 **Qué entra y qué no.** Primero solo sobre, tamaño y 4 cabeceras
 (`auto-submitted`, `list-id`, `list-unsubscribe`, `precedence`): lo automático
@@ -2003,10 +2012,16 @@ Postulante y adjuntos van en **una transacción**.
   una corrección con valor.
 - **Texto del CV: `services/textoCv.service.js`.** PDF: `textoDePdf` de
   `lectorFacturas.service.js` (unpdf, ahora con `{paginas, timeoutMs}`; aquí 3
-  páginas y 10 s). Un PDF escaneado no tiene texto: sin OCR, se queda con el
+  páginas y 10 s) **en un `worker_thread`** (`textoCvPdf.worker.js`, tope de 256 MB
+  y se mata a los 12 s): los CV los manda cualquiera y pdf.js en Node corre en el
+  hilo principal, donde un `setTimeout` no salta si el hilo está ocupado; un PDF
+  hostil congelaría la API (revisión del 2026-12-20). En Jest se lee en el mismo
+  hilo (unpdf está mockeado y el mock no llega a un worker). Un PDF escaneado no tiene texto: sin OCR, se queda con el
   correo. **DOCX sin dependencia**: es un ZIP; se lee el directorio central a
-  mano, se infla con `zlib.inflateRawSync` (tope 10 MB descomprimido contra ZIP
-  bomba; ZIP64 se ignora) `word/document.xml` y las cabeceras `word/header*.xml`
+  mano, se infla con `zlib.inflateRawSync` con un **presupuesto TOTAL de 10 MB
+  inflados** (no por entrada: un ZIP con 2000 entradas que apuntan al mismo
+  bloque son 20 GB y un OOM que ni `uncaughtException` captura), cada nombre una
+  sola vez y como mucho 1 cuerpo + 3 cabeceras antes de inflar; ZIP64 se ignora `word/document.xml` y las cabeceras `word/header*.xml`
   (cabeceras primero: muchas plantillas ponen ahí el nombre) y se sacan los
   `<w:t>`. Se prefirió a `mammoth` porque solo hace falta texto plano y mammoth
   arrastra jszip y otras dependencias sin necesidad. **DOC** (binario antiguo):

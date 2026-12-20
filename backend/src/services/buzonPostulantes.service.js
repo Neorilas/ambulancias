@@ -105,7 +105,15 @@ async function importarCorreo(source, ctx = {}) {
   const asunto = recortar(correo?.subject ?? ctx.sobre?.subject, 255);
   // Solo el texto: mailparser lo saca del HTML si el correo no trae parte de texto.
   const cuerpo = correo ? recortar(correo.text, MAX_CUERPO) : null;
-  const recibido = [correo?.date, ctx.sobre?.date].find(d => d instanceof Date && !Number.isNaN(d.getTime())) || ahora();
+  // La retención (9 meses) cuenta desde aquí, así que NO vale el `Date:` del
+  // correo, que pone el remitente (2099 = nunca se anonimiza; 2010 = se borra
+  // al llegar): manda la fecha de llegada al servidor (INTERNALDATE) y, si no
+  // la hay, la del correo pero nunca en el futuro.
+  const valida = (d) => d instanceof Date && !Number.isNaN(d.getTime());
+  const fechaCorreo = [correo?.date, ctx.sobre?.date].find(valida);
+  const ahoraYa = ahora();
+  const recibido = valida(ctx.llegada) ? new Date(Math.min(ctx.llegada.getTime(), ahoraYa.getTime()))
+    : fechaCorreo ? new Date(Math.min(fechaCorreo.getTime(), ahoraYa.getTime())) : ahoraYa;
   const telefonoCorreo = telefonoDe(`${asunto || ''}\n${cuerpo || ''}`);
   const hash = hashMessageId(
     correo?.messageId ?? ctx.sobre?.messageId,
@@ -163,6 +171,18 @@ async function importarCorreo(source, ctx = {}) {
 }
 
 // ── La pasada ────────────────────────────────────────────────────────────────
+
+/**
+ * ¿Error de la BD o de la red que se arregla solo reintentando (conexión,
+ * bloqueos), y no del propio correo? Solo estos cortan la pasada: un error de
+ * datos de un correo concreto (ER_DATA_TOO_LONG…) lo bloquearía cada día.
+ */
+const REINTENTABLES = new Set(['ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT', 'ER_CON_COUNT_ERROR',
+  'ER_SERVER_SHUTDOWN', 'ER_QUERY_INTERRUPTED', 'ER_CLIENT_INTERACTION_TIMEOUT']);
+function esFalloDeInfraestructura(err) {
+  const c = String(err?.code || '');
+  return REINTENTABLES.has(c) || /^(ECONN|EPIPE|ETIMEDOUT|EHOSTUNREACH|ENOTFOUND|PROTOCOL_)/.test(c);
+}
 
 let enCurso = null;
 let ultima = null;   // el resumen de la última pasada de ESTE proceso
@@ -249,7 +269,7 @@ async function pasada() {
       // pedir nada más: imapflow no admite otro comando dentro del bucle.
       const meta = new Map();
       for await (const m of cliente.fetch(uids, {
-        envelope: true, size: true,
+        envelope: true, size: true, internalDate: true,
         headers: ['auto-submitted', 'list-id', 'list-unsubscribe', 'precedence'],
       }, { uid: true })) {
         meta.set(m.uid, m);
@@ -269,22 +289,28 @@ async function pasada() {
                 date: m.envelope?.date ? new Date(m.envelope.date) : undefined,
                 messageId: m.envelope?.messageId,
               };
+              const llegada = m.internalDate ? new Date(m.internalDate) : undefined;
               let r;
               if (Number(m.size) > c.maxCorreoBytes) {
                 res.grandes++;
-                r = await importarCorreo(null, { uid, uidvalidity, sobre, size: m.size, aviso: 'correo_demasiado_grande' });
+                r = await importarCorreo(null, { uid, uidvalidity, sobre, llegada, size: m.size, aviso: 'correo_demasiado_grande' });
               } else {
                 const completo = await cliente.fetchOne(uid, { source: true }, { uid: true });
                 if (!completo?.source) { res.descartados++; r = null; }
-                else r = await importarCorreo(completo.source, { uid, uidvalidity, sobre, size: m.size });
+                else r = await importarCorreo(completo.source, { uid, uidvalidity, sobre, llegada, size: m.size });
               }
               if (r?.resultado === 'importado') res.importados++;
               else if (r?.resultado === 'ya_estaba') res.ya_estaban++;
             }
           }
         } catch (err) {
-          // Un correo que falla (parseo, BD) no puede bloquear los de detrás:
-          // se cuenta, se registra sin datos personales y se AVANZA el UID.
+          // Un fallo de la BD o de la conexión (deadlock, conexión caída…) no es
+          // culpa del correo: se corta la pasada SIN avanzar el UID, y se
+          // reintenta en la siguiente. Si se avanzara, ese CV no volvería a
+          // leerse nunca (las búsquedas son `uid > ultimo`).
+          if (esFalloDeInfraestructura(err)) throw err;
+          // Un correo que falla por sí mismo (parseo) no puede bloquear los de
+          // detrás: se cuenta, se registra sin datos personales y se AVANZA.
           res.errores++;
           logger.error(`Buzón de postulantes: no se pudo importar el uid ${uid}: ${err.code || 'error'}`);
         }
@@ -353,6 +379,6 @@ async function estado() {
 }
 
 module.exports = {
-  revisarBuzon, estado, configurado, config, horaDeLectura, toca, ultimaPasadaAt, importarCorreo,
+  revisarBuzon, estado, configurado, config, horaDeLectura, toca, ultimaPasadaAt, importarCorreo, esFalloDeInfraestructura,
   _reiniciar: () => { enCurso = null; ultima = null; },
 };

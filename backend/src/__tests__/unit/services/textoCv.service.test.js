@@ -81,6 +81,51 @@ describe('textoCv.service: DOCX', () => {
   });
 });
 
+/** Un ZIP con UNA entrada local y `n` entradas centrales que apuntan a ella con `nombres(i)`. */
+function zipRepetido(contenido, n, nombres) {
+  const raw = Buffer.from(contenido, 'utf8');
+  const datos = zlib.deflateRawSync(raw);
+  const n0 = Buffer.from('word/document.xml');
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(8, 8);
+  local.writeUInt32LE(datos.length, 18); local.writeUInt32LE(raw.length, 22); local.writeUInt16LE(n0.length, 26);
+  const centrales = [];
+  for (let i = 0; i < n; i++) {
+    const nb = Buffer.from(nombres(i));
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(8, 10);
+    c.writeUInt32LE(datos.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(nb.length, 28);
+    c.writeUInt32LE(0, 42);
+    centrales.push(c, nb);
+  }
+  const dir = Buffer.concat(centrales);
+  const offset = 30 + n0.length + datos.length;
+  const fin = Buffer.alloc(22);
+  fin.writeUInt32LE(0x06054b50, 0); fin.writeUInt16LE(n, 8); fin.writeUInt16LE(n, 10);
+  fin.writeUInt32LE(dir.length, 12); fin.writeUInt32LE(offset, 16);
+  return Buffer.concat([local, n0, datos, dir, fin]);
+}
+
+describe('textoCv.service: DOCX hostil', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('mil entradas que apuntan al mismo bloque de 9 MB: como mucho 1 cuerpo + 3 cabeceras y 10 MB inflados EN TOTAL', () => {
+    const espia = jest.spyOn(zlib, 'inflateRawSync');
+    const docx = zipRepetido('a'.repeat(9 * 1024 * 1024), 1000, (i) => (i % 2 ? `word/header${i}.xml` : 'word/document.xml'));
+    expect(textoDeDocx(docx)).toBe('');
+    expect(espia.mock.calls.length).toBeLessThanOrEqual(4);
+    const inflado = espia.mock.results.reduce((s, r) => s + (r.type === 'return' ? r.value.length : 0), 0);
+    expect(inflado).toBeLessThanOrEqual(10 * 1024 * 1024);
+  });
+
+  it('el mismo nombre repetido se lee una sola vez', () => {
+    const espia = jest.spyOn(zlib, 'inflateRawSync');
+    const docx = zipRepetido(documento(parrafo('Uno')), 50, () => 'word/document.xml');
+    expect(textoDeDocx(docx)).toBe('Uno\n');
+    expect(espia).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('textoCv.service: textoDeAdjunto', () => {
   beforeEach(() => {
     getDocumentProxy.mockReset();
