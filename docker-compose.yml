@@ -144,6 +144,19 @@ services:
       FACTURAS_BUZON_DIAS:      ${FACTURAS_BUZON_DIAS:-45}
       FACTURAS_BUZON_MINUTOS:   ${FACTURAS_BUZON_MINUTOS:-60}
 
+      # ── Buzón de RRHH (postulantes, MAPA_CODIGO.md §2.15) ───────────────────
+      # Sin estar aquí el .env NO llega al contenedor. Usuario y contraseña, en
+      # el .env del servidor (el repo es público): nunca como valor por defecto.
+      POSTULANTES_IMAP_HOST:       ${POSTULANTES_IMAP_HOST:-imap.servidor-correo.net}
+      POSTULANTES_IMAP_PORT:       ${POSTULANTES_IMAP_PORT:-993}
+      POSTULANTES_IMAP_USUARIO:    ${POSTULANTES_IMAP_USUARIO:-}
+      POSTULANTES_IMAP_CONTRASENA: ${POSTULANTES_IMAP_CONTRASENA:-}
+      POSTULANTES_IMAP_CARPETA:    ${POSTULANTES_IMAP_CARPETA:-INBOX}
+      POSTULANTES_BUZON_ACTIVO:    ${POSTULANTES_BUZON_ACTIVO:-0}
+      POSTULANTES_BUZON_HORA:      ${POSTULANTES_BUZON_HORA:-7}
+      POSTULANTES_IMPORTAR_DESDE:  ${POSTULANTES_IMPORTAR_DESDE:-}
+      POSTULANTES_MAX_ADJUNTO_MB:  ${POSTULANTES_MAX_ADJUNTO_MB:-10}
+
       # ── Uploads ─────────────────────────────────────────────────────────────
       UPLOADS_DIR: ./uploads
       MAX_FILE_SIZE_MB: 10           # solo PDF de facturas; las fotos usan FOTO_* (3 MB, 3200 px, 5 Mpx por defecto)

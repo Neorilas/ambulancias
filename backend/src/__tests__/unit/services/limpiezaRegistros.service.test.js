@@ -70,8 +70,8 @@ describe('limpiezaRegistros.service', () => {
     query.mockResolvedValue([{ affectedRows: 0 }]);
     await lr.purgarRegistros(AHORA);
     const [sql, params] = query.mock.calls[0];
-    expect(sql).toMatch(/AND action NOT IN \(\?, \?, \?\)/);
-    expect(params.slice(1)).toEqual(['purga_retencion', 'purga_registros', 'anonimizar_usuario']);
+    expect(sql).toMatch(/AND action NOT IN \(\?, \?, \?, \?, \?\)/);
+    expect(params.slice(1)).toEqual(['purga_retencion', 'purga_registros', 'anonimizar_usuario', 'anonimizar_postulantes', 'anonimizar_postulante']);
   });
 
   it('repite por tandas, y si borra algo lo deja en la auditoría con los recuentos', async () => {

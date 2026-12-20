@@ -63,11 +63,11 @@ describe('Sidebar: menú por rol', () => {
   });
 
   const ADMINISTRACION = ['Dashboard', 'Mis trabajos', 'Chat', 'Vehículos', 'Trabajos', 'Mapa de flota',
-    'Usuarios', 'Alertas', 'Informes', 'Facturas', 'Almacén', 'Botiquines', 'Reposición'];
+    'Usuarios', 'Alertas', 'Informes', 'Facturas', 'Postulantes', 'Almacén', 'Botiquines', 'Reposición'];
 
   it.each([
     [['superadmin'], ['Dashboard', 'Mis trabajos', 'Chat', 'Mis asignaciones', 'Vehículos', 'Asignaciones',
-      'Trabajos', 'Mapa de flota', 'Usuarios', 'Alertas', 'Informes', 'Facturas', 'Almacén', 'Botiquines', 'Reposición', 'Superadmin']],
+      'Trabajos', 'Mapa de flota', 'Usuarios', 'Alertas', 'Informes', 'Facturas', 'Postulantes', 'Almacén', 'Botiquines', 'Reposición', 'Superadmin']],
     [['administrador'], ADMINISTRACION],
     [['administrador', 'tecnico'], ADMINISTRACION],
     [['gestor'], ['Dashboard', 'Mis trabajos', 'Chat', 'Vehículos', 'Trabajos', 'Usuarios', 'Botiquines', 'Reposición']],
