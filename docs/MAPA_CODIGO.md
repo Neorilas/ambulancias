@@ -2396,6 +2396,12 @@ el resto, que solo ve «Mis trabajos» y «Chat»); cada entrada se decide por
 rol/permiso (§7). Quien añada una entrada, que la ponga en la rama que toque y
 añada su fila a la tabla «menú por rol» de
 `__tests__/component/components/Sidebar.test.jsx`.
+Grupos de la rama de gestión (desde v17.3.0): Operación, Flota, **Oficina**
+(Presupuestos, Postulantes, Informes, Facturas), **Almacén** (Almacén,
+Botiquines, Reposición) y **Administración** (Usuarios, Alertas, Superadmin).
+Una pantalla nueva de oficina o de material va a su grupo, no a
+Administración; el reparto lo fija el test «grupos Oficina, Almacén y
+Administración» del mismo fichero.
 
 ### 3.3 Página → servicios que usa → endpoint
 

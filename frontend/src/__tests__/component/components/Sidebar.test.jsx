@@ -63,14 +63,14 @@ describe('Sidebar: menú por rol', () => {
   });
 
   const ADMINISTRACION = ['Dashboard', 'Mis trabajos', 'Chat', 'Vehículos', 'Trabajos', 'Mapa de flota',
-    'Usuarios', 'Alertas', 'Informes', 'Facturas', 'Presupuestos', 'Postulantes', 'Almacén', 'Botiquines', 'Reposición'];
+    'Presupuestos', 'Postulantes', 'Informes', 'Facturas', 'Almacén', 'Botiquines', 'Reposición', 'Usuarios', 'Alertas'];
 
   it.each([
     [['superadmin'], ['Dashboard', 'Mis trabajos', 'Chat', 'Mis asignaciones', 'Vehículos', 'Asignaciones',
-      'Trabajos', 'Mapa de flota', 'Usuarios', 'Alertas', 'Informes', 'Facturas', 'Presupuestos', 'Postulantes', 'Almacén', 'Botiquines', 'Reposición', 'Superadmin']],
+      'Trabajos', 'Mapa de flota', 'Presupuestos', 'Postulantes', 'Informes', 'Facturas', 'Almacén', 'Botiquines', 'Reposición', 'Usuarios', 'Alertas', 'Superadmin']],
     [['administrador'], ADMINISTRACION],
     [['administrador', 'tecnico'], ADMINISTRACION],
-    [['gestor'], ['Dashboard', 'Mis trabajos', 'Chat', 'Vehículos', 'Trabajos', 'Usuarios', 'Botiquines', 'Reposición']],
+    [['gestor'], ['Dashboard', 'Mis trabajos', 'Chat', 'Vehículos', 'Trabajos', 'Botiquines', 'Reposición', 'Usuarios']],
     [['tecnico'], ['Mis trabajos', 'Chat']],
     [[], ['Mis trabajos', 'Chat']],
     // un rol creado desde la app, sin permisos: nada de gestión
@@ -223,5 +223,26 @@ describe('Sidebar: «Almacén» con los avisos de medicación', () => {
     estado.roles = ['tecnico'];
     pintar();
     expect(avisosMedicacionService.avisos).not.toHaveBeenCalled();
+  });
+});
+
+describe('Sidebar: grupos Oficina, Almacén y Administración', () => {
+  beforeEach(() => {
+    estado.features = ['menu_chat'];
+    reposicionService.pendientes.mockResolvedValue(0);
+    chatService.noLeidos.mockResolvedValue(0);
+    avisosMedicacionService.avisos.mockResolvedValue({ caducados: 0, pendientes_reponer: 0 });
+  });
+
+  it('el superadmin ve cada entrada bajo su título', () => {
+    estado.roles = ['superadmin'];
+    pintar();
+    const titulos = [...document.querySelectorAll('nav p.micro')].map(p => p.textContent);
+    expect(titulos).toEqual(['Operación', 'Flota', 'Oficina', 'Almacén', 'Administración']);
+    const grupo = t => [...[...document.querySelectorAll('nav > div')]
+      .find(d => d.querySelector('p.micro')?.textContent === t).querySelectorAll('a')].map(a => a.textContent);
+    expect(grupo('Oficina')).toEqual(['Presupuestos', 'Postulantes', 'Informes', 'Facturas']);
+    expect(grupo('Almacén')).toEqual(['Almacén', 'Botiquines', 'Reposición']);
+    expect(grupo('Administración')).toEqual(['Usuarios', 'Alertas', 'Superadmin']);
   });
 });
