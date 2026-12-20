@@ -75,12 +75,27 @@ export const PERMISSIONS = {
   CHAT_ADMINISTRACION:  'chat_administracion',
   REVISAR_FIN_EVENTO:   'revisar_fin_evento',
   TRABAJO_DE_CAMPO:     'trabajo_de_campo',
+  // v69: presupuestos y clientes (solo administrador; el superadmin por código)
+  GESTIONAR_PRESUPUESTOS: 'gestionar_presupuestos',
   // v71: los CV del buzón de RRHH
   VER_POSTULANTES:      'ver_postulantes',
 };
 
 // Permisos que NO hacen «de mando» (espejo del backend, config/constants.js)
 export const PERMISOS_SIN_MANDO = ['trabajo_de_campo'];
+
+// ---- Presupuestos (v69, MAPA_CODIGO.md §2.17). Espejo del backend ----
+// 'caducado' no se guarda: es `enviado` con `valido_hasta` pasada.
+export const PRESUPUESTO_ESTADOS = ['borrador', 'enviado', 'aceptado', 'rechazado'];
+export const PRESUPUESTO_ESTADO_LABELS = {
+  borrador: 'Borrador', enviado: 'Enviado', aceptado: 'Aceptado', rechazado: 'Rechazado', caducado: 'Caducado',
+};
+export const PRESUPUESTO_PREFIJO = 'PR';
+export const PRESUPUESTO_VALIDEZ_DIAS = 7;
+export const PRESUPUESTO_MAX_LINEAS = 50;
+export const PRESUPUESTO_NUMERO_MAX = 999999;
+export const PRESUPUESTO_RETENCION_MESES = 2;
+export const TIPOS_DOCUMENTO_CLIENTE = ['cif', 'dni'];
 
 export const TRABAJO_ESTADOS = {
   // Entra a semanas vista, aún sin ambulancia o sin coordinador (v41). Pasa a

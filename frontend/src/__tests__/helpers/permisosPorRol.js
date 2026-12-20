@@ -3,7 +3,7 @@
 // (si alguien toca uno y no el otro, los tests de matriz lo cantan).
 const V4 = ['manage_vehicles', 'manage_users', 'manage_trabajos', 'view_all_trabajos', 'manage_incidencias'];
 const SOLO_ADMIN = ['administrar_usuarios', 'borrar_registros', 'ver_alertas', 'ver_informes', 'ver_facturas',
-  'gestionar_almacen', 'ver_mapa_flota', 'inicio_en_trabajos', 'ver_postulantes'];
+  'gestionar_almacen', 'ver_mapa_flota', 'inicio_en_trabajos', 'gestionar_presupuestos', 'ver_postulantes'];
 const GESTION = ['ver_panel_gestion', 'reponer_material', 'chat_administracion', 'revisar_fin_evento', 'gestionar_botiquines'];
 
 export const PERMISOS_POR_ROL = {
