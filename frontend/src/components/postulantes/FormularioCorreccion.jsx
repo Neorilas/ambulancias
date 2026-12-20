@@ -3,11 +3,13 @@
  * «Este dato está mal»: el formulario corto de la ficha (MAPA_CODIGO.md
  * §2.16). Campo ya elegido, valor correcto opcional y motivo obligatorio. Lo
  * que se apunta es el registro con el que se ajustan las reglas de extracción
- * de `postulantes.utils.js`; la app no aprende sola.
+ * de `extraccionCv.utils.js`; la app no aprende sola. El perfil se elige de
+ * una lista (o «Sin clasificar»); el carnet se escribe («B, C1», «no»).
  */
 
 import React, { useState } from 'react';
-import { CAMPO_CORRECCION_LABELS } from '../../utils/postulantes.js';
+import { CAMPO_CORRECCION_LABELS, FILTRO_SIN_PERFIL } from '../../utils/postulantes.js';
+import { POSTULANTE_PERFILES, POSTULANTE_PERFIL_LABELS } from '../../utils/constants.js';
 
 export default function FormularioCorreccion({ campo, valorActual, guardando, onGuardar, onCancelar }) {
   const [correcto, setCorrecto] = useState('');
@@ -27,9 +29,23 @@ export default function FormularioCorreccion({ campo, valorActual, guardando, on
       {campo !== 'otro' && (
         <p className="text-neutral-600">La app sacó: <span className="font-mono break-all">{valorActual || '(vacío)'}</span></p>
       )}
-      {campo !== 'otro' && (
+      {campo === 'perfil' && (
         <label className="block">
-          <span className="text-neutral-600">Valor correcto (opcional; si lo pones, se corrige en la ficha)</span>
+          <span className="text-neutral-600">Perfil correcto (opcional; si lo eliges, se corrige en la ficha)</span>
+          <select className="input" value={correcto} onChange={e => setCorrecto(e.target.value)}>
+            <option value="">—</option>
+            {POSTULANTE_PERFILES.map(pf => <option key={pf} value={pf}>{POSTULANTE_PERFIL_LABELS[pf]}</option>)}
+            <option value={FILTRO_SIN_PERFIL}>Sin clasificar</option>
+          </select>
+        </label>
+      )}
+      {campo !== 'otro' && campo !== 'perfil' && (
+        <label className="block">
+          <span className="text-neutral-600">
+            {campo === 'carnet'
+              ? 'Carnet correcto (opcional): los tipos, como «B, C1» o «B+E, BTP», o «no» si no tiene'
+              : 'Valor correcto (opcional; si lo pones, se corrige en la ficha)'}
+          </span>
           <input className="input" maxLength={255} value={correcto} onChange={e => setCorrecto(e.target.value)} />
         </label>
       )}

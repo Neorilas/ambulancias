@@ -119,6 +119,8 @@ describe('constantes', () => {
   test('postulantes: estados, con su texto en pantalla', () => {
     assert.deepEqual(fC.POSTULANTE_ESTADOS, bC.POSTULANTE_ESTADOS);
     assert.deepEqual(Object.keys(fC.POSTULANTE_ESTADO_LABELS), bC.POSTULANTE_ESTADOS);
+    assert.deepEqual(fC.POSTULANTE_PERFILES, bC.POSTULANTE_PERFILES);
+    assert.deepEqual(Object.keys(fC.POSTULANTE_PERFIL_LABELS), bC.POSTULANTE_PERFILES);
   });
 
   test('estados del mapa de flota', () => assert.deepEqual(fC.FLOTA_ESTADOS, bFlo.ESTADOS));

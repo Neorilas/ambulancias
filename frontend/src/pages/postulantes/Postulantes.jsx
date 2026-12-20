@@ -17,9 +17,10 @@ import { useNotification } from '../../context/NotificationContext.jsx';
 import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
 import ListaCorrecciones from '../../components/postulantes/ListaCorrecciones.jsx';
 import DetallePostulante from '../../components/postulantes/DetallePostulante.jsx';
+import EtiquetasPostulante from '../../components/postulantes/EtiquetasPostulante.jsx';
 import { useBuscadorEnUrl, useEstadoEnUrl, usePanelEnUrl, paginaDeUrl } from '../../hooks/useNavegacion.js';
-import { POSTULANTE_ESTADOS, POSTULANTE_ESTADO_LABELS } from '../../utils/constants.js';
-import { POSTULANTE_ESTADO_COLORS, FILTRO_ANONIMIZADO, haceCuanto } from '../../utils/postulantes.js';
+import { POSTULANTE_ESTADOS, POSTULANTE_ESTADO_LABELS, POSTULANTE_PERFILES, POSTULANTE_PERFIL_LABELS } from '../../utils/constants.js';
+import { POSTULANTE_ESTADO_COLORS, FILTRO_ANONIMIZADO, FILTRO_SIN_PERFIL, haceCuanto } from '../../utils/postulantes.js';
 import { formatDate } from '../../utils/dateUtils.js';
 import { reportarFalloDeCarga } from '../../utils/reporteErrores.js';
 
@@ -54,7 +55,7 @@ function EstadoBuzon({ estado, revisando, onRevisar }) {
 
 export default function Postulantes() {
   const { notify } = useNotification();
-  const [url, cambiar] = useEstadoEnUrl({ q: '', estado: '', pagina: '1', vista: '' });
+  const [url, cambiar] = useEstadoEnUrl({ q: '', estado: '', perfil: '', pagina: '1', vista: '' });
   const pagina = paginaDeUrl(url.pagina);
   const [texto, setTexto] = useBuscadorEnUrl(url.q, (q) => cambiar({ q, pagina: '1' }));
   const [abierto, abrir, cerrar] = usePanelEnUrl('ver');
@@ -70,7 +71,8 @@ export default function Postulantes() {
     setFallo(false);
     try {
       setDatos(await postulantesService.listar({
-        ...(url.q ? { q: url.q } : {}), ...(url.estado ? { estado: url.estado } : {}), page: pagina,
+        ...(url.q ? { q: url.q } : {}), ...(url.estado ? { estado: url.estado } : {}),
+        ...(url.perfil ? { perfil: url.perfil } : {}), page: pagina,
       }));
     } catch (err) {
       setDatos(null);
@@ -78,7 +80,7 @@ export default function Postulantes() {
       reportarFalloDeCarga(err, 'Postulantes');
       notify.error('No se pudieron cargar los postulantes');
     }
-  }, [url.q, url.estado, pagina, notify]);
+  }, [url.q, url.estado, url.perfil, pagina, notify]);
 
   useEffect(() => { cargar(); }, [cargar, version]);
 
@@ -137,6 +139,12 @@ export default function Postulantes() {
           {POSTULANTE_ESTADOS.map(e => <option key={e} value={e}>{POSTULANTE_ESTADO_LABELS[e]}</option>)}
           <option value={FILTRO_ANONIMIZADO}>Anonimizados</option>
         </select>
+        <select className="input w-full sm:w-auto" aria-label="Filtrar por perfil" value={url.perfil}
+          onChange={e => cambiar({ perfil: e.target.value, pagina: '1' })}>
+          <option value="">Todos los perfiles</option>
+          {POSTULANTE_PERFILES.map(pf => <option key={pf} value={pf}>{POSTULANTE_PERFIL_LABELS[pf]}</option>)}
+          <option value={FILTRO_SIN_PERFIL}>Sin clasificar</option>
+        </select>
       </div>
 
       {fallo ? (
@@ -146,7 +154,7 @@ export default function Postulantes() {
         </div>
       ) : !datos ? <PageLoading /> : datos.items.length === 0 ? (
         <div className="card p-6 text-center text-sm text-neutral-500">
-          {url.q || url.estado ? 'Ningún postulante con ese filtro' : 'Todavía no hay postulantes'}
+          {url.q || url.estado || url.perfil ? 'Ningún postulante con ese filtro' : 'Todavía no hay postulantes'}
         </div>
       ) : (
         <>
@@ -158,6 +166,9 @@ export default function Postulantes() {
                   <span className="flex-1 min-w-0">
                     <span className="font-medium text-neutral-900">{p.nombre}</span>
                     {p.num_adjuntos > 0 && <span className="ml-2 text-xs font-mono text-neutral-500" title="Tiene CV adjunto">CV</span>}
+                    {!p.anonimizado_at && (
+                      <span className="ml-2 align-middle"><EtiquetasPostulante postulante={p} sinClasificar={false} /></span>
+                    )}
                     <span className="block text-sm text-neutral-500 truncate">
                       {[p.email, p.telefono, p.asunto].filter(Boolean).join(' · ') || '—'}
                     </span>

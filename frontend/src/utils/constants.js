@@ -252,6 +252,9 @@ export const POSTULANTE_ESTADOS = ['nuevo', 'interesante', 'descartado', 'contac
 export const POSTULANTE_ESTADO_LABELS = {
   nuevo: 'Nuevo', interesante: 'Interesante', descartado: 'Descartado', contactado: 'Contactado',
 };
+// Perfil sacado del CV (v72); null = sin clasificar
+export const POSTULANTE_PERFILES = ['tes', 'enfermeria', 'medicina'];
+export const POSTULANTE_PERFIL_LABELS = { tes: 'TES', enfermeria: 'Enfermería', medicina: 'Medicina' };
 
 export const ASIGNACION_ESTADO_COLORS = {
   programada: 'badge-yellow',

@@ -60,6 +60,8 @@ module.exports = {
   // no se lleva ese control y la retención alcanza a todos.
   POSTULANTE_ESTADOS: ['nuevo', 'interesante', 'descartado', 'contactado'],
   POSTULANTES_RETENCION_MESES: 9,
+  // Perfil sacado del CV (v72); NULL en la BD = sin clasificar. Mismo orden que el ENUM.
+  POSTULANTE_PERFILES: ['tes', 'enfermeria', 'medicina'],
 
   // ---- Tipos de imágenes de vehículo ----
   // ENUM completo de la columna `vehicle_images.tipo_imagen` (incluye 'niveles_liquidos' histórico)

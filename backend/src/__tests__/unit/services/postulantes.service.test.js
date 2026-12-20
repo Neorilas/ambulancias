@@ -54,6 +54,20 @@ describe('postulantes.service', () => {
       expect(query.mock.calls[0][0]).not.toContain('p.estado = ?');
     });
 
+    it('filtra por perfil, también «sin» (sin clasificar), e ignora uno inventado', async () => {
+      query.mockResolvedValue([[{ total: 0 }]]);
+      await s.listar({ perfil: 'tes' });
+      expect(query.mock.calls[0][0]).toContain('p.perfil = ?');
+      expect(query.mock.calls[0][1]).toEqual(['tes']);
+      expect(query.mock.calls[0][0]).toContain('p.carnet_tipos');
+      query.mockClear();
+      await s.listar({ perfil: 'sin' });
+      expect(query.mock.calls[0][0]).toContain('p.perfil IS NULL');
+      query.mockClear();
+      await s.listar({ perfil: 'fontanero' });
+      expect(query.mock.calls[0][0]).not.toContain('p.perfil =');
+    });
+
     it('un estado inventado se ignora', async () => {
       query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ total: 0 }]]);
       await s.listar({ estado: 'contratado' });
@@ -214,6 +228,39 @@ describe('postulantes.service', () => {
         expect(conn.query).toHaveBeenCalledTimes(1);   // solo el texto del adjunto: ni un UPDATE de postulantes
       });
 
+      it('recalcula perfil y carnet: del CV y, si no, del asunto y el cuerpo', async () => {
+        query.mockResolvedValueOnce([[ficha({ asunto: 'CV enfermera', cuerpo: 'Tengo carnet de conducir B' })]])
+          .mockResolvedValueOnce([[{ id: 9, tipo: 'pdf', contenido: Buffer.from('%PDF-') }]]);
+        textoDeAdjunto.mockResolvedValue('');
+        const r = await s.reextraer(3);
+        expect(r.cambios).toEqual({ perfil: true, carnet: true });
+        const [sql, params] = conn.query.mock.calls[1];
+        expect(sql).toContain('perfil = ?, perfil_origen = ?');
+        expect(params.slice(0, 5)).toEqual(['enfermeria', 'correo', 1, 'B', 'correo']);
+      });
+
+      it('perfil y carnet manuales no se pisan; lo que ya está igual no se reescribe', async () => {
+        query.mockResolvedValueOnce([[ficha({ perfil: 'medicina', perfil_origen: 'manual', carnet: 0, carnet_tipos: null, carnet_origen: 'manual' })]])
+          .mockResolvedValueOnce([[{ id: 9, tipo: 'pdf', contenido: Buffer.from('%PDF-') }]]);
+        textoDeAdjunto.mockResolvedValue('Técnico en emergencias sanitarias. Carnet de conducir B');
+        expect((await s.reextraer(3)).cambios).toEqual({});
+        expect(conn.query).toHaveBeenCalledTimes(1);
+
+        conn.query.mockClear();
+        query.mockResolvedValueOnce([[ficha({ perfil: 'tes', perfil_origen: 'cv', carnet: 1, carnet_tipos: 'B', carnet_origen: 'cv' })]])
+          .mockResolvedValueOnce([[{ id: 9, tipo: 'pdf', contenido: Buffer.from('%PDF-') }]]);
+        expect((await s.reextraer(3)).cambios).toEqual({});
+        expect(conn.query).toHaveBeenCalledTimes(1);
+      });
+
+      it('si una regla cambia, el perfil puede quedar sin clasificar', async () => {
+        query.mockResolvedValueOnce([[ficha({ perfil: 'tes', perfil_origen: 'cv' })]])
+          .mockResolvedValueOnce([[{ id: 9, tipo: 'pdf', contenido: Buffer.from('%PDF-') }]]);
+        textoDeAdjunto.mockResolvedValue('Experiencia en hostelería');
+        expect((await s.reextraer(3)).cambios).toEqual({ perfil: true });
+        expect(conn.query.mock.calls[1][1].slice(0, 2)).toEqual([null, null]);
+      });
+
       it('404 si no existe y 409 si está anonimizado', async () => {
         query.mockResolvedValueOnce([[]]);
         expect(await s.reextraer(3)).toBeNull();
@@ -259,6 +306,43 @@ describe('postulantes.service', () => {
       expect(await s.corregir(4, { campo: 'nombre', motivo: 'm' })).toBeNull();
       conn.query.mockResolvedValueOnce([[{ ...ficha, anonimizado_at: new Date() }]]);
       await expect(s.corregir(4, { campo: 'nombre', motivo: 'm' })).rejects.toMatchObject({ status: 409 });
+    });
+
+    it('perfil: guarda el extraído con su origen y aplica el correcto (o «sin» = sin clasificar)', async () => {
+      conn.query.mockResolvedValueOnce([[{ ...ficha, perfil: 'tes', perfil_origen: 'cv' }]]);
+      expect(await s.corregir(4, { campo: 'perfil', valor_correcto: 'enfermeria', motivo: 'es enfermera' }, { id: 7 }))
+        .toEqual({ campo: 'perfil', aplicada: true });
+      const parIns = conn.query.mock.calls[1][1];
+      expect(parIns.slice(1, 3)).toEqual(['perfil', 'tes']);
+      expect(parIns[parIns.length - 1]).toBe('cv');
+      expect(conn.query.mock.calls[2][0]).toContain("perfil = ?, perfil_origen = 'manual'");
+      expect(conn.query.mock.calls[2][1][0]).toBe('enfermeria');
+
+      conn.query.mockClear();
+      conn.query.mockResolvedValueOnce([[{ ...ficha, perfil: 'tes' }]]);
+      await s.corregir(4, { campo: 'perfil', valor_correcto: 'sin', motivo: 'no es sanitario' });
+      expect(conn.query.mock.calls[2][1][0]).toBeNull();
+      await expect(s.corregir(4, { campo: 'perfil', valor_correcto: 'fontanero', motivo: 'm' })).rejects.toMatchObject({ status: 422 });
+    });
+
+    it('carnet: el extraído como texto y el correcto, entendido («B, C1», «no»)', async () => {
+      conn.query.mockResolvedValueOnce([[{ ...ficha, carnet: 1, carnet_tipos: 'B', carnet_origen: 'cv' }]]);
+      await s.corregir(4, { campo: 'carnet', valor_correcto: 'b y c1', motivo: 'también C1' });
+      expect(conn.query.mock.calls[1][1].slice(1, 4)).toEqual(['carnet', 'B', 'b y c1']);
+      expect(conn.query.mock.calls[2][0]).toContain("carnet = ?, carnet_tipos = ?, carnet_origen = 'manual'");
+      expect(conn.query.mock.calls[2][1].slice(0, 2)).toEqual([1, 'B,C1']);
+
+      conn.query.mockClear();
+      conn.query.mockResolvedValueOnce([[{ ...ficha, carnet: 0, carnet_tipos: null }]]);
+      await s.corregir(4, { campo: 'carnet', valor_correcto: 'no tiene', motivo: 'm' });
+      expect(conn.query.mock.calls[1][1][2]).toBe('no');
+      expect(conn.query.mock.calls[2][1].slice(0, 2)).toEqual([0, null]);
+
+      conn.query.mockClear();
+      conn.query.mockResolvedValueOnce([[{ ...ficha, carnet: 1, carnet_tipos: null }]]);
+      await s.corregir(4, { campo: 'carnet', motivo: 'no lo dice' });
+      expect(conn.query.mock.calls[1][1][2]).toBe('sí');
+      await expect(s.corregir(4, { campo: 'carnet', valor_correcto: 'patata', motivo: 'm' })).rejects.toMatchObject({ status: 422 });
     });
 
     it('listarCorrecciones filtra por revisada y devuelve los pendientes', async () => {

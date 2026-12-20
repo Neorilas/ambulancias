@@ -51,13 +51,14 @@ const PDF = Buffer.from('%PDF-1.4\n%%EOF\n', 'latin1');
 const ZIP = Buffer.concat([Buffer.from([0x50, 0x4B, 0x03, 0x04]), Buffer.alloc(30)]);
 
 function eml({ id = '<m1@ejemplo.test>', de = 'Ana Pérez <ana@ejemplo.test>', asunto = 'Mi CV', texto = 'Hola, me llamo Ana. Tel 612 34 56 78.',
-  html = null, adjuntos = [], extra = '' } = {}) {
+  html = null, adjuntos = [{ nombre: 'cv.pdf', contenido: PDF, mime: 'application/pdf' }], extra = '' } = {}) {
   const lim = 'LIMITE';
   const cab = [`From: ${de}`, 'To: rrhh@ejemplo.test', `Subject: ${asunto}`, `Message-ID: ${id}`,
     'Date: Mon, 14 Dec 2026 10:00:00 +0000', 'MIME-Version: 1.0', extra].filter(Boolean);
   if (!adjuntos.length && !html) return Buffer.from(`${cab.join('\r\n')}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${texto}\r\n`);
   if (!adjuntos.length && html) return Buffer.from(`${cab.join('\r\n')}\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${html}\r\n`);
-  const partes = [`--${lim}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${texto}\r\n`];
+  const partes = [html ? `--${lim}\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${html}\r\n`
+    : `--${lim}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${texto}\r\n`];
   for (const a of adjuntos) {
     partes.push(`--${lim}\r\nContent-Type: ${a.mime || 'application/octet-stream'}; name="${a.nombre}"\r\n` +
       `Content-Disposition: attachment; filename="${a.nombre}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${a.contenido.toString('base64')}\r\n`);
@@ -192,7 +193,7 @@ describe('buzonPostulantes.service', () => {
       await importa([{ nombre: 'cv.pdf', contenido: PDF, mime: 'application/pdf' }], CV);
       const p = bd.inserts[0];
       expect(p.slice(4, 7)).toEqual(['María Peñalara Soto', 'maria.cv@ejemplo.test', '+34 699 112 233']);
-      expect(p.slice(-3)).toEqual(['cv', 'cv', 'cv']);
+      expect(p.slice(-8, -5)).toEqual(['cv', 'cv', 'cv']);
       expect(bd.adjuntos[0][bd.adjuntos[0].length - 1]).toBe(CV);
       expect(textoDeAdjunto).toHaveBeenCalledWith(PDF, 'pdf');
     });
@@ -201,12 +202,12 @@ describe('buzonPostulantes.service', () => {
       await importa([{ nombre: 'cv.pdf', contenido: PDF, mime: 'application/pdf' }], 'Experiencia laboral\n2019 - 2024 Trabajos varios\n');
       const p = bd.inserts[0];
       expect(p.slice(4, 7)).toEqual(['Ana Pérez', 'ana@ejemplo.test', '+34 612 345 678']);
-      expect(p.slice(-3)).toEqual(['correo', 'correo', 'correo']);
+      expect(p.slice(-8, -5)).toEqual(['correo', 'correo', 'correo']);
     });
 
     it('sin texto (PDF escaneado) o sin adjuntos: todo del correo y el adjunto sin texto', async () => {
       await importa([{ nombre: 'cv.pdf', contenido: PDF, mime: 'application/pdf' }], '');
-      expect(bd.inserts[0].slice(-3)).toEqual(['correo', 'correo', 'correo']);
+      expect(bd.inserts[0].slice(-8, -5)).toEqual(['correo', 'correo', 'correo']);
       expect(bd.adjuntos[0][bd.adjuntos[0].length - 1]).toBeNull();
     });
   });
@@ -240,12 +241,31 @@ describe('buzonPostulantes.service', () => {
     expect(bd.inserts[0][10]).toBe(3);   // adjuntos_descartados
   });
 
-  it('un correo sin adjuntos entra igual', async () => {
-    mockCliente.search.mockResolvedValue([5]);
-    mockCliente.fetch.mockReturnValue(iterable([meta(5)]));
-    await buzon.revisarBuzon();
-    expect(bd.inserts).toHaveLength(1);
+  it('un correo sin un PDF/DOC/DOCX válido no es un CV: no se guarda, cuenta en descartados y avanza', async () => {
+    mockCliente.search.mockResolvedValue([5, 6]);
+    mockCliente.fetch.mockReturnValue(iterable([meta(5), meta(6)]));
+    mockCliente.fetchOne
+      .mockResolvedValueOnce({ source: eml({ id: '<sin@x>', adjuntos: [] }) })
+      .mockResolvedValueOnce({ source: eml({ id: '<malo@x>', adjuntos: [{ nombre: 'cv.pdf', contenido: Buffer.from('MZ programa') }] }) });
+    const r = await buzon.revisarBuzon();
+    expect(r).toMatchObject({ ok: true, importados: 0, descartados: 2 });
+    expect(bd.inserts).toHaveLength(0);
     expect(bd.adjuntos).toHaveLength(0);
+    expect(bd.fila.ultimo_uid).toBe(6);
+    expect(logAudit).not.toHaveBeenCalled();
+  });
+
+  it('perfil y carnet: del CV y, si no, del asunto y el cuerpo, con su origen', async () => {
+    mockCliente.search.mockResolvedValue([5, 6]);
+    mockCliente.fetch.mockReturnValue(iterable([meta(5), meta(6)]));
+    textoDeAdjunto.mockResolvedValueOnce('Técnico en Emergencias Sanitarias\nCarnet de conducir B y C1').mockResolvedValueOnce('');
+    mockCliente.fetchOne
+      .mockResolvedValueOnce({ source: eml({ id: '<p1@x>' }) })
+      .mockResolvedValueOnce({ source: eml({ id: '<p2@x>', asunto: 'CV enfermera', texto: 'Hola, sin carnet de conducir.' }) });
+    await buzon.revisarBuzon();
+    // perfil, perfil_origen, carnet, carnet_tipos, carnet_origen: las cinco últimas
+    expect(bd.inserts[0].slice(-5)).toEqual(['tes', 'cv', 1, 'B,C1', 'cv']);
+    expect(bd.inserts[1].slice(-5)).toEqual(['enfermeria', 'correo', 0, null, 'correo']);
   });
 
   it('los correos automáticos no se descargan y avanzan el UID', async () => {

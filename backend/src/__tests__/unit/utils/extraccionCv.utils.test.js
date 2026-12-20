@@ -93,3 +93,114 @@ describe('datosDeCv y elegirDatos', () => {
     });
   });
 });
+
+describe('perfilDe', () => {
+  it.each([
+    ['Técnico en Emergencias Sanitarias (ciclo de grado medio)', 'tes'],
+    ['Experiencia como TES en una empresa de ambulancias', 'tes'],
+    ['Técnico/a de transporte sanitario', 'tes'],
+    ['Conductor de ambulancia durante dos años', 'tes'],
+    ['Grado en Enfermería. Experiencia en transporte sanitario', 'enfermeria'],
+    ['Enfermera de urgencias extrahospitalarias', 'enfermeria'],
+    ['Diplomado Universitario en Enfermería (DUE)', 'enfermeria'],
+    ['Licenciado en Medicina y Cirugía. Coordinación con enfermeros y técnicos', 'medicina'],
+    ['Médico de urgencias en emergencias sanitarias', 'medicina'],
+    ['Médica especialista en medicina familiar', 'medicina'],
+  ])('%s → %s', (texto, perfil) => {
+    expect(u.perfilDe(texto)).toBe(perfil);
+  });
+
+  it('auxiliar de enfermería (TCAE) no es enfermería', () => {
+    expect(u.perfilDe('Técnico en cuidados auxiliares de enfermería. TCAE en residencia')).toBeNull();
+    expect(u.perfilDe('Auxiliar de enfermería')).toBeNull();
+  });
+
+  it('una mención suelta no basta: sin clasificar', () => {
+    expect(u.perfilDe('Servicio médico en eventos. Experiencia en transporte sanitario')).toBeNull();
+    expect(u.perfilDe('')).toBeNull();
+    expect(u.perfilDe(null)).toBeNull();
+  });
+
+  it('con empate gana medicina, luego enfermería', () => {
+    expect(u.perfilDe('Enfermero. TES')).toBe('enfermeria');
+    expect(u.perfilDe('Facultativo. Enfermero')).toBe('medicina');
+  });
+});
+
+describe('perfilDeCorreo', () => {
+  it('el asunto basta con la palabra suelta', () => {
+    expect(u.perfilDeCorreo('Candidatura TES', '')).toBe('tes');
+    expect(u.perfilDeCorreo('CV enfermera', null)).toBe('enfermeria');
+    expect(u.perfilDeCorreo('Currículum médico', '')).toBe('medicina');
+    expect(u.perfilDeCorreo('Oferta de técnico', '')).toBe('tes');
+  });
+  it('el cuerpo, con las reglas del CV', () => {
+    expect(u.perfilDeCorreo('Currículum', 'Soy técnico en emergencias sanitarias')).toBe('tes');
+    expect(u.perfilDeCorreo('Currículum', 'Adjunto mi CV')).toBeNull();
+  });
+  it('«auxiliar de enfermería» en el asunto no es enfermería', () => {
+    expect(u.perfilDeCorreo('CV auxiliar de enfermería', '')).toBeNull();
+  });
+});
+
+describe('carnetDe', () => {
+  it.each([
+    ['Carnet de conducir B', [1, ['B']]],
+    ['Permiso de conducción: B, C1 y D desde 2015', [1, ['B', 'C1', 'D']]],
+    ['CARNET DE CONDUCIR B + E, BTP. VEHICULO PROPIO', [1, ['B+E', 'BTP']]],
+    ['Carné tipo B y C+E', [1, ['B', 'C+E']]],
+    ['Carnet: B. C/ Mayor 3', [1, ['B']]],
+    ['Permiso de conducir: sí', [1, []]],
+    ['Carnet de conducir B. Idiomas: inglés C1', [1, ['B']]],
+    ['Carnet de conducir B y C1 desde 2015. Idiomas: inglés C1', [1, ['B', 'C1']]],
+    ['Licencia de conducir D1+E', [1, ['D1+E']]],
+    ['Dispongo de BTP', [1, ['BTP']]],
+  ])('%s', (texto, [carnet, tipos]) => {
+    expect(u.carnetDe(texto)).toEqual({ carnet, tipos });
+  });
+
+  it('dice que no tiene', () => {
+    expect(u.carnetDe('Sin carnet de conducir')).toEqual({ carnet: 0, tipos: [] });
+    expect(u.carnetDe('Carnet de conducir: no')).toEqual({ carnet: 0, tipos: [] });
+    expect(u.carnetDe('No tengo carnet de conducir')).toEqual({ carnet: 0, tipos: [] });
+  });
+
+  it('no confunde niveles de idioma ni otros carnés', () => {
+    expect(u.carnetDe('Inglés B1, francés C1')).toEqual({ carnet: null, tipos: [] });
+    expect(u.carnetDe('Carnet de manipulador de alimentos')).toEqual({ carnet: null, tipos: [] });
+    expect(u.carnetDe('')).toEqual({ carnet: null, tipos: [] });
+  });
+});
+
+describe('carnetEscrito', () => {
+  it.each([
+    ['B, C1', { carnet: 1, tipos: ['B', 'C1'] }],
+    ['b+e y btp', { carnet: 1, tipos: ['B+E', 'BTP'] }],
+    ['no tiene', { carnet: 0, tipos: [] }],
+    ['Ninguno', { carnet: 0, tipos: [] }],
+    ['sí', { carnet: 1, tipos: [] }],
+    ['patata', null],
+    ['', null],
+    [null, null],
+  ])('%s', (valor, esperado) => {
+    expect(u.carnetEscrito(valor)).toEqual(esperado);
+  });
+});
+
+describe('elegirPerfilCarnet', () => {
+  it('el CV manda y los tipos de varios CV se suman', () => {
+    expect(u.elegirPerfilCarnet(['Técnico en emergencias sanitarias. Carnet B', 'Carnet de conducir C1'],
+      { asunto: 'CV enfermera', cuerpo: 'Carnet D' })).toEqual({
+      perfil: 'tes', perfil_origen: 'cv', carnet: 1, carnet_tipos: 'B,C1', carnet_origen: 'cv',
+    });
+  });
+  it('si el CV no da nada, el correo', () => {
+    expect(u.elegirPerfilCarnet(['Experiencia en hostelería'], { asunto: 'CV médico', cuerpo: 'Tengo carnet de conducir B' }))
+      .toEqual({ perfil: 'medicina', perfil_origen: 'correo', carnet: 1, carnet_tipos: 'B', carnet_origen: 'correo' });
+  });
+  it('sin nada: sin clasificar y sin carnet', () => {
+    expect(u.elegirPerfilCarnet([], {})).toEqual({
+      perfil: null, perfil_origen: null, carnet: null, carnet_tipos: null, carnet_origen: null,
+    });
+  });
+});

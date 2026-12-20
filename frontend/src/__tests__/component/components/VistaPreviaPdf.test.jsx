@@ -37,6 +37,36 @@ describe('VistaPreviaPdf', () => {
     expect(doc.getPage).toHaveBeenCalledWith(1);
   });
 
+  it('se abre al 100 % del ancho; «+» y «−» cambian el tamaño y respetan los extremos', async () => {
+    render(<VistaPreviaPdf postulante={P} adjunto={A} onCerrar={() => {}} />);
+    await screen.findByText('Página 1 de 3');
+    expect(screen.getByText('100 %')).toBeInTheDocument();
+    await waitFor(() => expect(pagina.render).toHaveBeenCalledTimes(1));
+    const ancho = () => parseInt(document.querySelector('canvas').style.width, 10);
+    const base = ancho();
+    fireEvent.click(screen.getByRole('button', { name: 'Ampliar' }));
+    expect(screen.getByText('125 %')).toBeInTheDocument();
+    await waitFor(() => expect(pagina.render).toHaveBeenCalledTimes(2));
+    expect(ancho()).toBe(Math.floor(base * 1.25));
+    for (let i = 0; i < 6; i++) fireEvent.click(screen.getByRole('button', { name: 'Ampliar' }));
+    expect(screen.getByText('300 %')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ampliar' })).toBeDisabled();
+    for (let i = 0; i < 7; i++) fireEvent.click(screen.getByRole('button', { name: 'Reducir' }));
+    expect(screen.getByText('75 %')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reducir' })).toBeDisabled();
+  });
+
+  it('con onDescargar enseña «Descargar»; sin él, no', async () => {
+    const descargar = vi.fn();
+    const { rerender } = render(<VistaPreviaPdf postulante={P} adjunto={A} onCerrar={() => {}} onDescargar={descargar} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Descargar' }));
+    expect(descargar).toHaveBeenCalled();
+    rerender(<VistaPreviaPdf postulante={P} adjunto={A} onCerrar={() => {}} onDescargar={descargar} descargando />);
+    expect(screen.getByRole('button', { name: 'Descargando…' })).toBeDisabled();
+    rerender(<VistaPreviaPdf postulante={P} adjunto={A} onCerrar={() => {}} />);
+    expect(screen.queryByRole('button', { name: /Descarga/ })).not.toBeInTheDocument();
+  });
+
   it('pasa de página con Anterior / Siguiente y respeta los extremos', async () => {
     render(<VistaPreviaPdf postulante={P} adjunto={A} onCerrar={() => {}} />);
     await screen.findByText('Página 1 de 3');
