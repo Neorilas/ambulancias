@@ -856,7 +856,7 @@ describe('trabajos.controller', () => {
         expect(res.status).toHaveBeenCalledWith(201);
         const ins = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
         expect(ins.sql).toContain('presupuesto_id');
-        expect(ins.params.at(-1)).toBe(5);
+        expect(ins.params.at(-2)).toBe(5);
         expect(ejecutadas.some(e => e.sql.includes('FROM presupuestos WHERE id = ? FOR UPDATE'))).toBe(true);
         expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({
           action: 'create_trabajo', details: expect.objectContaining({ presupuesto_id: 5 }) }));
@@ -866,7 +866,7 @@ describe('trabajos.controller', () => {
         bd(reglasOk());
         const { ejecutadas } = conexion({ insertId: 10 });
         await createTrabajo(mockReq({ body: body(), user: admin }), mockRes(), mockNext());
-        expect(ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos')).params.at(-1)).toBeNull();
+        expect(ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos')).params.at(-2)).toBeNull();
         expect(ejecutadas.some(e => e.sql.includes('FROM presupuestos'))).toBe(false);
       });
 
@@ -907,6 +907,23 @@ describe('trabajos.controller', () => {
       const insTrab = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
       expect(insTrab.sql).toContain('ubicacion_url');
       expect(insTrab.params.slice(3, 5)).toEqual(['Retiro', 'https://maps.app.goo.gl/abc123']);
+    });
+
+    // v75: teléfono de contacto del servicio/paciente, opcional
+    it('guarda el teléfono de contacto recortado, y sin él NULL', async () => {
+      bd(reglasOk());
+      let { ejecutadas } = conexion({ insertId: 10, asignaciones: ['programada'] });
+      await createTrabajo(mockReq({ body: body({ telefono_contacto: ' 600 12 34 56 ' }), user: admin }),
+        mockRes(), mockNext());
+      let ins = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
+      expect(ins.sql).toContain('telefono_contacto');
+      expect(ins.params.at(-1)).toBe('600 12 34 56');
+
+      bd(reglasOk());
+      ({ ejecutadas } = conexion({ insertId: 11, asignaciones: ['programada'] }));
+      await createTrabajo(mockReq({ body: body(), user: admin }), mockRes(), mockNext());
+      ins = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
+      expect(ins.params.at(-1)).toBeNull();
     });
 
     // v42: el trabajo va de la salida a la vuelta a base; el evento, dentro
@@ -1093,12 +1110,12 @@ describe('trabajos.controller', () => {
         await createTrabajo(mockReq({ body: body({ asignaciones: undefined, coordinador_como_conductor: true }), user: admin }), mockRes(), mockNext());
         let ins = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
         expect(ins.sql).toContain('coordinador_como_conductor');
-        expect(ins.params.at(-2)).toBe(1);
+        expect(ins.params.at(-3)).toBe(1);
         bd(reglasOk());
         ({ ejecutadas } = conexion({ insertId: 11 }));
         await createTrabajo(mockReq({ body: body({ asignaciones: undefined }), user: admin }), mockRes(), mockNext());
         ins = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
-        expect(ins.params.at(-2)).toBe(0);
+        expect(ins.params.at(-3)).toBe(0);
       });
     });
 
@@ -1325,6 +1342,22 @@ describe('trabajos.controller', () => {
       const otra = conexion();
       await updateTrabajo(mockReq({ params: { id: '1' },
         body: { ubicacion_url: '' }, user: admin }), mockRes(), mockNext());
+      expect(otra.ejecutadas.find(e => e.sql.startsWith('UPDATE trabajos SET')).params).toEqual([null, 1]);
+    });
+
+    it('v75: cambia el teléfono de contacto, y en blanco lo borra', async () => {
+      bd([existente(), ...trabajoBase()]);
+      const { ejecutadas } = conexion();
+      await updateTrabajo(mockReq({ params: { id: '1' },
+        body: { telefono_contacto: ' +34 600 12 34 56 ' }, user: admin }), mockRes(), mockNext());
+      const upd = ejecutadas.find(e => e.sql.startsWith('UPDATE trabajos SET'));
+      expect(upd.sql).toContain('telefono_contacto = ?');
+      expect(upd.params).toEqual(['+34 600 12 34 56', 1]);
+
+      bd([existente(), ...trabajoBase()]);
+      const otra = conexion();
+      await updateTrabajo(mockReq({ params: { id: '1' },
+        body: { telefono_contacto: '' }, user: admin }), mockRes(), mockNext());
       expect(otra.ejecutadas.find(e => e.sql.startsWith('UPDATE trabajos SET')).params).toEqual([null, 1]);
     });
 
@@ -1596,7 +1629,7 @@ describe('trabajos.controller', () => {
       expect(res.status).toHaveBeenCalledWith(201);
       const insTrab = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
       expect(insTrab.params.slice(8, 10)).toEqual(['2026-10-15 12:30:00', '2026-10-15 13:30:00']);
-      expect(insTrab.params[insTrab.params.length - 3]).toBe(10);
+      expect(insTrab.params[insTrab.params.length - 4]).toBe(10);
       const insAsig = ejecutadas.find(e => e.sql.includes('INSERT INTO asignaciones_libres'));
       expect(insAsig.sql).toContain('tramo_de');
       expect(insAsig.params[7]).toBe(RAIZ_ID);
@@ -1690,7 +1723,7 @@ describe('trabajos.controller', () => {
       const insAsig = ejecutadas.find(e => e.sql.includes('INSERT INTO asignaciones_libres'));
       expect(insAsig.params[7]).toBeNull();
       expect(ejecutadas.some(e => e.sql.includes('SELECT id, estado, fecha_fin FROM asignaciones_libres WHERE id = ?'))).toBe(false);
-      expect(ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos')).params.slice(-3)).toEqual([10, 0, null]);
+      expect(ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos')).params.slice(-4, -1)).toEqual([10, 0, null]);
     });
 
     describe('varias ambulancias (encadenar_a por asignación)', () => {

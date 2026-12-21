@@ -15,6 +15,7 @@ import { toInputDatetime, toUtcIso, formatDateTimeShort, formatHora, sumarDias }
 import { idsElegidos, nombreMiembro } from './miembrosAsignacion.js';
 import { parseKm } from './kmUtils.js';
 import { esEnlaceGoogleMaps } from './mapas.js';
+import { esTelefonoContacto } from './telefono.js';
 import { horarioDesdeApi, horarioAPayload, errorHorario, resumenJornadas, cruzaDias } from './jornadas.js';
 import { faltaSoloCarroceria, tocaRevisionMaterial } from './pasosAsignacion.js';
 
@@ -57,6 +58,7 @@ function formularioBase(trabajo) {
     descripcion:  trabajo?.descripcion || '',
     ubicacion:    trabajo?.ubicacion   || '',
     ubicacion_url: trabajo?.ubicacion_url || '',
+    telefono_contacto: trabajo?.telefono_contacto || '',
     tipo:         trabajo?.tipo        || 'traslado',
     fecha_inicio: toInputDatetime(trabajo?.fecha_inicio) || '',
     fecha_fin:    toInputDatetime(trabajo?.fecha_fin)    || '',
@@ -210,6 +212,9 @@ export function validarTrabajo(form, { alta = false } = {}) {
   if ((form.ubicacion_url || '').trim() && !esEnlaceGoogleMaps(form.ubicacion_url)) {
     e.ubicacion_url = 'Tiene que ser un enlace de Google Maps (el de «Compartir»)';
   }
+  if ((form.telefono_contacto || '').trim() && !esTelefonoContacto(form.telefono_contacto)) {
+    e.telefono_contacto = 'Solo cifras, espacios y + ( ) . - (mínimo 6 cifras)';
+  }
   // Un previsto puede no tenerlo aún: es justo lo que le falta
   if (!form.previsto && !idsElegidos(form.coordinadores).length) {
     e.coordinadores = 'Elige quién coordina el trabajo';
@@ -259,6 +264,7 @@ export function payloadTrabajo(form, { alta = false, presupuestoId = null } = {}
     descripcion:  form.descripcion.trim() || null,
     ubicacion:    form.ubicacion.trim()   || null,
     ubicacion_url: (form.ubicacion_url || '').trim() || null,
+    telefono_contacto: (form.telefono_contacto || '').trim() || null,
     tipo:         form.tipo,
     fecha_inicio: toUtcIso(form.fecha_inicio),
     fecha_fin:    toUtcIso(form.fecha_fin),

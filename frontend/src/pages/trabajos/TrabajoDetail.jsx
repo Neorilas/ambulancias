@@ -10,6 +10,7 @@ import { PageLoading } from '../../components/common/LoadingSpinner.jsx';
 import ConfirmDialog from '../../components/common/ConfirmDialog.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import EnlaceMaps from '../../components/common/EnlaceMaps.jsx';
+import TelefonoContacto from '../../components/common/TelefonoContacto.jsx';
 import { formatDateTime, formatDateTimeShort, duration } from '../../utils/dateUtils.js';
 import { ESTADO_LABELS, PERMISSIONS } from '../../utils/constants.js';
 import { estadoVisible } from '../../utils/pasosAsignacion.js';
@@ -434,6 +435,12 @@ export default function TrabajoDetail() {
               <p className="text-neutral-500 text-xs">Ubicación</p>
               {trabajo.ubicacion && <p className="font-medium">{trabajo.ubicacion}</p>}
               <EnlaceMaps trabajo={trabajo} className="mt-1.5" />
+            </div>
+          )}
+          {trabajo.telefono_contacto && (
+            <div className="col-span-2">
+              <p className="text-neutral-500 text-xs">Contacto del servicio/paciente</p>
+              <TelefonoContacto telefono={trabajo.telefono_contacto} className="mt-1" />
             </div>
           )}
           {/* El trabajo va de la salida de base a la vuelta, y el evento dentro (v42) */}

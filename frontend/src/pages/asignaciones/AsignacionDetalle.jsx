@@ -14,6 +14,7 @@ import { getImageUrl } from '../../utils/imageUtils.js';
 import { IMAGEN_TIPOS_INICIO, IMAGEN_TIPOS_FIN, PERMISSIONS } from '../../utils/constants.js';
 import ComentariosIncidencia from '../../components/common/ComentariosIncidencia.jsx';
 import EnlaceMaps from '../../components/common/EnlaceMaps.jsx';
+import TelefonoContacto from '../../components/common/TelefonoContacto.jsx';
 import RecorridoServicio from '../../components/flota/RecorridoServicio.jsx';
 import PasosAsignacion from '../../components/common/PasosAsignacion.jsx';
 import { estadoVisible, faltaSoloCarroceria, tocaRevisionMaterial } from '../../utils/pasosAsignacion.js';
@@ -928,6 +929,12 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
                   <p className="text-xs text-neutral-600">{asig.trabajo.ubicacion}</p>
                 )}
                 <EnlaceMaps trabajo={asig.trabajo} />
+                {asig.trabajo.telefono_contacto && (
+                  <p className="text-xs text-neutral-500 flex items-center gap-2 flex-wrap">
+                    Contacto del servicio/paciente:
+                    <TelefonoContacto telefono={asig.trabajo.telefono_contacto} />
+                  </p>
+                )}
                 {asig.trabajo.descripcion && (
                   <p className="text-sm text-neutral-700 whitespace-pre-line">{asig.trabajo.descripcion}</p>
                 )}

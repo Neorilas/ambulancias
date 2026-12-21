@@ -14,6 +14,7 @@ const { handleValidation }         = require('../middleware/validate.middleware'
 const { TRABAJO_TIPOS, PERMISSIONS } = require('../config/constants');
 const { limpiarMilesKm } = require('../utils/km.utils');
 const { esEnlaceGoogleMaps } = require('../utils/mapas.utils');
+const { esTelefonoContacto } = require('../utils/telefono.utils');
 
 const router = express.Router();
 router.use(authenticate);
@@ -31,6 +32,10 @@ const validarCamposTrabajo = [
   body('ubicacion_url').optional({ nullable: true })
     .custom(v => (typeof v === 'string' && v.trim() === '') || esEnlaceGoogleMaps(v))
     .withMessage('El enlace de la ubicación tiene que ser de Google Maps (el de «Compartir»)'),
+  // v75: teléfono de contacto del servicio/paciente. Vacío o null lo borra
+  body('telefono_contacto').optional({ nullable: true })
+    .custom(v => (typeof v === 'string' && v.trim() === '') || esTelefonoContacto(v))
+    .withMessage('El teléfono de contacto solo admite cifras, espacios y + ( ) . - (mínimo 6 cifras, máximo 30 caracteres)'),
   // Horas del evento (v42), dentro del trabajo. null o vacío las quita; que
   // vayan las dos y dentro de las fechas lo mira el controlador (leerEvento)
   body('evento_inicio').optional({ nullable: true, checkFalsy: true })
