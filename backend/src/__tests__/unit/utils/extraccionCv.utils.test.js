@@ -171,6 +171,16 @@ describe('carnetDe', () => {
     expect(u.carnetDe('No tengo carnet de conducir')).toEqual({ carnet: 0, tipos: [] });
   });
 
+  it('un tipo que aún se está sacando no cuenta', () => {
+    expect(u.carnetDe('Carnet B ( vehículo propio )\nCarnet C ( en progreso )')).toEqual({ carnet: 1, tipos: ['B'] });
+    expect(u.carnetDe('Permiso de conducir B y C1 (en trámite)')).toEqual({ carnet: 1, tipos: ['B'] });
+    expect(u.carnetDe('Carnet de conducir: B. C+E sacándomelo')).toEqual({ carnet: 1, tipos: ['B'] });
+    expect(u.carnetDe('Carnet de conducir: en curso')).toEqual({ carnet: null, tipos: [] });
+    expect(u.carnetDe('Carnet D obteniéndolo')).toEqual({ carnet: null, tipos: [] });
+    expect(u.carnetDe('Carnet B. BTP (en curso)')).toEqual({ carnet: 1, tipos: ['B'] });
+    expect(u.carnetDe('Carnet de conducir B en vigor')).toEqual({ carnet: 1, tipos: ['B'] });
+  });
+
   it('los tipos pueden ir en la línea de abajo', () => {
     expect(u.carnetDe('Carnet de conducir:\nB y C1\nIdiomas')).toEqual({ carnet: 1, tipos: ['B', 'C1'] });
   });

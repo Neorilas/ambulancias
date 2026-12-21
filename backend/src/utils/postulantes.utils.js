@@ -37,7 +37,12 @@ function tipoAdjunto(buffer, nombre) {
 
 const MAX_TEXTO_TELEFONO = 20000;
 // Móvil o fijo español, con o sin prefijo y con separadores opcionales.
-const TELEFONO = /(?:\+34|0034)?[\s.-]?[6789](?:[\s.-]?\d){8}/g;
+// El prefijo también admite un separador entre sus cifras («+ 3 4 7 1 2…»):
+// hay PDF que extraen el texto con un espacio entre cada carácter, y sin esto
+// el número arrancaba en el 7 pegado al «4» del prefijo y se descartaba
+// (revisión de correcciones, 2026-12-21). «34» sin «+» solo vale delante de un
+// 6-9 y suelto (\b): «28034 612…» no lo toma como prefijo.
+const TELEFONO = /(?:\+[\s.]?3[\s.]?4|0[\s.]?0[\s.]?3[\s.]?4|\b3[\s.]?4(?=[\s.-]?[6789]))?[\s.-]?[6789](?:[\s.-]?\d){8}/g;
 
 /**
  * El primer teléfono español del texto, normalizado a «+34 6XX XXX XXX», o

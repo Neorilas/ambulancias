@@ -1962,7 +1962,11 @@ del sobre, sin cuerpo y con `aviso = 'correo_demasiado_grande'`. El resto, con
 `simpleParser`: el cuerpo es **solo `text`** (mailparser lo saca del HTML),
 hasta 100 000 caracteres; **nunca se guarda ni se pinta HTML**. Teléfono
 heurístico (`telefonoDe`, normaliza a `+34 6XX XXX XXX`, recorta la entrada a
-20 000 caracteres antes de la regex). Adjuntos: hasta 5, cada uno ≤ 10 MB y
+20 000 caracteres antes de la regex). **El prefijo admite separadores entre
+sus cifras** («+ 3 4 7 1 2…»): hay PDF cuyo texto sale con un espacio entre
+cada carácter y el número se descartaba por arrancar pegado al «4» (regla de
+«cifra pegada a otras»); «34» sin «+» vale como prefijo solo suelto y delante
+de un 6-9 (2026-12-21). Adjuntos: hasta 5, cada uno ≤ 10 MB y
 **de tipo decidido por los bytes** (`%PDF-`; OLE y nombre `.doc`; ZIP y nombre
 `.docx`), nunca por el mimetype: un `.exe` llamado `cv.pdf` o un `.xlsm` no
 entran y suman a `adjuntos_descartados` («N adjuntos no admitidos» en la
@@ -2070,7 +2074,11 @@ vacío y la carta se perdía. Ahí se convierte en `textoDeHtml` con `html-to-te
   idioma; «C/ Mayor» no es un C; «BTP» cuenta suelto; «sin carnet» / «carnet:
   no» = 0. Tipos `TIPOS_CARNET` (B, B+E, BTP, C1, C1+E, C, C+E, D1, D1+E, D,
   D+E; sin A); si tras el disparador no queda nada en su línea, mira la
-  siguiente con texto. **Trampa: los espacios de las regex van ACOTADOS**
+  siguiente con texto. **Un tipo que aún se saca no cuenta** (`EN_CURSO`: «en
+  curso/progreso/trámite/proceso», «sacándomelo», «obteniendo», «pendiente»…
+  justo detrás del tipo): se quita solo el tipo de delante («B y C (en curso)»
+  = B), y «carnet: en trámite» sin tipos no es tenerlo (NULL); «BTP en curso»
+  tampoco suma BTP (revisión de correcciones, 2026-12-21). **Trampa: los espacios de las regex van ACOTADOS**
   (`\s{1,3}`, `[\s:]{0,6}`): con `\s*:?\s*` un CV con 20 000 espacios tras
   «carnet» costaba ~1 s de event loop (O(n²)); un test con textos hostiles lo
   vigila. En el asunto, «técnico» suelto NO da TES («técnico de mantenimiento»):
