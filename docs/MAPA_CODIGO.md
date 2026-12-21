@@ -4153,6 +4153,17 @@ RevisionMaterial.jsx` + `utils/revisionMaterial.js`, y los dos asistentes.
 - **Solo personal (v43): no la lleva** (`exigeRevision` false), como sus
   fotos. Tampoco los trabajos de tipo **Logística nave**
   (`TIPOS_TRABAJO_SIN_REVISION_MATERIAL`, `constants.js`); **Botiquín** sí.
+  Tampoco los vehículos con **`vehicles.revision_material = 0`** (v76: VIR y
+  SVA = «V.I.R.-01» y «V.A.L.» en PRO). La migración siembra por alias
+  (`esVirSva`: prefijo VIR o igual a VAL; «VALDEMORO» no cae) solo si la
+  columna es nueva y lo escribe en el log; luego manda la casilla «Lleva
+  revisión de material» de Editar vehículo (`VehicleForm`). `exigeRevision`
+  lee `vehiculo_revision_material` (columna del SELECT de
+  `getAsignacionCompleta` y de `leerAsignacionesDelTrabajo`; ausente = la
+  lleva). Las revisiones y faltas ya guardadas se quedan; el front no decide,
+  usa `revision_material.exigida`. Trampa: **marcar** un vehículo con una
+  asignación ya iniciada sin revisión de inicio la deja con `inicio_pendiente`.
+  Los pasos de «Al dejar la ambulancia» (v62) siguen pidiéndose.
 - **Exentas (`revision_material_exenta`):** la migración marca así las ya
   iniciadas al desplegar (`inicio_real_at` no NULL, sin cerrar) y solo si la
   columna es nueva: no se les pide la de inicio; la de fin sí. Si la v50 se

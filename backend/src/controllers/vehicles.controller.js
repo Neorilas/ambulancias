@@ -113,6 +113,7 @@ async function listVehicles(req, res, next) {
               v.fecha_matriculacion, v.fecha_itv, v.fecha_its,
               v.fecha_tarjeta_transporte,
               v.fecha_ultima_revision, v.fecha_ultimo_servicio,
+              v.revision_material,
               v.created_at, v.updated_at${columnasIncidencias}${columnasAsignacion}
        FROM vehicles v
        ${joinIncidencias}
@@ -142,7 +143,7 @@ async function getVehicle(req, res, next) {
       `SELECT id, matricula, alias, kilometros_actuales, km_proximo_mantenimiento,
               fecha_matriculacion, fecha_itv, fecha_its,
               fecha_tarjeta_transporte,
-              fecha_ultima_revision, fecha_ultimo_servicio, created_at, updated_at
+              fecha_ultima_revision, fecha_ultimo_servicio, revision_material, created_at, updated_at
        FROM vehicles WHERE id = ? AND deleted_at IS NULL`,
       [vehicleId]
     );
@@ -210,7 +211,7 @@ async function createVehicle(req, res, next) {
     const { matricula, alias, kilometros_actuales = 0, km_proximo_mantenimiento,
             fecha_matriculacion, fecha_itv, fecha_its,
             fecha_tarjeta_transporte,
-            fecha_ultima_revision, fecha_ultimo_servicio } = req.body;
+            fecha_ultima_revision, fecha_ultimo_servicio, revision_material } = req.body;
 
     // Se guarda en forma canónica (mayúsculas, sin espacios ni guiones) para
     // que "1234 BCD" y "1234-BCD" no puedan entrar como vehículos distintos.
@@ -227,15 +228,16 @@ async function createVehicle(req, res, next) {
          (matricula, alias, kilometros_actuales, km_proximo_mantenimiento,
           fecha_matriculacion, fecha_itv, fecha_its,
           fecha_tarjeta_transporte,
-          fecha_ultima_revision, fecha_ultimo_servicio)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          fecha_ultima_revision, fecha_ultimo_servicio, revision_material)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       // Sin próximo mantenimiento anotado, el siguiente múltiplo de 15.000
       // por encima de los km con que llega (ninguno si llega sin km)
       [matriculaNorm, alias.trim(), kilometros_actuales,
        km_proximo_mantenimiento || siguienteMultiplo(kilometros_actuales),
        fecha_matriculacion || null, fecha_itv || null, fecha_its || null,
        fecha_tarjeta_transporte || null,
-       fecha_ultima_revision || null, fecha_ultimo_servicio || null]
+       fecha_ultima_revision || null, fecha_ultimo_servicio || null,
+       revision_material === false ? 0 : 1]
     );
 
     const [newVehicle] = await query('SELECT * FROM vehicles WHERE id = ?', [result.insertId]);
@@ -267,7 +269,7 @@ async function updateVehicle(req, res, next) {
     const { matricula, alias, kilometros_actuales, km_proximo_mantenimiento,
             fecha_matriculacion, fecha_itv, fecha_its,
             fecha_tarjeta_transporte,
-            fecha_ultima_revision, fecha_ultimo_servicio } = req.body;
+            fecha_ultima_revision, fecha_ultimo_servicio, revision_material } = req.body;
 
     const updates = [];
     const vals    = [];
@@ -295,6 +297,8 @@ async function updateVehicle(req, res, next) {
     if (fecha_tarjeta_transporte !== undefined) { updates.push('fecha_tarjeta_transporte = ?'); vals.push(fecha_tarjeta_transporte || null); }
     if (fecha_ultima_revision    !== undefined) { updates.push('fecha_ultima_revision = ?');    vals.push(fecha_ultima_revision || null); }
     if (fecha_ultimo_servicio    !== undefined) { updates.push('fecha_ultimo_servicio = ?');    vals.push(fecha_ultimo_servicio || null); }
+    // v76: la VIR y la SVA no llevan la revisión de material
+    if (revision_material        !== undefined) { updates.push('revision_material = ?');        vals.push(revision_material ? 1 : 0); }
     // El próximo mantenimiento a mano (p. ej. el taller dice «vuelva en
     // 5.000»). En blanco (null) = sin referencia, y si en el mismo guardado
     // viajan los km, la línea de abajo la recalcula con ellos: vaciar el campo

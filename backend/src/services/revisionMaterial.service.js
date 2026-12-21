@@ -138,11 +138,28 @@ async function revisionesDe(asignacionId) {
   return res;
 }
 
-/** ¿Esta asignación lleva revisión? Solo con ambulancia y de un tipo que la pida. */
+/**
+ * ¿Este alias es una VIR o una SVA (la V.A.L.)? Solo lo mira la migración v76
+ * para sembrar `vehicles.revision_material`. Se quitan los caracteres que no son
+ * letra ni número y se pasa a mayúsculas: «V.I.R.-01» → VIR01 (prefijo VIR),
+ * «V.A.L.» → VAL (igualdad, para que «VALDEMORO» NO caiga).
+ */
+function esVirSva(alias) {
+  if (alias === undefined || alias === null) return false;
+  const limpio = String(alias).replace(/[^\p{L}\p{N}]/gu, '').toUpperCase();
+  return limpio.startsWith('VIR') || limpio === 'VAL';
+}
+
+/**
+ * ¿Esta asignación lleva revisión? Solo con ambulancia, de un tipo que la pida
+ * y de un vehículo que la lleve (`vehiculo_revision_material` = 0 en la VIR y la
+ * SVA, v76; ausente/null = la lleva).
+ */
 function exigeRevision(asig) {
   return !asig.solo_personal
     && !asig.tramo_de
-    && !(asig.trabajo && TIPOS_TRABAJO_SIN_REVISION_MATERIAL.includes(asig.trabajo.tipo));
+    && !(asig.trabajo && TIPOS_TRABAJO_SIN_REVISION_MATERIAL.includes(asig.trabajo.tipo))
+    && !(asig.vehiculo_revision_material != null && !Number(asig.vehiculo_revision_material));
 }
 
 /** Falta la de inicio y no está exenta. */
@@ -158,5 +175,6 @@ module.exports = {
   guardarRevision,
   revisionesDe,
   exigeRevision,
+  esVirSva,
   revisionInicioPendiente,
 };

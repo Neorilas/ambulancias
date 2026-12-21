@@ -137,6 +137,7 @@ async function getAsignacionCompleta(id, { sinTramos = false } = {}) {
     `SELECT al.*,
             v.matricula, v.alias AS vehiculo_alias,
             v.kilometros_actuales AS vehiculo_km_actual,
+            v.revision_material AS vehiculo_revision_material,
             CONCAT(u.nombre,' ',u.apellidos) AS responsable_nombre,
             u.username AS responsable_username,
             CONCAT(c.nombre,' ',c.apellidos) AS creado_por_nombre,
