@@ -2971,6 +2971,20 @@ const TODAS_LAS_MIGRACIONES = [
              COMMENT 'Pruebas/formación: no cuenta en el informe (v74)' AFTER coordinador_como_conductor`);
     },
   },
+  // Teléfono de contacto del servicio o del paciente (§6.2). Va como v75 porque
+  // la v74 (trabajos.formacion) estaba en curso en otra sesión: son
+  // independientes, el orden entre ellas da igual.
+  {
+    version: 75,
+    name: 'v75_trabajo_telefono_contacto',
+    description: 'trabajos.telefono_contacto: teléfono de quien gestiona el evento o del paciente',
+    async run() {
+      await ensureColumn('trabajos', 'telefono_contacto',
+        `ALTER TABLE trabajos
+           ADD COLUMN telefono_contacto VARCHAR(30) NULL DEFAULT NULL
+             COMMENT 'Contacto del servicio o del paciente (v75)' AFTER ubicacion_url`);
+    },
+  },
 ];
 
 // Las ubicaciones de la v64, en el orden en que se crean (y se enseñan).

@@ -54,7 +54,7 @@ describe('utils/trabajos', () => {
   describe('formularioInicial', () => {
     it('el alta arranca sin ambulancias ni equipo: las dos cosas son opcionales (2026-10-10)', () => {
       expect(formularioInicial(null)).toEqual({
-        nombre: '', descripcion: '', ubicacion: '', ubicacion_url: '', tipo: 'traslado',
+        nombre: '', descripcion: '', ubicacion: '', ubicacion_url: '', telefono_contacto: '', tipo: 'traslado',
         fecha_inicio: '', fecha_fin: '', evento_desde: '', evento_hasta: '', coordinadores: [''], coordinador_como_conductor: false,
         usuarios: [], horario: [], asignaciones: [], previsto: false, formacion: false,
       });
@@ -138,6 +138,12 @@ describe('utils/trabajos', () => {
       expect(validarTrabajo(formValido({ ubicacion_url: 'https://ejemplo.com/maps' })).ubicacion_url)
         .toContain('Google Maps');
     });
+
+    it('v75: el teléfono de contacto es opcional, pero si se pone tiene que parecer un teléfono', () => {
+      expect(validarTrabajo(formValido({ telefono_contacto: '' })).telefono_contacto).toBeUndefined();
+      expect(validarTrabajo(formValido({ telefono_contacto: '600 12 34 56' })).telefono_contacto).toBeUndefined();
+      expect(validarTrabajo(formValido({ telefono_contacto: 'llamar a Ana' })).telefono_contacto).toContain('cifras');
+    });
   });
 
   describe('previsto (v41)', () => {
@@ -183,6 +189,8 @@ describe('utils/trabajos', () => {
       // El formato viejo ya no se manda: con `coordinadores` el backend no lo necesita
       expect(p).not.toHaveProperty('coordinador_user_id');
       expect(p.ubicacion_url).toBeNull();
+      expect(p.telefono_contacto).toBeNull();
+      expect(payloadTrabajo(formValido({ telefono_contacto: ' 600 12 34 56 ' })).telefono_contacto).toBe('600 12 34 56');
       expect(payloadTrabajo(formValido({ ubicacion_url: ' https://maps.app.goo.gl/abc ' })).ubicacion_url)
         .toBe('https://maps.app.goo.gl/abc');
       expect(p.asignaciones).toEqual([{

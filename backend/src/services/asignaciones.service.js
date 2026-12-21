@@ -103,6 +103,7 @@ function marcarFotosInicioTarde(asig, evidencias) {
 function trabajoAparte(fila) {
   const {
     trabajo_identificador, trabajo_nombre, trabajo_descripcion, trabajo_ubicacion, trabajo_ubicacion_url,
+    trabajo_telefono_contacto,
     trabajo_tipo, trabajo_estado, trabajo_fecha_inicio, trabajo_fecha_fin, trabajo_evento_inicio, trabajo_evento_fin,
     trabajo_coordinador_id, trabajo_coordinador_como_conductor,
     trabajo_coordinador_nombre, trabajo_coordinador_apellidos, ...asig
@@ -114,6 +115,7 @@ function trabajoAparte(fila) {
     descripcion:   trabajo_descripcion,
     ubicacion:     trabajo_ubicacion,
     ubicacion_url: trabajo_ubicacion_url,
+    telefono_contacto: trabajo_telefono_contacto ?? null,
     tipo:          trabajo_tipo,
     estado:        trabajo_estado,
     fecha_inicio:  trabajo_fecha_inicio,
@@ -141,6 +143,7 @@ async function getAsignacionCompleta(id, { sinTramos = false } = {}) {
             t.identificador AS trabajo_identificador, t.nombre AS trabajo_nombre,
             t.descripcion AS trabajo_descripcion, t.ubicacion AS trabajo_ubicacion,
             t.ubicacion_url AS trabajo_ubicacion_url,
+            t.telefono_contacto AS trabajo_telefono_contacto,
             t.tipo AS trabajo_tipo, t.estado AS trabajo_estado,
             t.fecha_inicio AS trabajo_fecha_inicio, t.fecha_fin AS trabajo_fecha_fin,
             t.evento_inicio AS trabajo_evento_inicio, t.evento_fin AS trabajo_evento_fin,

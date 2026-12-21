@@ -1130,15 +1130,17 @@ async function createTrabajo(req, res, next) {
         `INSERT INTO trabajos (identificador, nombre, descripcion, ubicacion, ubicacion_url, tipo,
                                fecha_inicio, fecha_fin, evento_inicio, evento_fin,
                                coordinador_user_id, created_by, estado, trabajo_padre_id, coordinador_como_conductor,
-                               presupuesto_id, formacion)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                               presupuesto_id, formacion, telefono_contacto)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [identificador, nombre, textoOpcional(req.body.descripcion) ?? null,
          textoOpcional(req.body.ubicacion) ?? null, textoOpcional(req.body.ubicacion_url) ?? null,
          tipo, fecha_inicio, fecha_fin, eventoFinal?.inicio ?? null, eventoFinal?.fin ?? null,
          coordIds[0] ?? null, req.user.id,
          previsto ? TRABAJO_ESTADOS.PREVISTO : TRABAJO_ESTADOS.PROGRAMADO,
          enc.padreId ?? null, req.body.coordinador_como_conductor === true ? 1 : 0,
-         presupuestoId || null, req.body.formacion === true ? 1 : 0]
+         presupuestoId || null, req.body.formacion === true ? 1 : 0,
+         // v75, al final para no mover el orden de los demás
+         textoOpcional(req.body.telefono_contacto) ?? null]
       );
       const nuevoId = result.insertId;
       if (coordIds.length) await coordinadores.guardarCoordinadores(conn, nuevoId, coordIds);
@@ -1294,6 +1296,7 @@ async function updateTrabajo(req, res, next) {
     const descripcion = textoOpcional(req.body.descripcion);
     const ubicacion   = textoOpcional(req.body.ubicacion);
     const ubicacionUrl = textoOpcional(req.body.ubicacion_url);
+    const telefonoContacto = textoOpcional(req.body.telefono_contacto);
 
     const inicio = fecha_inicio !== undefined ? fecha_inicio : actual.fecha_inicio;
     const fin    = fecha_fin    !== undefined ? fecha_fin    : actual.fecha_fin;
@@ -1452,6 +1455,7 @@ async function updateTrabajo(req, res, next) {
       if (descripcion  !== undefined) { updates.push('descripcion = ?');  vals.push(descripcion); }
       if (ubicacion    !== undefined) { updates.push('ubicacion = ?');    vals.push(ubicacion); }
       if (ubicacionUrl !== undefined) { updates.push('ubicacion_url = ?'); vals.push(ubicacionUrl); }
+      if (telefonoContacto !== undefined) { updates.push('telefono_contacto = ?'); vals.push(telefonoContacto); }
       if (tipo         !== undefined) { updates.push('tipo = ?');         vals.push(tipo); }
       if (typeof req.body.coordinador_como_conductor === 'boolean') {
         updates.push('coordinador_como_conductor = ?'); vals.push(req.body.coordinador_como_conductor ? 1 : 0);

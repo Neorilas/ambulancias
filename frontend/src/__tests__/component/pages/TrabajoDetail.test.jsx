@@ -181,6 +181,19 @@ describe('TrabajoDetail', () => {
     expect(screen.queryByRole('link', { name: 'Buscar en Google Maps' })).not.toBeInTheDocument();
   });
 
+  it('v75: el teléfono de contacto sale como «Llamar» con tel:, y sin él no sale', async () => {
+    trabajosService.get.mockResolvedValue({ ...TRABAJO, telefono_contacto: '+34 600 12 34 56' });
+    const { unmount } = montar();
+    expect(await screen.findByTestId('telefono-contacto')).toHaveAttribute('href', 'tel:+34600123456');
+    expect(screen.getByText('Contacto del servicio/paciente')).toBeInTheDocument();
+    unmount();
+
+    trabajosService.get.mockResolvedValue({ ...TRABAJO });
+    montar();
+    await screen.findByRole('link', { name: 'Buscar en Google Maps' });
+    expect(screen.queryByTestId('telefono-contacto')).not.toBeInTheDocument();
+  });
+
   it('«Tu ambulancia» con el siguiente paso, que abre la operación de siempre (D7)', async () => {
     const user = userEvent.setup();
     montar();

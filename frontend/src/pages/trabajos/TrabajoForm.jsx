@@ -16,6 +16,7 @@ import {
 import { textoSolapes, textoVehiculoOcupado } from '../../utils/miembrosAsignacion.js';
 import { inicioYaPasado, AVISO_INICIO_PASADO, AVISO_INICIO_PASADO_PERSONAL, toInputDatetime } from '../../utils/dateUtils.js';
 import { esEnlaceGoogleMaps, enlaceBusquedaMaps, MAX_ENLACE_MAPS } from '../../utils/mapas.js';
+import { MAX_TELEFONO_CONTACTO } from '../../utils/telefono.js';
 import { cruzaDias, horarioDentro, etiquetaDia, textoTramos } from '../../utils/jornadas.js';
 import { TRABAJO_TIPOS, TIPO_LABELS } from '../../utils/constants.js';
 
@@ -347,6 +348,22 @@ export default function TrabajoForm({ trabajo, onSaved, onClose, inicial, presup
                 Comprobar en Google Maps
               </a>
             </div>
+          )}
+        </div>
+
+        {/* Teléfono de contacto del servicio/paciente (v75): lo ve toda la gente del trabajo */}
+        <div>
+          <label className="label">Teléfono de contacto del servicio/paciente</label>
+          <input type="tel" inputMode="tel" autoComplete="off"
+            className={`input ${errors.telefono_contacto ? 'input-error' : ''}`}
+            value={form.telefono_contacto} onChange={set('telefono_contacto')} maxLength={MAX_TELEFONO_CONTACTO}
+            placeholder="600 12 34 56" data-testid="input-telefono-contacto" />
+          {errors.telefono_contacto ? (
+            <p className="field-error">{errors.telefono_contacto}</p>
+          ) : (
+            <p className="text-xs text-neutral-500 mt-1">
+              Opcional. De quien gestiona el evento o del paciente del traslado. Lo ve toda la gente del trabajo.
+            </p>
           )}
         </div>
 

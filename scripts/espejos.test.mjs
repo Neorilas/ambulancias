@@ -40,6 +40,7 @@ const bCmp = requireBack('./src/services/comprobacionesFin.service.js');
 const bGas = requireBack('./src/utils/gastoTexto.utils.js');
 const bGm  = requireBack('./src/utils/gastoMaterial.js');
 const bPre = requireBack('./src/utils/presupuestos.utils.js');
+const bTel = requireBack('./src/utils/telefono.utils.js');
 
 const fC   = await front('utils/constants.js');
 const fKm  = await front('utils/kmUtils.js');
@@ -49,6 +50,7 @@ const fMat = await front('utils/matricula.js');
 const fCmp = await front('utils/comprobacionesFin.js');
 const fGas = await front('utils/gastoServicio.js');
 const fPre = await front('utils/presupuestos.js');
+const fTel = await front('utils/telefono.js');
 
 const ordenado = (lista) => [...lista].sort();
 const claves = (tipos) => tipos.map(t => t.key);
@@ -349,5 +351,21 @@ describe('presupuestos', () => {
     assert.equal(bPre.errorDocumento('cif', 'A58818501', false), null);
     assert.notEqual(bPre.errorDocumento('cif', 'B12345678', false), null);
     assert.equal(bPre.errorDocumento('cif', 'GB123456789', true), null);
+  });
+});
+
+describe('teléfono de contacto del trabajo (v75)', () => {
+  test('mismo largo máximo', () => assert.equal(fTel.MAX_TELEFONO_CONTACTO, bTel.MAX_TELEFONO_CONTACTO));
+  const casos = ['600 12 34 56', '+34 91-123-45-67', '(91) 123.45.67', '600123', '60012', '', '   ',
+                 '600 12 34 56 ext 3', 'llamar a Ana', '+'.padEnd(31, '1'), '1'.repeat(30), null, undefined, 600123456];
+  for (const v of casos) {
+    test(JSON.stringify(v ?? String(v)), () => assert.equal(fTel.esTelefonoContacto(v), bTel.esTelefonoContacto(v)));
+  }
+  test('casos conocidos', () => {
+    assert.equal(bTel.esTelefonoContacto('600 12 34 56'), true);
+    assert.equal(bTel.esTelefonoContacto('60012'), false);
+    assert.equal(bTel.esTelefonoContacto('llamar a Ana'), false);
+    assert.equal(fTel.enlaceTelefono('+34 600-12-34-56'), 'tel:+34600123456');
+    assert.equal(fTel.enlaceTelefono('(91) 123 45 67'), 'tel:911234567');
   });
 });
