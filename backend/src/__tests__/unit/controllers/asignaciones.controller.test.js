@@ -3102,6 +3102,19 @@ describe('asignación dentro de un trabajo (v33)', () => {
       expect(asig.trabajo_id).toBe(40);
     });
 
+    it('v75: el teléfono de contacto del trabajo llega a la tarjeta de la ambulancia, y sin él null', async () => {
+      bd([], { asig: fila({ trabajo_telefono_contacto: '600 12 34 56' }) });
+      let res = mockRes();
+      await getAsignacion(mockReq({ params: { id: '10' }, user: ADMIN }), res, mockNext());
+      expect(res._json.data.trabajo.telefono_contacto).toBe('600 12 34 56');
+      expect(res._json.data).not.toHaveProperty('trabajo_telefono_contacto');
+
+      bd();
+      res = mockRes();
+      await getAsignacion(mockReq({ params: { id: '10' }, user: ADMIN }), res, mockNext());
+      expect(res._json.data.trabajo.telefono_contacto).toBeNull();
+    });
+
     it('una asignación del modelo antiguo sale con trabajo null', async () => {
       bd([], { asig: fila({ trabajo_id: null, trabajo_nombre: null, trabajo_coordinador_id: null }) });
       const res = mockRes();
