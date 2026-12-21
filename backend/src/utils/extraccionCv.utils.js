@@ -228,6 +228,11 @@ const RELLENO_CARNET = new Set((
 ).split(' '));
 /** Lo que dice «no tengo»: justo delante del disparador o como primera palabra tras él. */
 const SIN_CARNET_ANTES = /\b(?:sin|no\s+(?:tengo|dispongo\s+de|tiene|dispone\s+de))\s*$/;
+/**
+ * Un tipo que aún se está sacando («Carnet C (en progreso)», «C1 en trámite»):
+ * no se tiene. Se mira justo detrás del tipo, sobre las palabras ya partidas.
+ */
+const EN_CURSO = /^(?:en (?:curso|progreso|tramites?|proceso)|obteniendo(?:me)?(?:lo|la)?|sacando(?:me)?(?:lo|la)?|pendiente|estudiando|preparando(?:me)?(?:lo|la)?)\b/;
 
 /** Los tipos que siguen a un disparador, hasta la primera palabra que no es de la lista. */
 function tiposTras(resto) {
@@ -242,13 +247,20 @@ function tiposTras(resto) {
   const tipos = [];
   let afirma = false;
   let niega = false;
+  let enCurso = false;
   for (const [i, w] of palabras.entries()) {
     if (ES_TIPO.has(w)) { tipos.push(w.toUpperCase()); continue; }
     if (i === 0 && (w === 'si' || w === 'no')) { afirma = w === 'si'; niega = w === 'no'; continue; }
+    // «en» es relleno («en vigor»), así que «en progreso» se mira antes
+    if (EN_CURSO.test(palabras.slice(i, i + 2).join(' '))) {
+      enCurso = true;
+      tipos.pop();                                 // solo el tipo de justo delante: «B y C (en curso)» = B
+      break;
+    }
     if (RELLENO_CARNET.has(w) || /^\d{1,4}$/.test(w)) continue;
     break;
   }
-  return { tipos, afirma, niega };
+  return { tipos, afirma, niega, enCurso };
 }
 
 /**
@@ -265,10 +277,10 @@ function carnetDe(texto) {
     const r = tiposTras(t.slice(m.index + m[0].length));
     r.tipos.forEach(x => tipos.add(x));
     if (r.niega || SIN_CARNET_ANTES.test(t.slice(Math.max(0, m.index - 25), m.index))) noTiene = true;
-    else tiene = true;
+    else if (r.tipos.length || !r.enCurso) tiene = true;  // «Carnet de conducir: en trámite» no es tenerlo
   }
-  // BTP es inconfundible aunque no lo preceda «carnet»
-  if (/\bbtp\b/.test(t)) tipos.add('BTP');
+  // BTP es inconfundible aunque no lo preceda «carnet» (salvo «BTP en curso»)
+  if (/\bbtp\b(?![\s:()-]{0,4}(?:en (?:curso|progreso|tramite|proceso)|obteniendo|sacando|pendiente))/.test(t)) tipos.add('BTP');
   const lista = TIPOS_CARNET.filter(x => tipos.has(x));
   if (lista.length || tiene) return { carnet: 1, tipos: lista };
   return { carnet: noTiene ? 0 : null, tipos: [] };

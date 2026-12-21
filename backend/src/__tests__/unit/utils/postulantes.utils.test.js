@@ -33,12 +33,19 @@ describe('postulantes.utils', () => {
       ['Tel: 91 123 45 67', '+34 911 234 567'],
       ['móvil 0034 699-111-222', '+34 699 111 222'],
       ['612.345.678', '+34 612 345 678'],
+      // PDF que extrae el texto con un espacio entre cada carácter
+      ['T e l : + 3 4 7 1 2 3 4 5 6 7 8 a', '+34 712 345 678'],
+      ['+ 3 4 6 1 2 3 4 5 6 7 8', '+34 612 345 678'],
+      ['0 0 3 4 6 9 9 1 1 1 2 2 2', '+34 699 111 222'],
+      ['móvil 34 612 345 678', '+34 612 345 678'],
+      ['(+34) 712 34 56 78', '+34 712 345 678'],
     ])('%s', (texto, esperado) => expect(u.telefonoDe(texto)).toBe(esperado));
 
     it('sin teléfono, o con una cifra que no lo es, da null', () => {
       expect(u.telefonoDe('Hola, adjunto mi CV')).toBeNull();
       expect(u.telefonoDe('612345678901')).toBeNull();       // 12 dígitos
       expect(u.telefonoDe('512345678')).toBeNull();          // no empieza por 6-9
+      expect(u.telefonoDe('CP 28034, 612345678')).toBe('+34 612 345 678'); // el 34 del CP no es prefijo
       expect(u.telefonoDe(null)).toBeNull();
     });
     it('una racha enorme de dígitos acaba rápido y da null', () => {
