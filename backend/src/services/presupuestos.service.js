@@ -44,7 +44,7 @@ const COLUMNAS = `p.id, p.anio, p.numero, p.estado,
   DATE_FORMAT(p.servicio_fecha, '%Y-%m-%d') AS servicio_fecha,
   DATE_FORMAT(p.servicio_fecha_fin, '%Y-%m-%d') AS servicio_fecha_fin,
   p.servicio_horario, p.descripcion, p.iva_porcentaje, p.base, p.cuota_iva, p.total,
-  p.pago_cuando, p.condiciones, p.emisor, p.enviado_at, p.cerrado_at, p.anonimizado_at,
+  p.pago_cuando, p.condiciones, p.emisor, p.logo, p.enviado_at, p.cerrado_at, p.anonimizado_at,
   p.created_at, p.updated_at`;
 
 // «Caducado» no se guarda: es un enviado con la validez pasada. Un parámetro: hoy ('YYYY-MM-DD').

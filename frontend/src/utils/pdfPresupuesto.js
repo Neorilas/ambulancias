@@ -31,7 +31,7 @@ const ANCHO_PAGINA = 210;
 const ALTO_PAGINA = 297;
 const ANCHO = ANCHO_PAGINA - 2 * MARGEN; // 182
 const LIMITE_Y = ALTO_PAGINA - 16;       // el pie ocupa lo de abajo
-const RATIO_LOGO = 380 / 90;             // viewBox de logo-vapss.svg
+const ALTO_LOGO = 20;                    // mm; acaba antes de la raya de 34,5
 
 const pt = (doc, puntos, factor = 1.15) => (puntos / doc.internal.scaleFactor) * factor;
 
@@ -61,8 +61,7 @@ function asegurar(doc, y, alto) {
 
 function cabecera(doc, d, logo) {
   if (logo?.dataUrl) {
-    const alto = 14;
-    doc.addImage(logo.dataUrl, 'PNG', MARGEN, 10, alto * (logo.ratio || RATIO_LOGO), alto);
+    doc.addImage(logo.dataUrl, 'JPEG', MARGEN, 10, ALTO_LOGO * logo.ratio, ALTO_LOGO);
   }
   const derecha = ANCHO_PAGINA - MARGEN;
   doc.setCharSpace(1.1);
@@ -350,7 +349,7 @@ function pies(doc, d) {
 
 /**
  * Construye el PDF. `d` es `documentoPresupuesto(p)`; `logo` es
- * `{ dataUrl, ratio }` (PNG) o null: sin logo el PDF sale igual, sin él.
+ * `{ dataUrl, ratio }` (JPEG, de `logoParaPdf`) o null: sin logo el PDF sale igual, sin él.
  */
 export function construirPdfPresupuesto(JsPDF, autoTable, d, logo = null) {
   const doc = new JsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -367,26 +366,30 @@ export function construirPdfPresupuesto(JsPDF, autoTable, d, logo = null) {
 }
 
 /**
- * El logo SVG como PNG (jsPDF no admite SVG): se dibuja en un canvas a 3×.
- * Si algo falla (sin red, sin canvas), null: el PDF sale sin logo.
+ * El logo del presupuesto (`d.logo`, de `LOGOS_PRESUPUESTO`) como JPEG en data URL:
+ * se carga como imagen y se pasa por un canvas a su tamaño natural. Si algo falla
+ * (sin red, sin canvas), null: el PDF sale sin logo.
  */
-export async function logoComoPng(url = `${import.meta.env.BASE_URL}logo-vapss.svg`) {
+export async function logoParaPdf(logo) {
+  if (!logo?.fichero) return null;
   try {
     const img = new Image();
     await new Promise((resolve, reject) => {
       img.onload = resolve;
       img.onerror = () => reject(new Error('logo'));
-      img.src = url;
+      img.src = `${import.meta.env.BASE_URL}${logo.fichero}`;
     });
-    const ancho = 380 * 3;
-    const alto = 90 * 3;
+    const ancho = img.naturalWidth || Math.round(200 * logo.ratio);
+    const alto = img.naturalHeight || 200;
     const canvas = document.createElement('canvas');
     canvas.width = ancho;
     canvas.height = alto;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, ancho, alto);
     ctx.drawImage(img, 0, 0, ancho, alto);
-    return { dataUrl: canvas.toDataURL('image/png'), ratio: RATIO_LOGO };
+    return { dataUrl: canvas.toDataURL('image/jpeg', 0.92), ratio: ancho / alto };
   } catch {
     return null;
   }
@@ -394,8 +397,9 @@ export async function logoComoPng(url = `${import.meta.env.BASE_URL}logo-vapss.s
 
 /** Genera el PDF de un presupuesto (el de la API o el de `presupuestoDesdeFormulario`) y lo descarga. */
 export async function descargarPdfPresupuesto(p, hoyIso) {
+  const d = documentoPresupuesto(p, hoyIso);
   const [{ jsPDF }, { autoTable }, logo] = await Promise.all([
-    import('jspdf'), import('jspdf-autotable'), logoComoPng(),
+    import('jspdf'), import('jspdf-autotable'), logoParaPdf(d.logo),
   ]);
-  construirPdfPresupuesto(jsPDF, autoTable, documentoPresupuesto(p, hoyIso), logo).save(nombreFicheroPdf(p));
+  construirPdfPresupuesto(jsPDF, autoTable, d, logo).save(nombreFicheroPdf(p));
 }

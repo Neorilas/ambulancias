@@ -17,7 +17,7 @@ const ctrl    = require('../controllers/presupuestos.controller');
 const { authenticate } = require('../middleware/auth.middleware');
 const { ocultarSinPermiso } = require('../middleware/roles.middleware');
 const { handleValidation } = require('../middleware/validate.middleware');
-const { PERMISSIONS, PRESUPUESTO_ESTADOS, PRESUPUESTO_MAX_LINEAS, TIPOS_DOCUMENTO_CLIENTE } = require('../config/constants');
+const { PERMISSIONS, PRESUPUESTO_ESTADOS, PRESUPUESTO_MAX_LINEAS, PRESUPUESTO_LOGOS, TIPOS_DOCUMENTO_CLIENTE } = require('../config/constants');
 
 const router = express.Router();
 
@@ -89,6 +89,7 @@ const validarPresupuesto = [
   body('condiciones.*.titulo').optional({ nullable: true }).isString().isLength({ max: 60 }).withMessage('El título admite hasta 60 caracteres'),
   body('condiciones.*.texto').isString().trim().isLength({ min: 1, max: 500 }).withMessage('Cada condición necesita texto (hasta 500 caracteres)'),
   opcionalTexto('pago_cuando', 200),
+  body('logo').optional({ nullable: true }).isIn(PRESUPUESTO_LOGOS).withMessage('Logo no válido'),
 ];
 
 const validarId = [param('id').isInt({ min: 1 })];

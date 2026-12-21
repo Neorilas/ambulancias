@@ -249,6 +249,7 @@ export function formularioInicial({ presupuesto, ajustes, cliente, hoyIso } = {}
       iva_exento: p.iva_porcentaje === null || p.iva_porcentaje === undefined,
       iva_porcentaje: p.iva_porcentaje === null || p.iva_porcentaje === undefined ? '21' : importeAForm(p.iva_porcentaje),
       pago_cuando: aTexto(p.pago_cuando),
+      logo: claveLogo(p.logo),
       condiciones: (p.condiciones || []).map(c => ({ titulo: aTexto(c.titulo), texto: aTexto(c.texto) })),
     };
   }
@@ -273,6 +274,7 @@ export function formularioInicial({ presupuesto, ajustes, cliente, hoyIso } = {}
     iva_exento: true,
     iva_porcentaje: '21',
     pago_cuando: aTexto(ajustes?.pago_cuando),
+    logo: LOGO_DEFECTO,
     condiciones: (ajustes?.condiciones_defecto || []).map(x => ({ titulo: aTexto(x.titulo), texto: aTexto(x.texto) })),
   };
 }
@@ -310,6 +312,7 @@ export function payloadPresupuesto(form) {
     })),
     iva_porcentaje: form.iva_exento ? null : leerImporte(form.iva_porcentaje),
     pago_cuando: nulo(form.pago_cuando),
+    logo: claveLogo(form.logo),
     condiciones: (form.condiciones || []).map(c => ({
       titulo: String(c.titulo ?? '').trim(), texto: String(c.texto ?? '').trim(),
     })),
@@ -392,6 +395,23 @@ export function presupuestoDesdeFormulario(form, { emisor, numero = null, anio =
 }
 
 // ── El documento: lo que pintan la vista y el PDF ──────────────────────────
+
+/**
+ * Los dos logos (v73). Solo cambia la imagen: el emisor y la numeración PR son
+ * los mismos. `ratio` = ancho / alto del JPEG de public/logos (recortado a 200 px de alto).
+ */
+export const LOGO_DEFECTO = 'vapss';
+export const LOGOS_PRESUPUESTO = {
+  vapss: { clave: 'vapss', etiqueta: 'VAPSS', fichero: 'logos/logo-vapss.jpg', ratio: 329 / 200 },
+  viana: { clave: 'viana', etiqueta: 'Viana Alonso', fichero: 'logos/logo-viana.jpg', ratio: 389 / 200 },
+};
+
+/** La clave del logo; cualquier cosa que no sea uno de los dos, el de por defecto. */
+export function claveLogo(v) {
+  return Object.hasOwn(LOGOS_PRESUPUESTO, v) ? v : LOGO_DEFECTO;
+}
+
+export const logoPresupuesto = (v) => LOGOS_PRESUPUESTO[claveLogo(v)];
 
 const unir = (...partes) => partes.map(x => String(x ?? '').trim()).filter(Boolean).join(' · ');
 
@@ -490,6 +510,7 @@ export function documentoPresupuesto(p, hoyIso) {
     totales,
     pago,
     condiciones,
+    logo: logoPresupuesto(p.logo),
     aceptacion: `Acepto el presupuesto ${numeroTexto} y sus condiciones.`,
     pie: unir(em.nombre, em.web, em.email, em.telefono),
   };
