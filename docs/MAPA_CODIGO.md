@@ -1970,8 +1970,9 @@ ficha). **Un correo sin ningún PDF/DOC/DOCX válido no es un CV** (decisión de
 usuario, 2026-12-20, v17.2.0): `importarCorreo` devuelve `descartado`, no se
 guarda y cuenta en `descartados` como lo automático (también si solo traía un
 `.exe` o un `.zip`). Solo cuando se ha leído el correo entero: uno de más de 30 MB
-entra con el sobre porque no se sabe qué trae. Los importados ANTES de esta
-regla sin adjunto siguen en la BD. Postulante y adjuntos van en **una transacción**.
+entra con el sobre porque no se sabe qué trae. Los 36 importados antes de esta
+regla sin adjunto se borraron en PRO el 2026-12-20 con el sí del usuario (auditoría
+`borrar_postulantes_sin_cv`), y ese día se pasó `reextraer-postulantes.js` a todos. Postulante y adjuntos van en **una transacción**.
 **Cuerpo de un HTML con adjunto:** mailparser solo saca `text` del HTML cuando el
 correo es SOLO HTML; si el HTML va en un `multipart/mixed` con el CV, `text` sale
 vacío y la carta se perdía. Ahí se convierte en `textoDeHtml` con `html-to-text`
