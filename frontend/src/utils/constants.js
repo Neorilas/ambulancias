@@ -255,6 +255,11 @@ export const POSTULANTE_ESTADO_LABELS = {
 // Perfil sacado del CV (v72); null = sin clasificar
 export const POSTULANTE_PERFILES = ['tes', 'enfermeria', 'medicina'];
 export const POSTULANTE_PERFIL_LABELS = { tes: 'TES', enfermeria: 'Enfermería', medicina: 'Medicina' };
+// Tipos de carnet que saca el CV (v72), en el orden en que se guardan («B,C1»)
+export const POSTULANTE_TIPOS_CARNET = ['B', 'B+E', 'BTP', 'C1', 'C1+E', 'C', 'C+E', 'D1', 'D1+E', 'D', 'D+E'];
+// Filtro ?carnet= de la lista: con (carnet = 1), sin (0), no_consta (null)
+export const POSTULANTE_FILTROS_CARNET = ['con', 'sin', 'no_consta'];
+export const POSTULANTE_FILTRO_CARNET_LABELS = { con: 'Con carnet', sin: 'Sin carnet', no_consta: 'Carnet: no consta' };
 
 export const ASIGNACION_ESTADO_COLORS = {
   programada: 'badge-yellow',

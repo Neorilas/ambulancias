@@ -19,7 +19,10 @@ import ListaCorrecciones from '../../components/postulantes/ListaCorrecciones.js
 import DetallePostulante from '../../components/postulantes/DetallePostulante.jsx';
 import EtiquetasPostulante from '../../components/postulantes/EtiquetasPostulante.jsx';
 import { useBuscadorEnUrl, useEstadoEnUrl, usePanelEnUrl, paginaDeUrl } from '../../hooks/useNavegacion.js';
-import { POSTULANTE_ESTADOS, POSTULANTE_ESTADO_LABELS, POSTULANTE_PERFILES, POSTULANTE_PERFIL_LABELS } from '../../utils/constants.js';
+import {
+  POSTULANTE_ESTADOS, POSTULANTE_ESTADO_LABELS, POSTULANTE_PERFILES, POSTULANTE_PERFIL_LABELS,
+  POSTULANTE_TIPOS_CARNET, POSTULANTE_FILTROS_CARNET, POSTULANTE_FILTRO_CARNET_LABELS,
+} from '../../utils/constants.js';
 import { POSTULANTE_ESTADO_COLORS, FILTRO_ANONIMIZADO, FILTRO_SIN_PERFIL, haceCuanto } from '../../utils/postulantes.js';
 import { formatDate } from '../../utils/dateUtils.js';
 import { reportarFalloDeCarga } from '../../utils/reporteErrores.js';
@@ -53,9 +56,20 @@ function EstadoBuzon({ estado, revisando, onRevisar }) {
   );
 }
 
+/**
+ * El filtro de carnet es un solo desplegable con dos claves en la URL:
+ * `carnet` (con / sin / no_consta) o `carnet_tipo` (B, C1…; implica «con»).
+ * Elegir una vacía la otra, para que nunca pidan cosas contradictorias.
+ */
+const PREFIJO_TIPO = 'tipo:';
+const valorCarnet = (url) => (url.carnet_tipo ? PREFIJO_TIPO + url.carnet_tipo : url.carnet);
+const cambioCarnet = (valor) => (valor.startsWith(PREFIJO_TIPO)
+  ? { carnet: '', carnet_tipo: valor.slice(PREFIJO_TIPO.length), pagina: '1' }
+  : { carnet: valor, carnet_tipo: '', pagina: '1' });
+
 export default function Postulantes() {
   const { notify } = useNotification();
-  const [url, cambiar] = useEstadoEnUrl({ q: '', estado: '', perfil: '', pagina: '1', vista: '' });
+  const [url, cambiar] = useEstadoEnUrl({ q: '', estado: '', perfil: '', carnet: '', carnet_tipo: '', pagina: '1', vista: '' });
   const pagina = paginaDeUrl(url.pagina);
   const [texto, setTexto] = useBuscadorEnUrl(url.q, (q) => cambiar({ q, pagina: '1' }));
   const [abierto, abrir, cerrar] = usePanelEnUrl('ver');
@@ -72,7 +86,9 @@ export default function Postulantes() {
     try {
       setDatos(await postulantesService.listar({
         ...(url.q ? { q: url.q } : {}), ...(url.estado ? { estado: url.estado } : {}),
-        ...(url.perfil ? { perfil: url.perfil } : {}), page: pagina,
+        ...(url.perfil ? { perfil: url.perfil } : {}),
+        ...(url.carnet ? { carnet: url.carnet } : {}), ...(url.carnet_tipo ? { carnet_tipo: url.carnet_tipo } : {}),
+        page: pagina,
       }));
     } catch (err) {
       setDatos(null);
@@ -80,7 +96,7 @@ export default function Postulantes() {
       reportarFalloDeCarga(err, 'Postulantes');
       notify.error('No se pudieron cargar los postulantes');
     }
-  }, [url.q, url.estado, url.perfil, pagina, notify]);
+  }, [url.q, url.estado, url.perfil, url.carnet, url.carnet_tipo, pagina, notify]);
 
   useEffect(() => { cargar(); }, [cargar, version]);
 
@@ -145,6 +161,14 @@ export default function Postulantes() {
           {POSTULANTE_PERFILES.map(pf => <option key={pf} value={pf}>{POSTULANTE_PERFIL_LABELS[pf]}</option>)}
           <option value={FILTRO_SIN_PERFIL}>Sin clasificar</option>
         </select>
+        <select className="input w-full sm:w-auto" aria-label="Filtrar por carnet" value={valorCarnet(url)}
+          onChange={e => cambiar(cambioCarnet(e.target.value))}>
+          <option value="">Todos los carnets</option>
+          {POSTULANTE_FILTROS_CARNET.map(c => <option key={c} value={c}>{POSTULANTE_FILTRO_CARNET_LABELS[c]}</option>)}
+          <optgroup label="Por tipo">
+            {POSTULANTE_TIPOS_CARNET.map(t => <option key={t} value={PREFIJO_TIPO + t}>Carnet {t}</option>)}
+          </optgroup>
+        </select>
       </div>
 
       {fallo ? (
@@ -154,7 +178,7 @@ export default function Postulantes() {
         </div>
       ) : !datos ? <PageLoading /> : datos.items.length === 0 ? (
         <div className="card p-6 text-center text-sm text-neutral-500">
-          {url.q || url.estado || url.perfil ? 'Ningún postulante con ese filtro' : 'Todavía no hay postulantes'}
+          {url.q || url.estado || url.perfil || url.carnet || url.carnet_tipo ? 'Ningún postulante con ese filtro' : 'Todavía no hay postulantes'}
         </div>
       ) : (
         <>

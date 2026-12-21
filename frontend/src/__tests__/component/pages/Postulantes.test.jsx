@@ -109,6 +109,35 @@ describe('Postulantes', () => {
     expect(await screen.findByText('Ningún postulante con ese filtro')).toBeInTheDocument();
   });
 
+  it('el filtro de carnet pide con / sin / no consta o un tipo, y se combina con perfil y estado', async () => {
+    svc.listar.mockResolvedValue(PAGINA([FILA_ANA]));
+    montar();
+    await screen.findByText('Ana Pérez');
+    const carnet = screen.getByLabelText('Filtrar por carnet');
+    expect(within(carnet).getByRole('option', { name: 'Carnet C+E' })).toBeInTheDocument();
+    expect(within(carnet).queryByRole('option', { name: 'Carnet A' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Filtrar por perfil'), { target: { value: 'tes' } });
+    fireEvent.change(screen.getByLabelText('Filtrar por estado'), { target: { value: 'nuevo' } });
+    fireEvent.change(carnet, { target: { value: 'sin' } });
+    await waitFor(() => expect(svc.listar).toHaveBeenLastCalledWith({ estado: 'nuevo', perfil: 'tes', carnet: 'sin', page: 1 }));
+    // Un tipo sustituye a «sin»: nunca van los dos
+    fireEvent.change(carnet, { target: { value: 'tipo:C1' } });
+    await waitFor(() => expect(svc.listar).toHaveBeenLastCalledWith({ estado: 'nuevo', perfil: 'tes', carnet_tipo: 'C1', page: 1 }));
+    expect(carnet).toHaveValue('tipo:C1');
+    fireEvent.change(carnet, { target: { value: 'no_consta' } });
+    await waitFor(() => expect(svc.listar).toHaveBeenLastCalledWith({ estado: 'nuevo', perfil: 'tes', carnet: 'no_consta', page: 1 }));
+    fireEvent.change(carnet, { target: { value: '' } });
+    await waitFor(() => expect(svc.listar).toHaveBeenLastCalledWith({ estado: 'nuevo', perfil: 'tes', page: 1 }));
+  });
+
+  it('el filtro de carnet sale de la URL al entrar', async () => {
+    svc.listar.mockResolvedValue(PAGINA([]));
+    montar('/postulantes?carnet_tipo=D%2BE');
+    expect(await screen.findByText('Ningún postulante con ese filtro')).toBeInTheDocument();
+    expect(svc.listar).toHaveBeenLastCalledWith({ carnet_tipo: 'D+E', page: 1 });
+    expect(screen.getByLabelText('Filtrar por carnet')).toHaveValue('tipo:D+E');
+  });
+
   it('el buscador filtra reposado', async () => {
     montar();
     await screen.findByText('Ana Pérez');

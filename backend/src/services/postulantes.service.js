@@ -16,7 +16,9 @@ const { ahora } = require('../utils/fecha.utils');
 const logger = require('../utils/logger.utils');
 const { logAudit } = require('./auditoria.service');
 const { haceMeses } = require('./limpiezaRegistros.service');
-const { POSTULANTE_ESTADOS, POSTULANTE_PERFILES, POSTULANTES_RETENCION_MESES } = require('../config/constants');
+const {
+  POSTULANTE_ESTADOS, POSTULANTE_PERFILES, POSTULANTE_TIPOS_CARNET, POSTULANTES_RETENCION_MESES,
+} = require('../config/constants');
 const { datosDeCv, elegirPerfilCarnet, carnetEscrito } = require('../utils/extraccionCv.utils');
 const { textoDeAdjunto } = require('./textoCv.service');
 
@@ -40,8 +42,12 @@ const escaparLike = (s) => String(s).replace(/[\\%_]/g, (c) => `\\${c}`);
  * POSTULANTE_ESTADOS o 'anonimizado' (que no es un valor del ENUM: es
  * `anonimizado_at IS NOT NULL`). Sin `estado`, los anonimizados no salen.
  * `perfil`: uno de POSTULANTE_PERFILES o 'sin' (sin clasificar).
+ * `carnet`: 'con' (1), 'sin' (0) o 'no_consta' (NULL). `carnetTipo`: uno de
+ * POSTULANTE_TIPOS_CARNET, exacto dentro de `carnet_tipos` con FIND_IN_SET
+ * («C» no encaja con «C1» ni «C+E»); implica carnet = 1. Lo que no esté en la
+ * lista se ignora aquí: el controlador ya lo ha rechazado con 400.
  */
-async function listar({ q, estado, perfil, page } = {}) {
+async function listar({ q, estado, perfil, carnet, carnetTipo, page } = {}) {
   const pagina = Math.max(1, parseInt(page, 10) || 1);
   const donde = [];
   const params = [];
@@ -52,6 +58,13 @@ async function listar({ q, estado, perfil, page } = {}) {
   }
   if (perfil === 'sin') donde.push('p.perfil IS NULL');
   else if (POSTULANTE_PERFILES.includes(perfil)) { donde.push('p.perfil = ?'); params.push(perfil); }
+  if (carnet === 'con') donde.push('p.carnet = 1');
+  else if (carnet === 'sin') donde.push('p.carnet = 0');
+  else if (carnet === 'no_consta') donde.push('p.carnet IS NULL');
+  if (POSTULANTE_TIPOS_CARNET.includes(carnetTipo)) {
+    donde.push('p.carnet = 1 AND FIND_IN_SET(?, p.carnet_tipos) > 0');
+    params.push(carnetTipo);
+  }
   const texto = String(q || '').trim().slice(0, 100);
   if (texto) {
     const like = `%${escaparLike(texto)}%`;

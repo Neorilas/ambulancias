@@ -155,7 +155,7 @@ tablas de abajo listan la ruta **sin** ese prefijo.
 | `/flota` | `flota.routes.js` | `flota.controller.js` | GET `/ubicaciones` (mapa de flota). **Permiso `ver_mapa_flota` (administrador; superadmin por código)**; el flag `menu_flota` se retiró el 2026-12-06 (§2.6, §7) |
 | `/informes` | `informes.routes.js` | `informes.controller.js` | GET `/mensual?mes=YYYY-MM` (el mes + resumen del anterior y del mismo mes del año pasado) y GET `/tecnico/:userId?mes=YYYY-MM` (los servicios de un técnico con sus horas y lo que no cuadra). **Permiso `ver_informes` (administrador y superadmin)**: lleva el desglose nominal por técnico. (§2.7) |
 | `/facturas` | `facturas.routes.js` | `facturas.controller.js` | GET `/` (todas, sin el PDF, con su vehículo y revisión si son de mantenimiento; `?vehicle_id=N` solo las de ese vehículo) · POST `/leer` (multipart `fichero`: paso 1 de la subida, lee el PDF y devuelve los datos **sin guardar**; `uploadLimiter` + `subirPdf`) · POST `/` (multipart `fichero` + `proveedor`, `numero`, `fecha_emision`, `importe?`, `notas?`, `vehicle_id?`, `revision_id?` —factura de mantenimiento, §2.8—; `uploadLimiter` + `subirPdf`) · GET `/:id/descarga` · DELETE `/:id` · GET `/buzon` (estado del buzón) · POST `/buzon/revisar` (revisa ya; 409 si no está configurado). **Permiso `ver_facturas` (administrador y superadmin), y oculta para el resto: 404 como una ruta inexistente** (`ocultarSinPermiso`, antes de multer). (§2.8) |
-| `/postulantes` | `postulantes.routes.js` | `postulantes.controller.js` → `postulantes.service` / `buzonPostulantes.service` | GET `/buzon` (estado del buzón) · POST `/buzon/revisar` (lee ya; 409 si no está configurado) · GET `/` (`?q=&estado=&page=`; `estado` también vale `anonimizado`) · GET `/:id` (ficha con cuerpo y adjuntos sin contenido; `ver_postulante` en la auditoría) · PATCH `/:id` (`estado`, `notas`, `nombre`, `email`, `telefono`) · POST `/:id/anonimizar` · GET `/:id/adjuntos/:adjuntoId/descarga` (`descargar_cv` en cada descarga; con `?vista=1`, `ver_cv`) · POST `/:id/correcciones` · GET `/correcciones` · PATCH `/correcciones/:id` (datos mal sacados). Las fijas (también `/correcciones`) van antes de `/:id`. **Permiso `ver_postulantes` (administrador y superadmin), oculta para el resto: 404** (`ocultarSinPermiso`). **No sale en `GET /api/`.** (§2.16) |
+| `/postulantes` | `postulantes.routes.js` | `postulantes.controller.js` → `postulantes.service` / `buzonPostulantes.service` | GET `/buzon` (estado del buzón) · POST `/buzon/revisar` (lee ya; 409 si no está configurado) · GET `/` (`?q=&estado=&perfil=&carnet=&carnet_tipo=&page=`; `estado` también vale `anonimizado`; `carnet`/`carnet_tipo` fuera de lista: 400) · GET `/:id` (ficha con cuerpo y adjuntos sin contenido; `ver_postulante` en la auditoría) · PATCH `/:id` (`estado`, `notas`, `nombre`, `email`, `telefono`) · POST `/:id/anonimizar` · GET `/:id/adjuntos/:adjuntoId/descarga` (`descargar_cv` en cada descarga; con `?vista=1`, `ver_cv`) · POST `/:id/correcciones` · GET `/correcciones` · PATCH `/correcciones/:id` (datos mal sacados). Las fijas (también `/correcciones`) van antes de `/:id`. **Permiso `ver_postulantes` (administrador y superadmin), oculta para el resto: 404** (`ocultarSinPermiso`). **No sale en `GET /api/`.** (§2.16) |
 
 Funciones internas útiles. **Los controladores solo traducen HTTP; lo que
 se comparte está en `services/`** (y ningún servicio importa un
@@ -2092,6 +2092,22 @@ vacío y la carta se perdía. Ahí se convierte en `textoDeHtml` con `html-to-te
   lista (sin «Sin clasificar», para eso está el filtro `?perfil=tes|…|sin`) y en
   la ficha, con su origen y «No es correcto». `POSTULANTE_PERFILES` en las dos
   `constants.js` (`espejos.test.mjs`).
+- **Filtro de carnet en la lista (v17.5.0).** `GET /postulantes?carnet=con|sin|no_consta`
+  (`carnet` = 1 / 0 / NULL) y `?carnet_tipo=B|…|D+E`, combinables con `q`,
+  `estado` y `perfil`. Un tipo busca **exacto** con `FIND_IN_SET(?, p.carnet_tipos)`
+  y parámetro (así «C» no encaja con «C1» ni «C+E»; nunca `LIKE` ni concatenar)
+  y lleva `p.carnet = 1`. **Lista cerrada en el controlador**: un valor que no
+  esté en `POSTULANTE_FILTROS_CARNET` / `POSTULANTE_TIPOS_CARNET` (también un
+  array por repetir el parámetro, o «c1» en minúscula) da **400** sin llegar a la
+  BD; el servicio, por si acaso, ignora lo que no esté en la lista. Los tipos
+  son ahora `POSTULANTE_TIPOS_CARNET` de `config/constants.js` (la
+  `TIPOS_CARNET` de `extraccionCv.utils.js` apunta ahí) y su espejo en
+  `utils/constants.js`, vigilados por `espejos.test.mjs`: un tipo nuevo que
+  saque el CV sale solo en el filtro. En pantalla es **un solo desplegable**
+  («Todos los carnets / Con carnet / Sin carnet / Carnet: no consta» + grupo «Por
+  tipo») con dos claves en la URL (`carnet`, `carnet_tipo`, `useEstadoEnUrl`):
+  elegir una vacía la otra, para no pedir «sin carnet» y «C1» a la vez. Valores
+  `con/sin/no_consta`, nunca nombres de rol (`sinRolesEnCodigo.test.js`).
 - **Ya importados: `backend/scripts/reextraer-postulantes.js`** repite
   `reextraer` en todos los no anonimizados (solo recuentos en la salida y un
   `reextraer_postulantes` en la auditoría): `docker exec ambulancia-backend node

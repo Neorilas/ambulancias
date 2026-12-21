@@ -13,6 +13,7 @@
  */
 
 const { telefonoDe } = require('./postulantes.utils');
+const { POSTULANTE_TIPOS_CARNET } = require('../config/constants');
 
 const MAX_TEXTO = 20000;
 
@@ -214,8 +215,8 @@ function perfilDeCorreo(asunto, cuerpo) {
 
 // ── Carnet de conducir ───────────────────────────────────────────────────────
 
-/** Tipos que se reconocen, en el orden en que se guardan y se enseñan. */
-const TIPOS_CARNET = ['B', 'B+E', 'BTP', 'C1', 'C1+E', 'C', 'C+E', 'D1', 'D1+E', 'D', 'D+E'];
+/** Tipos que se reconocen, en el orden en que se guardan y se enseñan (los comparte el filtro de la lista). */
+const TIPOS_CARNET = POSTULANTE_TIPOS_CARNET;
 const ES_TIPO = new Set(TIPOS_CARNET.map(t => t.toLowerCase()));
 /** Dónde empieza a hablarse del carnet. */
 // Espacios ACOTADOS ({1,3}, [\s:]{0,6}): con `\s*:?\s*` una racha de 20 000

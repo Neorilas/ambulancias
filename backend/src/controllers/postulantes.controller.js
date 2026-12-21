@@ -14,6 +14,7 @@ const { success, error, notFound } = require('../utils/response.utils');
 const { logAudit, logAccesoSensible } = require('../services/auditoria.service');
 const { nombreDescargaCv } = require('../utils/postulantes.utils');
 const servicio = require('../services/postulantes.service');
+const { POSTULANTE_FILTROS_CARNET, POSTULANTE_TIPOS_CARNET } = require('../config/constants');
 const buzon    = require('../services/buzonPostulantes.service');
 
 function idDe(valor) {
@@ -32,11 +33,22 @@ function errorDeServicio(err, res, next) {
   return next(err);
 }
 
-/** GET /postulantes — la página pedida, con buscador y filtro de estado. */
+/** Un filtro de lista cerrada: vacío = sin filtrar; fuera de la lista = undefined (400). */
+function filtroDe(valor, lista) {
+  if (valor === undefined || valor === '') return null;
+  return typeof valor === 'string' && lista.includes(valor) ? valor : undefined;
+}
+
+/** GET /postulantes — la página pedida, con buscador y filtros de estado, perfil y carnet. */
 async function listPostulantes(req, res, next) {
   try {
+    const carnet = filtroDe(req.query?.carnet, POSTULANTE_FILTROS_CARNET);
+    if (carnet === undefined) return error(res, 'Filtro de carnet no válido', 400);
+    const carnetTipo = filtroDe(req.query?.carnet_tipo, POSTULANTE_TIPOS_CARNET);
+    if (carnetTipo === undefined) return error(res, 'Tipo de carnet no válido', 400);
     return success(res, await servicio.listar({
-      q: req.query?.q, estado: req.query?.estado, perfil: req.query?.perfil, page: req.query?.page,
+      q: req.query?.q, estado: req.query?.estado, perfil: req.query?.perfil,
+      carnet: carnet ?? undefined, carnetTipo: carnetTipo ?? undefined, page: req.query?.page,
     }));
   } catch (err) { next(err); }
 }

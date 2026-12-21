@@ -216,6 +216,31 @@ describe('postulantes.controller', () => {
       expect(servicio.listar).toHaveBeenCalledWith({ q: 'ana', estado: 'nuevo', page: '2' });
     });
 
+    it('listPostulantes pasa el filtro de carnet y el tipo, combinables con perfil y estado', async () => {
+      servicio.listar.mockResolvedValue({ items: [], total: 0 });
+      const res = mockRes();
+      await ctrl.listPostulantes(mockReq({ user: ADMIN, query: { perfil: 'tes', estado: 'nuevo', carnet: 'con', carnet_tipo: 'C+E' } }), res, mockNext());
+      expect(res.statusCode).toBe(200);
+      expect(servicio.listar).toHaveBeenCalledWith({ estado: 'nuevo', perfil: 'tes', carnet: 'con', carnetTipo: 'C+E' });
+      servicio.listar.mockClear();
+      await ctrl.listPostulantes(mockReq({ user: ADMIN, query: { carnet: 'no_consta', carnet_tipo: '' } }), mockRes(), mockNext());
+      expect(servicio.listar).toHaveBeenCalledWith({ carnet: 'no_consta' });
+    });
+
+    it.each([
+      [{ carnet: 'si' }, 'Filtro de carnet no válido'],
+      [{ carnet: ['con', 'sin'] }, 'Filtro de carnet no válido'],
+      [{ carnet_tipo: 'A' }, 'Tipo de carnet no válido'],
+      [{ carnet_tipo: 'c1' }, 'Tipo de carnet no válido'],
+      [{ carnet_tipo: "B') OR 1=1 -- " }, 'Tipo de carnet no válido'],
+    ])('listPostulantes rechaza con 400 un filtro de carnet fuera de la lista (%j)', async (consulta, mensaje) => {
+      const res = mockRes();
+      await ctrl.listPostulantes(mockReq({ user: ADMIN, query: consulta }), res, mockNext());
+      expect(res.statusCode).toBe(400);
+      expect(JSON.stringify(res._json)).toContain(mensaje);
+      expect(servicio.listar).not.toHaveBeenCalled();
+    });
+
     it('revisar sin configurar da 409 y no lee; configurado, lee y devuelve el estado', async () => {
       buzon.configurado.mockReturnValue(false);
       let res = mockRes();
