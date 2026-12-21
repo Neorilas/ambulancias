@@ -61,6 +61,22 @@ describe('exigeRevision / revisionInicioPendiente', () => {
     expect(svc.exigeRevision({ solo_personal: 0, trabajo: { tipo: 'logistica_nave' } })).toBe(false);
     expect(svc.exigeRevision({ solo_personal: 0, trabajo: { tipo: 'botiquin' } })).toBe(true);
   });
+  it('un vehículo sin revisión (v76: VIR, SVA) no la exige; con 1 o sin la marca, sí', () => {
+    expect(svc.exigeRevision({ solo_personal: 0, vehiculo_revision_material: 0 })).toBe(false);
+    expect(svc.exigeRevision({ solo_personal: 0, vehiculo_revision_material: '0' })).toBe(false);
+    expect(svc.exigeRevision({ solo_personal: 0, vehiculo_revision_material: 1 })).toBe(true);
+    expect(svc.exigeRevision({ solo_personal: 0, vehiculo_revision_material: null })).toBe(true);
+    expect(svc.exigeRevision({ solo_personal: 0 })).toBe(true);
+    expect(svc.revisionInicioPendiente({ solo_personal: 0, vehiculo_revision_material: 0, revision_material: { inicio: null } })).toBe(false);
+  });
+  it('esVirSva: V.I.R.-01 y V.A.L. sí; VALDEMORO y otros no', () => {
+    expect(svc.esVirSva('V.I.R.-01')).toBe(true);
+    expect(svc.esVirSva('VIR 2')).toBe(true);
+    expect(svc.esVirSva('V.A.L.')).toBe(true);
+    expect(svc.esVirSva('VALDEMORO')).toBe(false);
+    expect(svc.esVirSva('Ambulancia 01')).toBe(false);
+    expect(svc.esVirSva(null)).toBe(false);
+  });
   it('pendiente solo si se exige, no está exenta y no hay revisión de inicio', () => {
     const base = { solo_personal: 0, revision_material: { inicio: null, fin: null } };
     expect(svc.revisionInicioPendiente(base)).toBe(true);

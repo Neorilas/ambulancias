@@ -24,6 +24,7 @@ const { query, transaction } = require('./database');
 const logger    = require('../utils/logger.utils');
 const { instanteEnEspana, ahora: ahoraUtc } = require('../utils/fecha.utils');
 const { esValVir } = require('../services/medicacion.service');
+const { esVirSva } = require('../services/revisionMaterial.service');
 const { DOTACION_MINIMA_UVI_2026 } = require('./medicacionMinima');
 const { SQL_FIJAR_PROXIMO_MANTENIMIENTO } = require('../utils/mantenimiento.utils');
 const { TALLAS_ROPA, TIPOS_MOV_ROPA, POSTULANTE_ESTADOS, PRESUPUESTO_LOGOS, PRESUPUESTO_LOGO_DEFECTO } = require('./constants');
@@ -2983,6 +2984,26 @@ const TODAS_LAS_MIGRACIONES = [
         `ALTER TABLE trabajos
            ADD COLUMN telefono_contacto VARCHAR(30) NULL DEFAULT NULL
              COMMENT 'Contacto del servicio o del paciente (v75)' AFTER ubicacion_url`);
+    },
+  },
+  // La VIR y la SVA (V.A.L.) no llevan la revisión de material (§6.1). Marca por
+  // vehículo: el alias solo se mira aquí, una vez; luego manda la casilla de
+  // «Editar vehículo». Si otra sesión ya cogió la v76, renumerar.
+  {
+    version: 76,
+    name: 'v76_vehiculo_revision_material',
+    description: 'vehicles.revision_material: la VIR y la SVA no llevan la revisión de material',
+    async run() {
+      const nueva = await ensureColumn('vehicles', 'revision_material',
+        `ALTER TABLE vehicles
+           ADD COLUMN revision_material TINYINT(1) NOT NULL DEFAULT 1
+             COMMENT '0 = sus asignaciones no piden la revisión de material (VIR, SVA) (v76)'
+             AFTER aviso_mantenimiento_km`);
+      if (!nueva) return;
+      const [vehiculos] = await query(`SELECT id, alias FROM vehicles WHERE deleted_at IS NULL`);
+      const marcados = vehiculos.filter(v => esVirSva(v.alias));
+      for (const v of marcados) await query(`UPDATE vehicles SET revision_material = 0 WHERE id = ?`, [v.id]);
+      logger.info(`Revisión de material: sin revisión (VIR/SVA): ${marcados.length ? marcados.map(v => v.alias).join(', ') : 'ninguno'}`);
     },
   },
 ];

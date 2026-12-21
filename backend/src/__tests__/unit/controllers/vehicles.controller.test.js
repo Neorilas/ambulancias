@@ -269,6 +269,20 @@ describe('vehicles.controller', () => {
       expect(insert[1][1]).toBe('Ambulancia 5');
     });
 
+    it('revision_material: por defecto 1; con false, 0 (v76)', async () => {
+      for (const [extra, esperado] of [[{}, 1], [{ revision_material: false }, 0]]) {
+        query.mockReset();
+        query.mockResolvedValueOnce([[]]);
+        query.mockResolvedValueOnce([{ insertId: 5 }]);
+        query.mockResolvedValueOnce([[{ id: 5 }]]);
+        await createVehicle(mockReq({
+          body: { matricula: '1234BCD', alias: 'A5', ...extra }, user: { id: 1, username: 'admin' },
+        }), mockRes(), mockNext());
+        const vals = query.mock.calls[1][1];
+        expect(vals[vals.length - 1]).toBe(esperado);
+      }
+    });
+
     it('returns 409 for duplicate matricula', async () => {
       query.mockResolvedValueOnce([[{ id: 1 }]]);
       const res = mockRes();
@@ -379,6 +393,18 @@ describe('vehicles.controller', () => {
       // El COALESCE lee el km YA escrito: MySQL evalúa el SET de izquierda a derecha
       expect(sql.indexOf('kilometros_actuales = ?')).toBeLessThan(sql.indexOf('COALESCE(km_proximo_mantenimiento'));
       expect(vals).toEqual([32000, 1]);
+    });
+
+    it('revision_material false se guarda como 0 (v76)', async () => {
+      query.mockResolvedValueOnce([[{ id: 1 }]]);
+      query.mockResolvedValueOnce([]);
+      query.mockResolvedValueOnce([[{ id: 1 }]]);
+      await updateVehicle(mockReq({
+        params: { id: '1' }, body: { revision_material: false }, user: { id: 1, username: 'admin' },
+      }), mockRes(), mockNext());
+      const [sql, vals] = query.mock.calls[1];
+      expect(sql).toContain('revision_material = ?');
+      expect(vals).toEqual([0, 1]);
     });
 
     it('el próximo mantenimiento a mano va antes que el recálculo, y en blanco se vacía', async () => {

@@ -178,6 +178,7 @@ async function leerAsignacionesDelTrabajo(id) {
             (SELECT COUNT(*) FROM vehicle_incidencias vn WHERE vn.asignacion_id = al.id) AS num_incidencias,
             -- Revisión de material (v50): solo si falta la de inicio (inicio_pendiente)
             al.revision_material_exenta, tt.tipo AS trabajo_tipo,
+            v.revision_material AS vehiculo_revision_material,
             (SELECT COUNT(*) FROM asignacion_revisiones_material rm
               WHERE rm.asignacion_id = al.id AND rm.momento = 'inicio') AS revision_inicio
      FROM asignaciones_libres al
@@ -225,12 +226,13 @@ async function leerAsignacionesDelTrabajo(id) {
     [id]
   );
   const persona = ({ asignacion_id, rol, ...p }) => p;
-  return asigs.map(({ revision_material_exenta, trabajo_tipo, revision_inicio, ...a }) => ({
+  return asigs.map(({ revision_material_exenta, trabajo_tipo, revision_inicio, vehiculo_revision_material, ...a }) => ({
     ...a,
     // Solo la ve quien ya ve la ambulancia entera: NO está en `ambulanciaAjena`
     revision_material: (() => {
       const exigida = revisionMaterial.exigeRevision({
         solo_personal: !!Number(a.solo_personal), tramo_de: a.tramo_de, trabajo: { tipo: trabajo_tipo },
+        vehiculo_revision_material,
       });
       return {
         exigida,

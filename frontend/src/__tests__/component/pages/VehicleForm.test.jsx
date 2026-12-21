@@ -83,7 +83,7 @@ describe('VehicleForm · alta', () => {
     await u.click(guardar());
     await act(async () => {});
     expect(vehiclesService.create).toHaveBeenCalledWith({
-      alias: 'Amb nueva', matricula: '1234BCD',
+      alias: 'Amb nueva', matricula: '1234BCD', revision_material: true,
       fecha_matriculacion: null, fecha_itv: null, fecha_its: null, fecha_tarjeta_transporte: null,
       fecha_ultima_revision: '2026-05-01', fecha_ultimo_servicio: '2026-06-01',
       km_proximo_mantenimiento: 45000, kilometros_actuales: 1200,
@@ -175,6 +175,18 @@ describe('VehicleForm · fechas de revisión', () => {
 });
 
 describe('VehicleForm · edición', () => {
+  it('casilla «Lleva revisión de material»: marcada por defecto; con 0 llega desmarcada y se manda false', async () => {
+    const { u } = abrir({ vehicle: { ...EXISTENTE, revision_material: 0 } });
+    const casilla = screen.getByTestId('marcar-revision-material').querySelector('input');
+    expect(casilla).not.toBeChecked();
+    await u.click(casilla);
+    expect(casilla).toBeChecked();
+    await u.click(casilla);
+    await u.click(guardar('Actualizar'));
+    await act(async () => {});
+    expect(vehiclesService.update).toHaveBeenCalledWith(9, expect.objectContaining({ revision_material: false }));
+  });
+
   it('precarga y actualiza con update(id, payload)', async () => {
     const { u, onSaved } = abrir({ vehicle: EXISTENTE });
     expect(screen.getByText('Editar: Amb 9')).toBeInTheDocument();

@@ -72,6 +72,7 @@ export default function VehicleForm({ vehicle, onSaved, onClose }) {
   const [form,   setForm]   = useState({
     matricula:             vehicle?.matricula             || '',
     alias:                 vehicle?.alias                 || '',
+    revision_material:     vehicle ? !!Number(vehicle.revision_material ?? 1) : true,
     kilometros_actuales:   vehicle?.kilometros_actuales   ?? '',
     fecha_matriculacion:   toInputDate(vehicle?.fecha_matriculacion),
     fecha_itv:                toInputDate(vehicle?.fecha_itv),
@@ -128,6 +129,7 @@ export default function VehicleForm({ vehicle, onSaved, onClose }) {
       fecha_tarjeta_transporte: form.fecha_tarjeta_transporte || null,
       fecha_ultima_revision:    form.fecha_ultima_revision    || null,
       fecha_ultimo_servicio:    form.fecha_ultimo_servicio    || null,
+      revision_material:        !!form.revision_material,
       // En blanco (null) el backend lo calcula con los km: siguiente múltiplo
       // de 15.000 por encima
       km_proximo_mantenimiento: parseKm(form.km_proximo_mantenimiento) || null,
@@ -248,6 +250,19 @@ export default function VehicleForm({ vehicle, onSaved, onClose }) {
               </p>}
         </div>
 
+        {/* Revisión de material (v76): se desmarca en la VIR y la SVA */}
+        <label className="flex items-start gap-2.5 rounded-lg border border-neutral-200 px-3 py-2.5 cursor-pointer"
+          data-testid="marcar-revision-material">
+          <input type="checkbox" className="mt-0.5" checked={!!form.revision_material}
+            onChange={e => setForm(f => ({ ...f, revision_material: e.target.checked }))} />
+          <span className="text-sm">
+            <span className="font-medium text-neutral-900">Lleva revisión de material</span>
+            <span className="hint block">
+              Al iniciar y al finalizar se comprueba la lista de equipos (Pulsi, tensiómetros,
+              DESA…). Desmárcala para la VIR y la SVA.
+            </span>
+          </span>
+        </label>
 
         {/* ITV e ITS */}
         <div className="border border-neutral-200 rounded-lg p-3 space-y-3">
