@@ -8,7 +8,7 @@ import { usersService } from '../../services/users.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import {
   formularioInicial, ambulanciaVacia, validarTrabajo, payloadTrabajo, asociadosDeFormulario,
-  coordinadoresDe, coordinaComoConductor, palabraCoordinador,
+  coordinadoresDe, coordinaComoConductor, palabraCoordinador, esDeFormacion,
 } from '../../utils/trabajos.js';
 import {
   payloadEncadenado, padreSinEvento, ambulanciasEncadenables, equipoPrecargado,
@@ -54,6 +54,8 @@ export default function TrabajoEncadenadoForm({ trabajo, onSaved, onClose }) {
       coordinadores: coordinadoresDe(trabajo).length ? coordinadoresDe(trabajo).map(c => c.id) : [''],
       // v65: hereda del anterior cómo se llama a su coordinador
       coordinador_como_conductor: coordinaComoConductor(trabajo),
+      // v74: el que va tras uno de formación también lo es
+      formacion: esDeFormacion(trabajo),
       usuarios: equipoPrecargado(trabajo),
       asignaciones: origen.map(a => ({
         ...ambulanciaVacia(),

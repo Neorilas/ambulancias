@@ -578,6 +578,22 @@ describe('informes.service · horas previstas del evento', () => {
     expect(params[0].toISOString()).toBe('2026-08-31T22:00:00.000Z');
   });
 
+  it('los trabajos de pruebas/formación (v74) no entran: ni sus asignaciones, ni su Equipo, ni «sin ambulancia»', async () => {
+    bd({});
+    await inf.calcularInforme('2026-09', AHORA);
+    const sqls = query.mock.calls.map(([q]) => q);
+    const asign = sqls.find(q => q.includes('FROM asignaciones_libres al') && !q.includes('FROM asignacion_usuarios'));
+    const miembros = sqls.find(q => q.includes('FROM asignacion_usuarios'));
+    const sinAmb = sqls.find(q => q.includes('FROM trabajos t'));
+    for (const q of [asign, miembros]) expect(q).toMatch(/NOT EXISTS \(SELECT 1 FROM trabajos fm\s+WHERE fm.id = al.trabajo_id AND fm.formacion = 1\)/);
+    expect(sinAmb).toContain('t.formacion = 0');
+
+    query.mockReset();
+    query.mockImplementation(async (sql) => (sql.includes('FROM users') ? [[{ id: 7, nombre: 'Ana', apellidos: 'Ruiz' }]] : [[]]));
+    await inf.detalleTecnico('2026-09', 7, 1, AHORA);
+    expect(query.mock.calls.find(([q]) => q.includes('FROM asignacion_usuarios au'))[0]).toContain('fm.formacion = 1');
+  });
+
   it('el detalle del técnico trae las previstas de cada servicio', async () => {
     query.mockReset();
     query.mockImplementation(async (sql) => {

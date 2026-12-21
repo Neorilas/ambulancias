@@ -29,6 +29,9 @@ const validarCamposTrabajo = [
   // v65: solo el rótulo; el coordinador se enseña como «Conductor»
   body('coordinador_como_conductor').optional().isBoolean({ strict: true })
     .withMessage('coordinador_como_conductor debe ser true o false'),
+  // v74: trabajo de pruebas/formación, fuera del informe
+  body('formacion').optional().isBoolean({ strict: true })
+    .withMessage('formacion debe ser true o false'),
   body('ubicacion_url').optional({ nullable: true })
     .custom(v => (typeof v === 'string' && v.trim() === '') || esEnlaceGoogleMaps(v))
     .withMessage('El enlace de la ubicación tiene que ser de Google Maps (el de «Compartir»)'),

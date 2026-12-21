@@ -10,7 +10,8 @@ import CalendarioTrab from '../../components/calendar/CalendarioTrab.jsx';
 import { formatDateTime } from '../../utils/dateUtils.js';
 import { esDiaValido } from '../../utils/calendario.js';
 import { TRABAJO_TIPOS, TIPO_LABELS, PERMISSIONS } from '../../utils/constants.js';
-import { ambulanciasDeFila, sinCerrar } from '../../utils/trabajos.js';
+import { ambulanciasDeFila, sinCerrar, esDeFormacion } from '../../utils/trabajos.js';
+import BadgeFormacion from '../../components/trabajos/BadgeFormacion.jsx';
 import { useEstadoEnUrl, useBuscadorEnUrl, paginaDeUrl } from '../../hooks/useNavegacion.js';
 import MarcaPresupuesto from '../../components/presupuestos/MarcaPresupuesto.jsx';
 import TrabajoForm from './TrabajoForm.jsx';
@@ -272,6 +273,7 @@ export default function TrabajoList() {
                             <span className="font-semibold text-neutral-900">{t.nombre}</span>
                             <EstadoBadge estado={t.estado} />
                             <TipoBadge tipo={t.tipo} />
+                            {esDeFormacion(t) && <BadgeFormacion />}
                             {/* Trabajo encadenado (v61): va tras otro */}
                             {t.trabajo_padre_identificador && (
                               <span className="badge-gray whitespace-nowrap" data-testid="trabajo-encadenado"

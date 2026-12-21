@@ -19,7 +19,9 @@ import { horarioDesdeApi, etiquetaDia, textoTramos } from '../../utils/jornadas.
 import {
   estaCerrado, misAmbulancias, siguientePaso, textoEstadoAmbulancia, nombresDe, coordinadoresDe,
   faltaParaProgramado, textoEvento, coordinaComoConductor, palabraCoordinador,
+  esDeFormacion,
 } from '../../utils/trabajos.js';
+import BadgeFormacion from '../../components/trabajos/BadgeFormacion.jsx';
 import { etiquetaQuienLleva } from '../../utils/miembrosAsignacion.js';
 import MarcaPresupuesto from '../../components/presupuestos/MarcaPresupuesto.jsx';
 import TrabajoForm from './TrabajoForm.jsx';
@@ -318,6 +320,7 @@ export default function TrabajoDetail() {
             <h1 className="text-[19px] font-semibold text-neutral-900">{trabajo.nombre}</h1>
             <EstadoBadge estado={trabajo.estado} />
             <TipoBadge tipo={trabajo.tipo} />
+            {esDeFormacion(trabajo) && <BadgeFormacion />}
           </div>
           <p className="text-neutral-500 text-sm mt-0.5 data">{trabajo.identificador}</p>
           {/* Presupuesto de origen (v70): solo llega a quien gestiona presupuestos */}
