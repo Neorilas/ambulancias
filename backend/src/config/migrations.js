@@ -26,7 +26,7 @@ const { instanteEnEspana, ahora: ahoraUtc } = require('../utils/fecha.utils');
 const { esValVir } = require('../services/medicacion.service');
 const { DOTACION_MINIMA_UVI_2026 } = require('./medicacionMinima');
 const { SQL_FIJAR_PROXIMO_MANTENIMIENTO } = require('../utils/mantenimiento.utils');
-const { TALLAS_ROPA, TIPOS_MOV_ROPA, POSTULANTE_ESTADOS } = require('./constants');
+const { TALLAS_ROPA, TIPOS_MOV_ROPA, POSTULANTE_ESTADOS, PRESUPUESTO_LOGOS, PRESUPUESTO_LOGO_DEFECTO } = require('./constants');
 
 // ============================================================
 // Helpers idempotentes
@@ -2942,6 +2942,19 @@ const TODAS_LAS_MIGRACIONES = [
       // Ampliar un ENUM con valores nuevos al final no reescribe lo que hay.
       await query(`ALTER TABLE postulante_correcciones
         MODIFY COLUMN campo ENUM('nombre','email','telefono','otro','perfil','carnet') NOT NULL`);
+    },
+  },
+  // Presupuestos (§2.17): cada presupuesto lleva uno de los dos logos. Solo cambia
+  // la imagen; el emisor y la numeración PR por año son los mismos. Los que ya
+  // existen quedan con el de VAPSS (DEFAULT).
+  {
+    version: 73,
+    name: 'v73_presupuestos_logo',
+    description: 'presupuestos.logo: logo del PDF (vapss o viana), mismo emisor y misma numeración',
+    async run() {
+      const logos = PRESUPUESTO_LOGOS.map(l => `'${l}'`).join(',');
+      await ensureColumn('presupuestos', 'logo',
+        `ALTER TABLE presupuestos ADD COLUMN logo ENUM(${logos}) NOT NULL DEFAULT '${PRESUPUESTO_LOGO_DEFECTO}' AFTER emisor`);
     },
   },
 ];

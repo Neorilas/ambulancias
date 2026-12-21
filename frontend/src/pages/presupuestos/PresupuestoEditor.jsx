@@ -36,7 +36,7 @@ import PresupuestoAjustes, { CondicionesLista } from '../../components/presupues
 import { useEstadoEnUrl, usePanelEnUrl, useVolver } from '../../hooks/useNavegacion.js';
 import { diaEnEspana } from '../../utils/dateUtils.js';
 import {
-  documentoPresupuesto, emisorDeAjustes, estadoEfectivo, faltanDatosEmpresa, fmtEuros, formularioInicial,
+  LOGOS_PRESUPUESTO, documentoPresupuesto, emisorDeAjustes, estadoEfectivo, faltanDatosEmpresa, fmtEuros, formularioInicial,
   numeroPresupuesto, payloadPresupuesto, presupuestoDesdeFormulario, sumarDiasIso, totalesFormulario,
   validarPresupuesto, fmtFechaIso, trabajoDesdePresupuesto,
 } from '../../utils/presupuestos.js';
@@ -305,6 +305,23 @@ export default function PresupuestoEditor() {
       <div className="grid lg:grid-cols-2 gap-6 items-start">
         <div className={previa ? 'hidden lg:block' : ''}>
           <fieldset disabled={solo} className="space-y-4 min-w-0">
+            <Bloque titulo="Logo">
+              <div role="radiogroup" aria-label="Logo del presupuesto" className="flex flex-wrap gap-3">
+                {Object.values(LOGOS_PRESUPUESTO).map(l => {
+                  const elegido = form.logo === l.clave;
+                  return (
+                    <button key={l.clave} type="button" role="radio" aria-checked={elegido}
+                      onClick={() => set({ logo: l.clave })}
+                      className={`rounded-md border-2 bg-white p-2 flex flex-col items-center gap-1 ${elegido ? 'border-primary-600' : 'border-neutral-200 hover:border-neutral-300'}`}>
+                      <img src={`${import.meta.env.BASE_URL}${l.fichero}`} alt="" className="h-12 w-auto" />
+                      <span className={`text-xs ${elegido ? 'font-semibold text-primary-700' : 'text-neutral-600'}`}>{l.etiqueta}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-neutral-500">Solo cambia la imagen: los datos de la empresa y la numeración son los mismos.</p>
+            </Bloque>
+
             <Bloque titulo="Cliente">
               <PresupuestoCliente form={form} onCambio={set} errores={err} disabled={solo} />
             </Bloque>

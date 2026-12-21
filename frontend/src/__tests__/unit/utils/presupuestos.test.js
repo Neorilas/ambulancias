@@ -4,7 +4,7 @@ import {
   errorDocumento, etiquetaDocumento, leerImporte, fmtEuros, fmtFechaIso, estadoEfectivo, nombreFicheroPdf,
   avisoNumeracion, faltanDatosEmpresa, lineaVacia, formularioInicial, payloadPresupuesto, totalesFormulario,
   validarPresupuesto, presupuestoDesdeFormulario, documentoPresupuesto, emisorDeAjustes, fmtIban,
-  leerHorarioTexto, trabajoDesdePresupuesto,
+  leerHorarioTexto, trabajoDesdePresupuesto, claveLogo, logoPresupuesto, LOGOS_PRESUPUESTO,
 } from '../../../utils/presupuestos.js';
 
 const AJUSTES = {
@@ -346,6 +346,28 @@ describe('documentoPresupuesto: lo que pintan la vista y el PDF', () => {
 });
 
 // ── Del presupuesto aceptado al trabajo (v70) ──
+describe('logo del presupuesto (v73)', () => {
+  it('solo VAPSS y Viana; cualquier otra cosa, VAPSS', () => {
+    expect(Object.keys(LOGOS_PRESUPUESTO)).toEqual(['vapss', 'viana']);
+    expect(claveLogo('viana')).toBe('viana');
+    for (const v of [undefined, null, '', 'otro', 'toString']) expect(claveLogo(v)).toBe('vapss');
+    expect(logoPresupuesto('viana').fichero).toBe('logos/logo-viana.jpg');
+  });
+
+  it('el formulario nuevo arranca con VAPSS, uno guardado trae el suyo y el payload lo manda', () => {
+    expect(formularioInicial({ ajustes: AJUSTES, hoyIso: '2026-12-18' }).logo).toBe('vapss');
+    const f = formularioInicial({ presupuesto: { logo: 'viana', lineas: [] } });
+    expect(f.logo).toBe('viana');
+    expect(payloadPresupuesto(f).logo).toBe('viana');
+    expect(payloadPresupuesto({ ...f, logo: 'raro' }).logo).toBe('vapss');
+  });
+
+  it('el documento lleva el logo para la vista y el PDF', () => {
+    expect(documentoPresupuesto({ logo: 'viana' }).logo).toMatchObject({ clave: 'viana', etiqueta: 'Viana Alonso' });
+    expect(documentoPresupuesto({}).logo.clave).toBe('vapss');
+  });
+});
+
 describe('leerHorarioTexto', () => {
   it.each([
     ['16:30 – 21:30', '16:30', '21:30'],

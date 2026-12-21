@@ -15,6 +15,7 @@ const ROJO = '#DC2626';
 const GRIS = '#6B7280';
 const LINEA = '#D9DEE7';
 const FONDO = '#F4F6FA';
+const ALTO_LOGO_MM = 20; // el mismo alto que en el PDF
 const mm = (n) => `${(n * 0.315).toFixed(3)}em`;
 
 const etq = { fontSize: '0.83em', textTransform: 'uppercase', letterSpacing: '0.1em', color: GRIS, fontWeight: 600, marginBottom: mm(1) };
@@ -38,7 +39,7 @@ export default function PresupuestoVista({ documento: d }) {
       style={{ containerType: 'inline-size' }}>
       <div style={{ fontSize: 'calc(100cqw / 60)', color: '#1F2937', lineHeight: 1.35, padding: mm(4) }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', paddingBottom: mm(3), borderBottom: `2.5px solid ${NAVY}` }}>
-          <img src={`${import.meta.env.BASE_URL}logo-vapss.svg`} alt="VAPSS" style={{ height: mm(14) }} />
+          <img src={`${import.meta.env.BASE_URL}${d.logo.fichero}`} alt={d.logo.etiqueta} style={{ height: mm(ALTO_LOGO_MM) }} />
           <div style={{ textAlign: 'right' }}>
             <h1 style={{ margin: 0, fontSize: '2.2em', letterSpacing: '0.15em', color: NAVY, fontWeight: 800 }}>PRESUPUESTO</h1>
             <dl style={{ margin: `${mm(2)} 0 0`, display: 'grid', gridTemplateColumns: 'auto auto', gap: `${mm(0.6)} ${mm(4)}`, justifyContent: 'end' }}>

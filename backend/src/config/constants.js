@@ -286,4 +286,7 @@ module.exports = {
   PRESUPUESTO_NUMERO_MAX: 999999,
   PRESUPUESTO_RETENCION_MESES: 2,
   TIPOS_DOCUMENTO_CLIENTE: ['cif', 'dni'],
+  // v73: el logo del presupuesto (solo la imagen; el emisor y el número son los mismos)
+  PRESUPUESTO_LOGOS: ['vapss', 'viana'],
+  PRESUPUESTO_LOGO_DEFECTO: 'vapss',
 };

@@ -402,6 +402,43 @@ describe('presupuesto', () => {
     expect(JSON.stringify(a)).not.toMatch(/cliente\.com|44 7838|Reba/);
   });
 
+  describe('logo (v73)', () => {
+    // COLUMNAS_INSERT acaba en «…, emisor, logo, created_by, updated_by, created_at, updated_at»
+    const logoDelInsert = (dentro) => sqlDe(dentro, 'INSERT INTO presupuestos').params.at(-5);
+
+    it('sin logo en el cuerpo, VAPSS; con «viana», se guarda', async () => {
+      const { dentro } = montarBD();
+      await llamar(ctrl.create, { body: CUERPO });
+      expect(logoDelInsert(dentro)).toBe('vapss');
+      dentro.length = 0;
+      await llamar(ctrl.create, { body: { ...CUERPO, logo: 'viana' } });
+      expect(logoDelInsert(dentro)).toBe('viana');
+    });
+
+    it('al editar se guarda y, si cambia, sale en los campos de la auditoría', async () => {
+      const { dentro } = montarBD({
+        'FROM presupuestos p WHERE p.id = ?': [[{ id: 50, anio: ANIO, numero: 312, estado: 'enviado', condiciones: [], emisor: {}, logo: 'vapss', validez_dias: 7 }]],
+      });
+      await llamar(ctrl.update, { params: { id: '50' }, body: { ...CUERPO, logo: 'viana' } });
+      const upd = sqlDe(dentro, 'UPDATE presupuestos SET');
+      expect(upd.sql).toContain('logo = ?');
+      expect(upd.params.at(-4)).toBe('viana');
+      expect(auditorias('update_presupuesto')[0].details.campos).toContain('logo');
+    });
+
+    it('al duplicar se mantiene el logo del original', async () => {
+      const { dentro } = montarBD({
+        'FROM presupuestos p WHERE p.id = ?': [[{
+          id: 50, anio: ANIO, numero: 312, estado: 'aceptado', cliente_id: null, validez_dias: 7, condiciones: [], emisor: {},
+          logo: 'viana', cliente_tipo_documento: 'cif', cliente_documento: 'B12345674', cliente_nombre: 'X',
+        }]],
+        'FROM presupuesto_lineas': [[{ orden: 1, concepto: 'L', detalle: null, unidades: null, horas: null, importe: '10.00' }]],
+      });
+      await llamar(ctrl.duplicar, { params: { id: '50' } });
+      expect(logoDelInsert(dentro)).toBe('viana');
+    });
+  });
+
   it('editar uno enviado conserva su emisor (solo el borrador lo vuelve a copiar)', async () => {
     const { dentro } = montarBD({
       'FROM presupuestos p WHERE p.id = ?': [[{ id: 50, anio: ANIO, numero: 312, estado: 'enviado', condiciones: [], emisor: { nombre: 'del envío' }, validez_dias: 7 }]],

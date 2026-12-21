@@ -24,7 +24,7 @@ const {
   aniosContadorEditables, normalizarDocumento, errorDocumento,
 } = require('../utils/presupuestos.utils');
 const svc = require('../services/presupuestos.service');
-const { PRESUPUESTO_ESTADOS, PRESUPUESTO_NUMERO_MAX, PRESUPUESTO_VALIDEZ_DIAS } = require('../config/constants');
+const { PRESUPUESTO_ESTADOS, PRESUPUESTO_LOGO_DEFECTO, PRESUPUESTO_NUMERO_MAX, PRESUPUESTO_VALIDEZ_DIAS } = require('../config/constants');
 
 const { ErrorDeNegocio } = svc;
 
@@ -73,7 +73,7 @@ const CAMPOS_COMPARADOS = [
   'cliente_tipo_documento', 'cliente_documento', 'cliente_documento_extranjero', 'cliente_nombre',
   'cliente_direccion', 'cliente_contacto', 'cliente_cargo', 'cliente_email', 'cliente_telefono', 'cliente_web',
   'fecha', 'validez_dias', 'servicio', 'lugar', 'servicio_fecha', 'servicio_fecha_fin', 'servicio_horario',
-  'descripcion', 'iva_porcentaje', 'pago_cuando',
+  'descripcion', 'iva_porcentaje', 'pago_cuando', 'logo',
 ];
 
 /** El cuerpo ya limpio (los validadores de la ruta han pasado). */
@@ -106,6 +106,8 @@ function leerCuerpo(b) {
     descripcion: largo(b.descripcion),
     iva_porcentaje: b.iva_porcentaje === undefined || b.iva_porcentaje === null ? null : Number(b.iva_porcentaje),
     pago_cuando: texto(b.pago_cuando),
+    // Sin logo (un cliente viejo) = el de por defecto; las rutas ya rechazan uno que no existe
+    logo: b.logo || PRESUPUESTO_LOGO_DEFECTO,
     condiciones: Array.isArray(b.condiciones)
       ? b.condiciones.map(c => ({ titulo: texto(c.titulo) || '', texto: texto(c.texto) }))
       : null,
@@ -225,21 +227,21 @@ const COLUMNAS_INSERT = `anio, numero, estado, fecha, validez_dias, valido_hasta
   cliente_tipo_documento, cliente_documento, cliente_documento_extranjero, cliente_nombre, cliente_direccion,
   cliente_contacto, cliente_cargo, cliente_email, cliente_telefono, cliente_web,
   servicio, lugar, servicio_fecha, servicio_fecha_fin, servicio_horario, descripcion,
-  iva_porcentaje, base, cuota_iva, total, pago_cuando, condiciones, emisor, created_by, updated_by, created_at, updated_at`;
+  iva_porcentaje, base, cuota_iva, total, pago_cuando, condiciones, emisor, logo, created_by, updated_by, created_at, updated_at`;
 
 /** INSERT del presupuesto en borrador dentro de la transacción; devuelve el id. */
 async function insertarPresupuesto(conn, { anio, numero, datos, clienteId, totales, emisor, userId }) {
   const t = ahora();
   const [r] = await conn.query(
     `INSERT INTO presupuestos (${COLUMNAS_INSERT}) VALUES (?, ?, 'borrador', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [anio, numero, datos.fecha, datos.validez_dias, sumarDiasIso(datos.fecha, datos.validez_dias), clienteId,
       datos.cliente_tipo_documento, datos.cliente_documento, datos.cliente_documento_extranjero ? 1 : 0,
       datos.cliente_nombre, datos.cliente_direccion, datos.cliente_contacto, datos.cliente_cargo,
       datos.cliente_email, datos.cliente_telefono, datos.cliente_web,
       datos.servicio, datos.lugar, datos.servicio_fecha, datos.servicio_fecha_fin, datos.servicio_horario,
       datos.descripcion, datos.iva_porcentaje, totales.base, totales.cuota_iva, totales.total, datos.pago_cuando,
-      JSON.stringify(datos.condiciones), JSON.stringify(emisor), userId, userId, t, t]
+      JSON.stringify(datos.condiciones), JSON.stringify(emisor), datos.logo, userId, userId, t, t]
   );
   return r.insertId;
 }
@@ -304,7 +306,7 @@ async function update(req, res, next) {
            cliente_direccion = ?, cliente_contacto = ?, cliente_cargo = ?, cliente_email = ?, cliente_telefono = ?,
            cliente_web = ?, servicio = ?, lugar = ?, servicio_fecha = ?, servicio_fecha_fin = ?, servicio_horario = ?,
            descripcion = ?, iva_porcentaje = ?, base = ?, cuota_iva = ?, total = ?, pago_cuando = ?,
-           condiciones = ?, emisor = ?, anonimizado_at = NULL, updated_by = ?, updated_at = ?
+           condiciones = ?, emisor = ?, logo = ?, anonimizado_at = NULL, updated_by = ?, updated_at = ?
          WHERE id = ?`,
         [datos.fecha, datos.validez_dias, sumarDiasIso(datos.fecha, datos.validez_dias), clienteId,
           datos.cliente_tipo_documento, datos.cliente_documento, datos.cliente_documento_extranjero ? 1 : 0,
@@ -312,7 +314,7 @@ async function update(req, res, next) {
           datos.cliente_email, datos.cliente_telefono, datos.cliente_web, datos.servicio, datos.lugar,
           datos.servicio_fecha, datos.servicio_fecha_fin, datos.servicio_horario, datos.descripcion,
           datos.iva_porcentaje, totales.base, totales.cuota_iva, totales.total, datos.pago_cuando,
-          JSON.stringify(datos.condiciones), JSON.stringify(emisor), req.user.id, ahora(), id]
+          JSON.stringify(datos.condiciones), JSON.stringify(emisor), datos.logo, req.user.id, ahora(), id]
       );
       await svc.guardarLineas(conn, id, datos.lineas);
       const cambiados = CAMPOS_COMPARADOS.filter(c => !iguales(antes[c], datos[c]));
@@ -408,7 +410,7 @@ async function duplicar(req, res, next) {
         servicio: o.servicio, lugar: o.lugar, servicio_fecha: null, servicio_fecha_fin: null,
         servicio_horario: o.servicio_horario, descripcion: o.descripcion,
         iva_porcentaje: o.iva_porcentaje === null ? null : Number(o.iva_porcentaje),
-        pago_cuando: o.pago_cuando, condiciones: o.condiciones,
+        pago_cuando: o.pago_cuando, condiciones: o.condiciones, logo: o.logo || PRESUPUESTO_LOGO_DEFECTO,
         lineas: o.lineas.map(l => ({
           concepto: l.concepto, detalle: l.detalle,
           unidades: numeroONulo(l.unidades), horas: numeroONulo(l.horas), importe: Number(l.importe),

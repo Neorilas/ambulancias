@@ -41,6 +41,7 @@ describe('validadores de /presupuestos', () => {
     ['fecha que no existe', { fecha: '2026-02-31' }],
     ['servicio_fecha que no existe', { servicio_fecha: '2026-13-01' }],
     ['fecha con otro formato', { fecha: '20/12/2026' }],
+    ['un logo que no existe', { logo: 'otro' }],
   ])('POST / con %s → 422', async (_caso, cambio) => {
     const res = await request(app).post('/presupuestos').send({ ...PRESUPUESTO, ...cambio });
     expect(res.status).toBe(422);
