@@ -2221,12 +2221,14 @@ frontend los pasa a euros solo para pintar.
   DEFAULT 'vapss'` (los de antes quedan con VAPSS). **Solo cambia la imagen** (decisión del usuario,
   21-dic): mismo emisor de los ajustes y **misma numeración PR por año** para los dos. Selector
   «Logo» arriba del editor (`role="radio"`), VAPSS por defecto; se guarda en `create`/`update`, se
-  mantiene al **duplicar** (`o.logo`) y cuenta en los `campos` de `update_presupuesto`. Un aceptado
+  mantiene al **duplicar** (`o.logo`) y cuenta en los `campos` de `update_presupuesto`. Un `PUT` **sin**
+  `logo` (una PWA con el bundle de antes, tras un deploy) **conserva el de la fila**: `leerCuerpo`
+  lo deja en null y solo el alta pone el de por defecto. Un aceptado
   no se edita, así que su logo tampoco. Los ficheros son `public/logos/logo-{vapss,viana}.jpg`
   (recortados y bajados a 200 px de alto, ~30 KB; **no** entran en el precache: `globPatterns` no
   coge `.jpg`, y solo los usa la administración). La lista y su proporción viven en
   `LOGOS_PRESUPUESTO` (`utils/presupuestos.js`): **un logo nuevo** = fichero en `public/logos` +
-  entrada ahí + `PRESUPUESTO_LOGOS` del backend (`config/constants.js`, valida la ruta) + migración
+  entrada ahí (con su `ratio` ancho/alto: la vista previa fija solo el alto, el PDF usa el tamaño natural) + `PRESUPUESTO_LOGOS` del backend (`config/constants.js`, valida la ruta) + migración
   que amplíe el ENUM. Alto en el PDF y en la vista: 20 mm. El `logo-vapss.svg` de la raíz sigue
   siendo el de la app (Navbar, Login), no el del presupuesto.
 - **Chunks fuera del precache:** `Presupuesto*-*.js` y `pdfPresupuesto-*.js` van en

@@ -310,12 +310,13 @@ export default function PresupuestoEditor() {
                 {Object.values(LOGOS_PRESUPUESTO).map(l => {
                   const elegido = form.logo === l.clave;
                   return (
-                    <button key={l.clave} type="button" role="radio" aria-checked={elegido}
-                      onClick={() => set({ logo: l.clave })}
-                      className={`rounded-md border-2 bg-white p-2 flex flex-col items-center gap-1 ${elegido ? 'border-primary-600' : 'border-neutral-200 hover:border-neutral-300'}`}>
+                    <label key={l.clave}
+                      className={`cursor-pointer rounded-md border-2 bg-white p-2 flex flex-col items-center gap-1 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary-300 ${elegido ? 'border-primary-600' : 'border-neutral-200 hover:border-neutral-300'}`}>
+                      <input type="radio" name="pre-logo" value={l.clave} checked={elegido} className="sr-only"
+                        onChange={() => set({ logo: l.clave })} />
                       <img src={`${import.meta.env.BASE_URL}${l.fichero}`} alt="" className="h-12 w-auto" />
                       <span className={`text-xs ${elegido ? 'font-semibold text-primary-700' : 'text-neutral-600'}`}>{l.etiqueta}</span>
-                    </button>
+                    </label>
                   );
                 })}
               </div>
