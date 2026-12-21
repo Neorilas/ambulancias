@@ -303,7 +303,7 @@ export default function Informes() {
         <>
           <Seccion
             titulo="Por técnico"
-            nota="Pulsa un técnico para ver sus servicios del mes, con lo que no cuadra, y descargarlo en PDF."
+            nota="Pulsa un técnico para ver sus servicios del mes, con lo que no cuadra, y descargarlo en PDF. Los trabajos de pruebas/formación no cuentan en este informe."
           >
             <div className="tabs" role="tablist" aria-label="Tramo del servicio">
               {PESTANAS_TECNICO.map(p => (

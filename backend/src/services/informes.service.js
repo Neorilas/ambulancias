@@ -13,7 +13,8 @@
  *
  * CRITERIOS (los que no se deducen del código)
  *   - Un servicio es del mes de su `fecha_inicio` PREVISTA, en hora española.
- *     Las canceladas y las borradas no cuentan en nada.
+ *     Las canceladas y las borradas no cuentan en nada. Las de un trabajo de
+ *     pruebas/formación (v74, `SQL_SIN_FORMACION`) tampoco.
  *   - Inicio tardío: `inicio_real_at` más de INICIO_TARDIO_MINUTOS después de
  *     la hora prevista. Coincide con el aviso de «sin iniciar» (30 min), pero
  *     no es lo mismo: el aviso sale también de las que nunca se inician.
@@ -51,6 +52,17 @@ const logger = require('../utils/logger.utils');
 // con horario por días, las horas son la suma de las jornadas cerradas a mano.
 // 4: horas previstas del evento por técnico y trabajos sin ambulancia.
 const VERSION_INFORME = 5;
+
+/**
+ * Fuera del informe, las asignaciones de un trabajo de pruebas/formación
+ * (v74): se hacen como un servicio real para enseñar a gente nueva, y sus horas,
+ * su puntualidad y su flota no son trabajo de verdad. Va en todas las
+ * consultas de asignaciones del informe (tabla, detalle por técnico) para que
+ * las sumas del detalle sigan siendo las de la tabla. Una suelta no tiene
+ * trabajo: cuenta siempre.
+ */
+const SQL_SIN_FORMACION = `NOT EXISTS (SELECT 1 FROM trabajos fm
+                                          WHERE fm.id = al.trabajo_id AND fm.formacion = 1)`;
 const MINUTO = 60000;
 // «Inicio evento/servicio» (la llegada, v26) llegó a PRO el 25-sep a las
 // 17:32: desde el 26 a las 00:00 en hora española se echa de menos. Antes, no
@@ -286,7 +298,8 @@ async function calcularInforme(mes, instante = ahora()) {
   const { desde, hasta } = limitesMes(mes);
   const limiteSinIniciar = instante < hasta ? instante : hasta;
   const filtro = `al.deleted_at IS NULL AND al.estado <> 'cancelada'
-                  AND al.fecha_inicio >= ? AND al.fecha_inicio < ?`;
+                  AND al.fecha_inicio >= ? AND al.fecha_inicio < ?
+                  AND ${SQL_SIN_FORMACION}`;
 
   const [asignaciones] = await query(
     `SELECT al.id, al.vehicle_id, al.solo_personal, al.estado, al.fecha_inicio, al.fecha_fin,
@@ -331,6 +344,7 @@ async function calcularInforme(mes, instante = ahora()) {
     `SELECT t.id, t.identificador, t.nombre, t.fecha_inicio
        FROM trabajos t
       WHERE t.deleted_at IS NULL AND t.estado IN ('previsto', 'programado', 'activo')
+        AND t.formacion = 0
         AND t.fecha_inicio >= ? AND t.fecha_inicio < ?
         AND NOT EXISTS (SELECT 1 FROM asignaciones_libres al
                          WHERE al.trabajo_id = t.id AND al.deleted_at IS NULL AND al.estado <> 'cancelada')
@@ -588,6 +602,7 @@ async function detalleTecnico(mes, userId, viewerId, instante = ahora()) {
       WHERE au.user_id = ?
         AND al.deleted_at IS NULL AND al.estado <> 'cancelada'
         AND al.fecha_inicio >= ? AND al.fecha_inicio < ?
+        AND ${SQL_SIN_FORMACION}
       ORDER BY al.fecha_inicio, al.id`,
     [...paramsRevisarFinEvento(viewerId), userId, desde, hasta]
   );

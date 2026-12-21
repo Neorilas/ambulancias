@@ -2957,6 +2957,20 @@ const TODAS_LAS_MIGRACIONES = [
         `ALTER TABLE presupuestos ADD COLUMN logo ENUM(${logos}) NOT NULL DEFAULT '${PRESUPUESTO_LOGO_DEFECTO}' AFTER emisor`);
     },
   },
+  // Trabajos de pruebas o formación (§2.7, §6.2): se hacen como uno real (fotos,
+  // fichajes, cierre) para enseñar a gente nueva, pero no cuentan en el informe
+  // mensual (ni horas, ni puntualidad, ni flota). Los que ya existen, reales.
+  {
+    version: 74,
+    name: 'v74_trabajo_formacion',
+    description: 'trabajos.formacion: trabajo de pruebas/formación, fuera del informe de horas',
+    async run() {
+      await ensureColumn('trabajos', 'formacion',
+        `ALTER TABLE trabajos
+           ADD COLUMN formacion TINYINT(1) NOT NULL DEFAULT 0
+             COMMENT 'Pruebas/formación: no cuenta en el informe (v74)' AFTER coordinador_como_conductor`);
+    },
+  },
 ];
 
 // Las ubicaciones de la v64, en el orden en que se crean (y se enseñan).

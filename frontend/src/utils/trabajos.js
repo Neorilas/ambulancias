@@ -78,6 +78,8 @@ function formularioBase(trabajo) {
     // Previsto (v41): entra a semanas vista sin ambulancia ni coordinador. En
     // el alta lo marca quien lo crea; al editar, lo dice el estado del trabajo
     previsto:     trabajo?.estado === TRABAJO_ESTADOS.PREVISTO,
+    // v74: de pruebas/formación, no cuenta en el informe de horas
+    formacion:    esDeFormacion(trabajo),
   };
 }
 
@@ -266,6 +268,7 @@ export function payloadTrabajo(form, { alta = false, presupuestoId = null } = {}
     usuarios:     idsElegidos(form.usuarios),
     horario:      horarioAPayload(form.horario),
     coordinador_como_conductor: !!form.coordinador_como_conductor,
+    formacion:    !!form.formacion,
   };
   const coordinadores = idsElegidos(form.coordinadores);
   if (coordinadores.length) datos.coordinadores = coordinadores;
@@ -376,6 +379,16 @@ export function coordinadoresDe(trabajo) {
  */
 export function coordinaComoConductor(trabajo) {
   const v = trabajo?.coordinador_como_conductor;
+  return v === true || Number(v) === 1;
+}
+
+/**
+ * v74: trabajo de pruebas/formación. Se hace como uno real, pero no entra en
+ * el informe mensual (ni horas, ni puntualidad). Vale para la API (0/1) y el
+ * formulario.
+ */
+export function esDeFormacion(trabajo) {
+  const v = trabajo?.formacion;
   return v === true || Number(v) === 1;
 }
 

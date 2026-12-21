@@ -271,6 +271,21 @@ export default function TrabajoForm({ trabajo, onSaved, onClose, inicial, presup
           </div>
         )}
 
+        {/* Pruebas/formación (v74): al crear y al editar (por si se olvidó) */}
+        <label className={`flex items-start gap-2.5 rounded-lg border px-3 py-2.5 cursor-pointer ${
+          form.formacion ? 'border-warn-200 bg-warn-50' : 'border-neutral-200'}`}
+          data-testid="marcar-formacion">
+          <input type="checkbox" className="mt-0.5" checked={!!form.formacion}
+            onChange={e => setForm(f => ({ ...f, formacion: e.target.checked }))} />
+          <span className="text-sm">
+            <span className="font-medium text-neutral-900">Trabajo de pruebas / formación</span>
+            <span className="block text-xs text-neutral-500 mt-0.5">
+              Para formar a gente nueva. Se hace como uno normal, pero sus horas no cuentan
+              en los informes.
+            </span>
+          </span>
+        </label>
+
         {/* Título */}
         <div>
           <label className="label">Título <span className="text-bad-500">*</span></label>

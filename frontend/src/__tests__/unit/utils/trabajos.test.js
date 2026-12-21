@@ -5,7 +5,7 @@ import {
   asociadosDeTrabajo, asociadosDeFormulario, coordinadoresDe, esCoordinadorDe,
   ambulanciasDeFila, esPrevisto, faltaParaProgramado,
   pideEvento, textoEvento, finEventoPrevisto, sinCerrar,
-  coordinaComoConductor, palabraCoordinador,
+  coordinaComoConductor, palabraCoordinador, esDeFormacion,
 } from '../../../utils/trabajos.js';
 
 // Un alta completa: el trabajo, su coordinador y una ambulancia
@@ -56,7 +56,7 @@ describe('utils/trabajos', () => {
       expect(formularioInicial(null)).toEqual({
         nombre: '', descripcion: '', ubicacion: '', ubicacion_url: '', tipo: 'traslado',
         fecha_inicio: '', fecha_fin: '', evento_desde: '', evento_hasta: '', coordinadores: [''], coordinador_como_conductor: false,
-        usuarios: [], horario: [], asignaciones: [], previsto: false,
+        usuarios: [], horario: [], asignaciones: [], previsto: false, formacion: false,
       });
     });
 
@@ -504,5 +504,21 @@ describe('«Conductor» en vez de «Coordinador» (v65)', () => {
     const f = { ...formularioInicial(null), nombre: 'X', coordinador_como_conductor: true };
     expect(payloadTrabajo(f).coordinador_como_conductor).toBe(true);
     expect(payloadTrabajo({ ...f, coordinador_como_conductor: false }, { alta: true }).coordinador_como_conductor).toBe(false);
+  });
+});
+
+describe('trabajo de pruebas/formación (v74)', () => {
+  it('lee la casilla de la API (0/1) y del formulario (booleano)', () => {
+    expect(esDeFormacion({ formacion: 1 })).toBe(true);
+    expect(esDeFormacion({ formacion: true })).toBe(true);
+    expect(esDeFormacion({ formacion: 0 })).toBe(false);
+    expect(esDeFormacion(null)).toBe(false);
+  });
+
+  it('el formulario la carga del trabajo y el payload la manda siempre, alta y edición', () => {
+    expect(formularioInicial({ formacion: 1 }).formacion).toBe(true);
+    const f = { ...formularioInicial(null), nombre: 'X', formacion: true };
+    expect(payloadTrabajo(f).formacion).toBe(true);
+    expect(payloadTrabajo({ ...f, formacion: false }, { alta: true }).formacion).toBe(false);
   });
 });

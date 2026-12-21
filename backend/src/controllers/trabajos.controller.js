@@ -604,6 +604,7 @@ async function listTrabajos(req, res, next) {
     const [rows] = await query(
       `SELECT t.id, t.identificador, t.nombre, t.tipo, t.estado, t.ubicacion,
               t.fecha_inicio, t.fecha_fin, t.evento_inicio, t.evento_fin, t.created_at, t.coordinador_user_id,
+              t.formacion,
               t.trabajo_padre_id, tp.identificador AS trabajo_padre_identificador,
               u.nombre AS creado_por_nombre, u.apellidos AS creado_por_apellidos,
               ${NOMBRES_COORDINADORES} AS coordinadores_nombres,
@@ -1129,15 +1130,15 @@ async function createTrabajo(req, res, next) {
         `INSERT INTO trabajos (identificador, nombre, descripcion, ubicacion, ubicacion_url, tipo,
                                fecha_inicio, fecha_fin, evento_inicio, evento_fin,
                                coordinador_user_id, created_by, estado, trabajo_padre_id, coordinador_como_conductor,
-                               presupuesto_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                               presupuesto_id, formacion)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [identificador, nombre, textoOpcional(req.body.descripcion) ?? null,
          textoOpcional(req.body.ubicacion) ?? null, textoOpcional(req.body.ubicacion_url) ?? null,
          tipo, fecha_inicio, fecha_fin, eventoFinal?.inicio ?? null, eventoFinal?.fin ?? null,
          coordIds[0] ?? null, req.user.id,
          previsto ? TRABAJO_ESTADOS.PREVISTO : TRABAJO_ESTADOS.PROGRAMADO,
          enc.padreId ?? null, req.body.coordinador_como_conductor === true ? 1 : 0,
-         presupuestoId || null]
+         presupuestoId || null, req.body.formacion === true ? 1 : 0]
       );
       const nuevoId = result.insertId;
       if (coordIds.length) await coordinadores.guardarCoordinadores(conn, nuevoId, coordIds);
@@ -1454,6 +1455,11 @@ async function updateTrabajo(req, res, next) {
       if (tipo         !== undefined) { updates.push('tipo = ?');         vals.push(tipo); }
       if (typeof req.body.coordinador_como_conductor === 'boolean') {
         updates.push('coordinador_como_conductor = ?'); vals.push(req.body.coordinador_como_conductor ? 1 : 0);
+      }
+      // v74: se puede corregir después; el informe es en vivo, así que deja de
+      // contar (o vuelve a contar) en cuanto se guarda, salvo un mes ya archivado
+      if (typeof req.body.formacion === 'boolean') {
+        updates.push('formacion = ?'); vals.push(req.body.formacion ? 1 : 0);
       }
       if (fecha_inicio !== undefined) { updates.push('fecha_inicio = ?'); vals.push(fecha_inicio); }
       if (fecha_fin    !== undefined) { updates.push('fecha_fin = ?');    vals.push(fecha_fin); }
