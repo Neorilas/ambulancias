@@ -106,8 +106,9 @@ function leerCuerpo(b) {
     descripcion: largo(b.descripcion),
     iva_porcentaje: b.iva_porcentaje === undefined || b.iva_porcentaje === null ? null : Number(b.iva_porcentaje),
     pago_cuando: texto(b.pago_cuando),
-    // Sin logo (un cliente viejo) = el de por defecto; las rutas ya rechazan uno que no existe
-    logo: b.logo || PRESUPUESTO_LOGO_DEFECTO,
+    // null = no vino (una PWA de antes del selector): el alta pone el de por defecto y la
+    // edición conserva el que tenía. Las rutas ya rechazan uno que no existe.
+    logo: b.logo || null,
     condiciones: Array.isArray(b.condiciones)
       ? b.condiciones.map(c => ({ titulo: texto(c.titulo) || '', texto: texto(c.texto) }))
       : null,
@@ -257,6 +258,7 @@ async function create(req, res, next) {
       const ajustes = await svc.leerAjustes(conn);
       if (datos.validez_dias === null) datos.validez_dias = ajustes?.validez_dias ?? PRESUPUESTO_VALIDEZ_DIAS;
       if (datos.condiciones === null) datos.condiciones = ajustes?.condiciones_defecto ?? [];
+      if (datos.logo === null) datos.logo = PRESUPUESTO_LOGO_DEFECTO;
       // La ficha primero: un documento mal no gasta número
       const clienteId = await svc.guardarCliente(conn, datos, req.user.id);
       const anio = Number(datos.fecha.slice(0, 4));
@@ -296,6 +298,7 @@ async function update(req, res, next) {
       const ajustes = await svc.leerAjustes(conn);
       if (datos.validez_dias === null) datos.validez_dias = antes.validez_dias;
       if (datos.condiciones === null) datos.condiciones = antes.condiciones;
+      if (datos.logo === null) datos.logo = antes.logo || PRESUPUESTO_LOGO_DEFECTO;
       const clienteId = await svc.guardarCliente(conn, datos, req.user.id);
       // El número no cambia; el emisor solo se vuelve a copiar mientras es borrador
       const emisor = antes.estado === 'borrador' ? svc.emisorDeAjustes(ajustes) : antes.emisor;

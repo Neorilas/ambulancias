@@ -180,11 +180,11 @@ describe('PresupuestoEditor: presupuesto guardado', () => {
     verEditor('/presupuestos/9');
     const vapss = await screen.findByRole('radio', { name: 'VAPSS' });
     const viana = screen.getByRole('radio', { name: 'Viana Alonso' });
-    expect(vapss).toHaveAttribute('aria-checked', 'true'); // sin logo guardado, el de por defecto
+    expect(vapss).toBeChecked(); // sin logo guardado, el de por defecto
     const vista = within(screen.getByTestId('vista-presupuesto'));
     expect(vista.getByAltText('VAPSS')).toHaveAttribute('src', expect.stringMatching(/logos\/logo-vapss\.jpg$/));
     fireEvent.click(viana);
-    expect(viana).toHaveAttribute('aria-checked', 'true');
+    expect(viana).toBeChecked();
     expect(vista.getByAltText('Viana Alonso')).toHaveAttribute('src', expect.stringMatching(/logos\/logo-viana\.jpg$/));
     fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(s.update).toHaveBeenCalledWith('9', expect.objectContaining({ logo: 'viana' })));
@@ -193,7 +193,7 @@ describe('PresupuestoEditor: presupuesto guardado', () => {
   it('un presupuesto con el logo de Viana lo carga elegido', async () => {
     s.get.mockResolvedValue(GUARDADO({ logo: 'viana' }));
     verEditor('/presupuestos/9');
-    expect(await screen.findByRole('radio', { name: 'Viana Alonso' })).toHaveAttribute('aria-checked', 'true');
+    expect(await screen.findByRole('radio', { name: 'Viana Alonso' })).toBeChecked();
   });
 
   it('«Descargar PDF» sin cambios no guarda; con cambios guarda antes', async () => {

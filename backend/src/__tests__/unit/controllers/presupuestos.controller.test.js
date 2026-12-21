@@ -426,6 +426,15 @@ describe('presupuesto', () => {
       expect(auditorias('update_presupuesto')[0].details.campos).toContain('logo');
     });
 
+    it('editar sin logo en el cuerpo (una PWA de antes) conserva el que tenía y no lo da por cambiado', async () => {
+      const { dentro } = montarBD({
+        'FROM presupuestos p WHERE p.id = ?': [[{ id: 50, anio: ANIO, numero: 312, estado: 'borrador', condiciones: [], emisor: {}, logo: 'viana', validez_dias: 7 }]],
+      });
+      await llamar(ctrl.update, { params: { id: '50' }, body: CUERPO });
+      expect(sqlDe(dentro, 'UPDATE presupuestos SET').params.at(-4)).toBe('viana');
+      expect(auditorias('update_presupuesto')[0].details.campos).not.toContain('logo');
+    });
+
     it('al duplicar se mantiene el logo del original', async () => {
       const { dentro } = montarBD({
         'FROM presupuestos p WHERE p.id = ?': [[{
