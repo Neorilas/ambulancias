@@ -2269,6 +2269,12 @@ frontend los pasa a euros solo para pintar.
   entrada ahí (con su `ratio` ancho/alto: la vista previa fija solo el alto, el PDF usa el tamaño natural) + `PRESUPUESTO_LOGOS` del backend (`config/constants.js`, valida la ruta) + migración
   que amplíe el ENUM. Alto en el PDF y en la vista: 20 mm. El `logo-vapss.svg` de la raíz sigue
   siendo el de la app (Navbar, Login), no el del presupuesto.
+- **Sellos de calidad (v17.12.0):** ISO 9001 y UNE 179002 (ZENIT), en pequeño (13 mm de alto) y centrados
+  sobre el pie de la **última** página, en todos los presupuestos y con los dos logos (el emisor es el
+  mismo). Lista en `SELLOS_CALIDAD` (`utils/presupuestos.js`), ficheros `public/logos/sello-*.jpg`: son los
+  de vapss.net/certificaciones-iso9001-y-une-179002, con el fondo gris pasado a blanco. No van en BD: al
+  regenerar el PDF de uno viejo también salen; si caduca un certificado, se quita de la lista. **Trampa:**
+  `aceptacion()` reserva su sitio y salta de página con ellos, para que nunca queden solos en una hoja.
 - **Chunks fuera del precache:** `Presupuesto*-*.js` y `pdfPresupuesto-*.js` van en
   `globIgnores` de `vite.config.js` (solo administración, como Facturas). `index-*.js` no
   debe importarlos de forma estática.

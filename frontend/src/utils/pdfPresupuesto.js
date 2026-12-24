@@ -33,6 +33,9 @@ const ANCHO = ANCHO_PAGINA - 2 * MARGEN; // 182
 const LIMITE_Y = ALTO_PAGINA - 16;       // el pie ocupa lo de abajo
 const ALTO_LOGO = 20;                    // mm; acaba antes de la raya de 34,5
 
+const ALTO_SELLO = 13;                   // mm; sellos de calidad, sobre la raya del pie
+const HUECO_SELLOS = 1.5;                // mm entre la aceptación, los sellos y la raya
+
 const pt = (doc, puntos, factor = 1.15) => (puntos / doc.internal.scaleFactor) * factor;
 
 /** Una línea de texto en la fuente y color dados (no deja el estado cambiado a medias). */
@@ -301,9 +304,13 @@ function pagoYCondiciones(doc, d, y) {
 
 // ── Aceptación ──────────────────────────────────────────────────────────────
 
-function aceptacion(doc, texto, y) {
+function aceptacion(doc, texto, y, conSellos) {
   const alto = 39;
-  y = asegurar(doc, y + 4, alto);   // sin partirse entre páginas
+  // Sin partirse entre páginas, y con sitio para los sellos: van en la misma hoja, nunca solos
+  // en otra. Los sellos bajan hasta la raya del pie, por debajo de LIMITE_Y.
+  const finSellos = ALTO_PAGINA - 12 - HUECO_SELLOS;
+  const reserva = conSellos ? HUECO_SELLOS + ALTO_SELLO - (finSellos - LIMITE_Y) : 0;
+  y = asegurar(doc, y + 4, alto + reserva);
   doc.setDrawColor(...AZUL);
   doc.setLineWidth(0.5);
   doc.setLineDashPattern([2, 1.5], 0);
@@ -333,6 +340,20 @@ function aceptacion(doc, texto, y) {
   return y + alto;
 }
 
+// ── Sellos de calidad ───────────────────────────────────────────────────────
+
+/** Los sellos, centrados justo encima del pie de la última página. */
+function pintarSellos(doc, sellos) {
+  const gap = 8;
+  const total = sellos.reduce((s, l) => s + ALTO_SELLO * l.ratio, 0) + gap * (sellos.length - 1);
+  let x = (ANCHO_PAGINA - total) / 2;
+  const y = ALTO_PAGINA - 12 - HUECO_SELLOS - ALTO_SELLO;
+  for (const s of sellos) {
+    doc.addImage(s.dataUrl, 'JPEG', x, y, ALTO_SELLO * s.ratio, ALTO_SELLO);
+    x += ALTO_SELLO * s.ratio + gap;
+  }
+}
+
 // ── Pie en todas las páginas ────────────────────────────────────────────────
 
 function pies(doc, d) {
@@ -350,8 +371,9 @@ function pies(doc, d) {
 /**
  * Construye el PDF. `d` es `documentoPresupuesto(p)`; `logo` es
  * `{ dataUrl, ratio }` (JPEG, de `logoParaPdf`) o null: sin logo el PDF sale igual, sin él.
+ * `sellos`, los de `d.sellos` ya cargados del mismo modo; el que falle no sale.
  */
-export function construirPdfPresupuesto(JsPDF, autoTable, d, logo = null) {
+export function construirPdfPresupuesto(JsPDF, autoTable, d, logo = null, sellos = []) {
   const doc = new JsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   let y = cabecera(doc, d, logo);
   y = partes(doc, d, y);
@@ -360,13 +382,15 @@ export function construirPdfPresupuesto(JsPDF, autoTable, d, logo = null) {
   y = tabla(doc, autoTable, d.lineas, y + (d.descripcion ? 0 : 4));
   y = totales(doc, d.totales, y);
   y = pagoYCondiciones(doc, d, y);
-  aceptacion(doc, d.aceptacion, y);
+  const conImagen = sellos.filter(s => s?.dataUrl);
+  aceptacion(doc, d.aceptacion, y, conImagen.length > 0);
+  if (conImagen.length) pintarSellos(doc, conImagen);
   pies(doc, d);
   return doc;
 }
 
 /**
- * El logo del presupuesto (`d.logo`, de `LOGOS_PRESUPUESTO`) como JPEG en data URL:
+ * El logo del presupuesto (`d.logo`, de `LOGOS_PRESUPUESTO`) o un sello (`d.sellos`) como JPEG en data URL:
  * se carga como imagen y se pasa por un canvas a su tamaño natural. Si algo falla
  * (sin red, sin canvas), null: el PDF sale sin logo.
  */
@@ -398,8 +422,9 @@ export async function logoParaPdf(logo) {
 /** Genera el PDF de un presupuesto (el de la API o el de `presupuestoDesdeFormulario`) y lo descarga. */
 export async function descargarPdfPresupuesto(p, hoyIso) {
   const d = documentoPresupuesto(p, hoyIso);
-  const [{ jsPDF }, { autoTable }, logo] = await Promise.all([
+  const [{ jsPDF }, { autoTable }, logo, sellos] = await Promise.all([
     import('jspdf'), import('jspdf-autotable'), logoParaPdf(d.logo),
+    Promise.all(d.sellos.map(logoParaPdf)),
   ]);
-  construirPdfPresupuesto(jsPDF, autoTable, d, logo).save(nombreFicheroPdf(p));
+  construirPdfPresupuesto(jsPDF, autoTable, d, logo, sellos).save(nombreFicheroPdf(p));
 }

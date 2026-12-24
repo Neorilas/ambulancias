@@ -413,6 +413,15 @@ export function claveLogo(v) {
 
 export const logoPresupuesto = (v) => LOGOS_PRESUPUESTO[claveLogo(v)];
 
+/**
+ * Sellos de calidad de la empresa (ZENIT, los de vapss.net/certificaciones-…): salen en
+ * pequeño al final de TODOS los presupuestos, sea cual sea el logo. No se guardan en BD.
+ */
+export const SELLOS_CALIDAD = [
+  { clave: 'iso-9001', etiqueta: 'ISO 9001, empresa certificada por ZENIT', fichero: 'logos/sello-iso-9001.jpg', ratio: 400 / 312 },
+  { clave: 'une-179002', etiqueta: 'UNE 179002, empresa certificada por ZENIT', fichero: 'logos/sello-une-179002.jpg', ratio: 400 / 312 },
+];
+
 const unir = (...partes) => partes.map(x => String(x ?? '').trim()).filter(Boolean).join(' · ');
 
 function fechasServicio(ini, fin) {
@@ -511,6 +520,7 @@ export function documentoPresupuesto(p, hoyIso) {
     pago,
     condiciones,
     logo: logoPresupuesto(p.logo),
+    sellos: SELLOS_CALIDAD,
     aceptacion: `Acepto el presupuesto ${numeroTexto} y sus condiciones.`,
     pie: unir(em.nombre, em.web, em.email, em.telefono),
   };

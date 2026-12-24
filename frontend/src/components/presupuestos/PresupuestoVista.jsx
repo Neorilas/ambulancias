@@ -16,6 +16,7 @@ const GRIS = '#6B7280';
 const LINEA = '#D9DEE7';
 const FONDO = '#F4F6FA';
 const ALTO_LOGO_MM = 20; // el mismo alto que en el PDF
+const ALTO_SELLO_MM = 13;
 const mm = (n) => `${(n * 0.315).toFixed(3)}em`;
 
 const etq = { fontSize: '0.83em', textTransform: 'uppercase', letterSpacing: '0.1em', color: GRIS, fontWeight: 600, marginBottom: mm(1) };
@@ -146,7 +147,13 @@ export default function PresupuestoVista({ documento: d }) {
           </div>
         </section>
 
-        <footer style={{ marginTop: mm(3), paddingTop: mm(2), borderTop: `1px solid ${LINEA}`, fontSize: '0.83em', color: GRIS, display: 'flex', justifyContent: 'space-between', gap: mm(4) }}>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: mm(8), marginTop: mm(3) }}>
+          {d.sellos.map(s => (
+            <img key={s.clave} src={`${import.meta.env.BASE_URL}${s.fichero}`} alt={s.etiqueta} style={{ height: mm(ALTO_SELLO_MM) }} />
+          ))}
+        </div>
+
+        <footer style={{ marginTop: mm(1.5), paddingTop: mm(2), borderTop: `1px solid ${LINEA}`, fontSize: '0.83em', color: GRIS, display: 'flex', justifyContent: 'space-between', gap: mm(4) }}>
           <span>{d.pie}</span>
           <span style={{ whiteSpace: 'nowrap' }}>{d.numero}</span>
         </footer>
