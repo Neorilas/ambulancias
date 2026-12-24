@@ -116,6 +116,13 @@ describe('avisosAsignacion.service', () => {
   });
 
   describe('texto del aviso de finalización', () => {
+    it('con las fotos de fin omitidas dice «sin fotos de fin»', async () => {
+      await avisos.avisarAsignacionFinalizada(ASIGNACION, { km_fin: 1000, sinFotosFin: true });
+      const { cuerpo } = push.notificarAdmins.mock.calls[0][0];
+      expect(cuerpo).toContain('sin fotos de fin');
+      expect(cuerpo).not.toContain('con fotos');
+    });
+
     it('incluye los km cuando el técnico los ha anotado', async () => {
       await avisos.avisarAsignacionFinalizada(ASIGNACION, { km_fin: 125430 });
       const { titulo, cuerpo } = push.notificarAdmins.mock.calls[0][0];

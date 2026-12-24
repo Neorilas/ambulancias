@@ -73,6 +73,7 @@ const ACCESO = {
   'GET /asignaciones/:id':                            ['controlador', 'asignaciones.controller (rolEnAsignacion)'],
   'POST /asignaciones/:id/activar':                   ['controlador', 'asignaciones.controller (rolEnAsignacion)'],
   'POST /asignaciones/:id/llegada':                   ['controlador', 'asignaciones.controller (rolEnAsignacion)'],
+  'POST /asignaciones/:id/omitir-fotos-inicio':       ['controlador', 'asignaciones.controller (puedeOmitirFotos)'],
   'POST /asignaciones/:id/revision-material':         ['controlador', 'asignaciones.controller (puedeOperar)'],
   'POST /asignaciones/:id/fin-servicio':              ['controlador', 'asignaciones.controller (rolEnAsignacion)'],
   'POST /asignaciones/:id/jornadas/:jornadaId/inicio': ['controlador', 'asignaciones.controller (cargarJornada → rolEnAsignacion)'],

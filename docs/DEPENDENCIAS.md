@@ -64,6 +64,20 @@ develop y luego se cierra la PR.
    alertas en unas horas. Las que queden se cierran a mano con un comentario
    (`gh pr close <n> --comment "…" --delete-branch`).
 
+## `domutils` forzado a la 4 en el backend (2026-12-24)
+
+`npm audit` paraba el deploy por `domutils` ≤ 4.0.2 (high), que entra por
+`mailparser` → `html-to-text` → `htmlparser2@10`. No hay versión de
+`mailparser` ni de `html-to-text` que lo arregle, así que va en `overrides`.
+
+- **Trampa:** `domutils` 4 es solo ESM. Node lo carga con `require()` desde la
+  22.12 (la imagen va en `node:22-alpine`); **Jest no**, y por eso
+  `jest.config.js` lo cambia por `helpers/domutils.vacio.js`. Nadie usa
+  `DomUtils` ni `getFeed`, lo único para lo que lo importa `htmlparser2`.
+- **Los tests no prueban la carga real:** al tocarlo, comprobar en Node 22 que
+  `simpleParser` convierte un correo HTML a texto.
+- **Quitarlo** (override y doble) cuando `html-to-text` pase a `htmlparser2` 12.
+
 ## Lo que se queda abierto a propósito
 
 | Alerta | Por qué no se arregla | Cuándo revisarla |

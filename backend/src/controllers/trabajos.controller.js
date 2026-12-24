@@ -164,6 +164,7 @@ async function leerAsignacionesDelTrabajo(id) {
     `SELECT al.id, al.vehicle_id, al.solo_personal, al.user_id, al.estado, al.fecha_inicio, al.fecha_fin,
             al.inicio_real_at, al.llegada_servicio_at, al.fin_servicio_at, al.finalizado_at,
             al.km_inicio, al.km_fin, al.notas, al.horario_propio, al.tramo_de,
+            al.fotos_inicio_omitidas_at, al.fotos_fin_omitidas_at,
             -- Trabajos encadenados (v61): cuántos tramos lleva esta raíz
             (SELECT COUNT(*) FROM asignaciones_libres tr
               WHERE tr.tramo_de = al.id AND tr.deleted_at IS NULL AND tr.estado <> 'cancelada') AS num_tramos,
@@ -226,7 +227,13 @@ async function leerAsignacionesDelTrabajo(id) {
     [id]
   );
   const persona = ({ asignacion_id, rol, ...p }) => p;
-  return asigs.map(({ revision_material_exenta, trabajo_tipo, revision_inicio, vehiculo_revision_material, ...a }) => ({
+  // Fotos omitidas (v77): la misma regla que la ficha de la asignación
+  const progresoConOmision = (asignacionId, inicioAt, finAt) => {
+    const p = progresoDe(fotos.filter(f => f.asignacion_id === asignacionId));
+    return { inicio: asignaciones.conOmision(p.inicio, inicioAt), fin: asignaciones.conOmision(p.fin, finAt) };
+  };
+  return asigs.map(({ revision_material_exenta, trabajo_tipo, revision_inicio, vehiculo_revision_material,
+    fotos_inicio_omitidas_at, fotos_fin_omitidas_at, ...a }) => ({
     ...a,
     // Solo la ve quien ya ve la ambulancia entera: NO está en `ambulanciaAjena`
     revision_material: (() => {
@@ -247,7 +254,7 @@ async function leerAsignacionesDelTrabajo(id) {
     progreso_fotos: Number(a.solo_personal)
       ? { inicio: { completado: 0, total: 0, faltantes: [], completo: true },
           fin:    { completado: 0, total: 0, faltantes: [], completo: true } }
-      : progresoDe(fotos.filter(f => f.asignacion_id === a.id)),
+      : progresoConOmision(a.id, fotos_inicio_omitidas_at, fotos_fin_omitidas_at),
     jornadas: (filasJornadas || []).filter(j => j.asignacion_id === a.id)
       .map(({ asignacion_id, cierre_auto, ...j }) => ({ ...j, cierre_auto: !!Number(cierre_auto) })),
     botiquines: (filasBotiquines || []).filter(b => b.asignacion_id === a.id).map(({ id: bid, nombre }) => ({ id: bid, nombre })),
@@ -1131,14 +1138,16 @@ async function createTrabajo(req, res, next) {
       const [result] = await conn.execute(
         `INSERT INTO trabajos (identificador, nombre, descripcion, ubicacion, ubicacion_url, tipo,
                                fecha_inicio, fecha_fin, evento_inicio, evento_fin,
-                               coordinador_user_id, created_by, estado, trabajo_padre_id, coordinador_como_conductor,
+                               coordinador_user_id, created_by, estado, fotos_opcionales, trabajo_padre_id, coordinador_como_conductor,
                                presupuesto_id, formacion, telefono_contacto)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [identificador, nombre, textoOpcional(req.body.descripcion) ?? null,
          textoOpcional(req.body.ubicacion) ?? null, textoOpcional(req.body.ubicacion_url) ?? null,
          tipo, fecha_inicio, fecha_fin, eventoFinal?.inicio ?? null, eventoFinal?.fin ?? null,
          coordIds[0] ?? null, req.user.id,
          previsto ? TRABAJO_ESTADOS.PREVISTO : TRABAJO_ESTADOS.PROGRAMADO,
+         // v78, aquí y no al final: los tests leen los parámetros desde los dos extremos
+         req.body.fotos_opcionales === true ? 1 : 0,
          enc.padreId ?? null, req.body.coordinador_como_conductor === true ? 1 : 0,
          presupuestoId || null, req.body.formacion === true ? 1 : 0,
          // v75, al final para no mover el orden de los demás
@@ -1466,6 +1475,10 @@ async function updateTrabajo(req, res, next) {
       // contar (o vuelve a contar) en cuanto se guarda, salvo un mes ya archivado
       if (typeof req.body.formacion === 'boolean') {
         updates.push('formacion = ?'); vals.push(req.body.formacion ? 1 : 0);
+      }
+      // v78: efecto inmediato; desmarcar no anula lo ya omitido
+      if (typeof req.body.fotos_opcionales === 'boolean') {
+        updates.push('fotos_opcionales = ?'); vals.push(req.body.fotos_opcionales ? 1 : 0);
       }
       if (fecha_inicio !== undefined) { updates.push('fecha_inicio = ?'); vals.push(fecha_inicio); }
       if (fecha_fin    !== undefined) { updates.push('fecha_fin = ?');    vals.push(fecha_fin); }

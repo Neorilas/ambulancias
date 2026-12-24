@@ -19,7 +19,7 @@ import { horarioDesdeApi, etiquetaDia, textoTramos } from '../../utils/jornadas.
 import {
   estaCerrado, misAmbulancias, siguientePaso, textoEstadoAmbulancia, nombresDe, coordinadoresDe,
   faltaParaProgramado, textoEvento, coordinaComoConductor, palabraCoordinador,
-  esDeFormacion,
+  esDeFormacion, tieneFotosOpcionales,
 } from '../../utils/trabajos.js';
 import BadgeFormacion from '../../components/trabajos/BadgeFormacion.jsx';
 import { etiquetaQuienLleva } from '../../utils/miembrosAsignacion.js';
@@ -129,8 +129,8 @@ function Ambulancia({ a, resaltada, onAbrir, refResaltada }) {
         <div className="text-xs text-neutral-500 flex flex-wrap gap-x-4 gap-y-0.5">
           {textoEstadoAmbulancia(a) !== estadoVisible(a).texto && <span>{textoEstadoAmbulancia(a)}</span>}
           <span className="data">{formatDateTimeShort(a.fecha_inicio)} → {formatDateTimeShort(a.fecha_fin)}</span>
-          {pi && <span>Fotos inicio {pi.completado}/{pi.total}</span>}
-          {pf && a.estado !== 'programada' && <span>Fotos fin {pf.completado}/{pf.total}</span>}
+          {pi && <span>{pi.omitidas ? 'Fotos inicio omitidas' : `Fotos inicio ${pi.completado}/${pi.total}`}</span>}
+          {pf && a.estado !== 'programada' && <span>{pf.omitidas ? 'Fotos fin omitidas' : `Fotos fin ${pf.completado}/${pf.total}`}</span>}
         </div>
       )}
     </>
@@ -321,6 +321,9 @@ export default function TrabajoDetail() {
             <EstadoBadge estado={trabajo.estado} />
             <TipoBadge tipo={trabajo.tipo} />
             {esDeFormacion(trabajo) && <BadgeFormacion />}
+            {tieneFotosOpcionales(trabajo) && (
+              <span className="badge-gray whitespace-nowrap" data-testid="trabajo-fotos-opcionales">Fotos opcionales</span>
+            )}
           </div>
           <p className="text-neutral-500 text-sm mt-0.5 data">{trabajo.identificador}</p>
           {/* Presupuesto de origen (v70): solo llega a quien gestiona presupuestos */}

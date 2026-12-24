@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import Modal from '../common/Modal.jsx';
+import CasillaFotosOpcionales from './CasillaFotosOpcionales.jsx';
 import AvisoEncadenadoAtrasado from './AvisoEncadenadoAtrasado.jsx';
 import ListaMiembros from '../common/ListaMiembros.jsx';
 import { trabajosService } from '../../services/trabajos.service.js';
@@ -8,7 +9,7 @@ import { usersService } from '../../services/users.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import {
   formularioInicial, ambulanciaVacia, validarTrabajo, payloadTrabajo, asociadosDeFormulario,
-  coordinadoresDe, coordinaComoConductor, palabraCoordinador, esDeFormacion,
+  coordinadoresDe, coordinaComoConductor, palabraCoordinador, esDeFormacion, tieneFotosOpcionales,
 } from '../../utils/trabajos.js';
 import {
   payloadEncadenado, padreSinEvento, ambulanciasEncadenables, equipoPrecargado,
@@ -56,6 +57,8 @@ export default function TrabajoEncadenadoForm({ trabajo, onSaved, onClose }) {
       coordinador_como_conductor: coordinaComoConductor(trabajo),
       // v74: el que va tras uno de formación también lo es
       formacion: esDeFormacion(trabajo),
+      // v78: se hereda igual; solo cuenta en las ambulancias con salida propia
+      fotos_opcionales: tieneFotosOpcionales(trabajo),
       usuarios: equipoPrecargado(trabajo),
       asignaciones: origen.map(a => ({
         ...ambulanciaVacia(),
@@ -240,6 +243,14 @@ export default function TrabajoEncadenadoForm({ trabajo, onSaved, onClose }) {
           <label className="label">Descripción</label>
           <textarea className="input min-h-20 resize-y" value={form.descripcion} onChange={set('descripcion')} />
         </div>
+
+        {haySalidaPropia && (
+          <CasillaFotosOpcionales checked={!!form.fotos_opcionales}
+            onChange={v => setForm(f => ({ ...f, fotos_opcionales: v }))}
+            nota={algunaMisma
+              ? `Las ambulancias que siguen en la misma salida que ${trabajo.identificador} van según lo que diga ese trabajo.`
+              : undefined} />
+        )}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>

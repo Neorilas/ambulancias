@@ -560,6 +560,22 @@ los usuarios que ya estaban borrados antes del fix.
 
 ## §6.1 Quién hace qué en una asignación
 
+### 2026-12-24 — Trabajos con «Fotos opcionales» (v78, v17.11.0)
+
+Se pide poder marcar un trabajo para que quien opera sus ambulancias (también
+un técnico) continúe sin las fotos del vehículo. Se amplía la regla de la v77
+en lugar de añadir endpoint o permiso. En encadenados manda el trabajo de la
+salida (la raíz), porque las fotos son suyas; el encadenado hereda la marca,
+que solo tiene efecto en las ambulancias con salida propia.
+
+### 2026-12-24 — Administradores: continuar sin fotos (v77, v17.10.0)
+
+Se pide que un administrador con un trabajo asignado pueda pasar las fotos del
+vehículo tras un aviso. Decidido: con permiso propio (no por nombre de rol,
+§6.4), solo si va en esa asignación, guardando quién y cuándo (sin ese dato la
+llegada y el cierre seguirían dando 400 y gestión no sabría por qué no hay
+fotos) y sin tocar el resto de pasos obligatorios.
+
 <a id="trabajos-encadenados"></a>
 ### 2026-12-13 — De un conductor a 1..N por ambulancia (v12.10.0)
 

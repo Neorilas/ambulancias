@@ -62,6 +62,11 @@ module.exports = {
   POSTULANTES_RETENCION_MESES: 9,
   // Perfil sacado del CV (v72); NULL en la BD = sin clasificar. Mismo orden que el ENUM.
   POSTULANTE_PERFILES: ['tes', 'enfermeria', 'medicina'],
+  // Tipos de carnet que se reconocen en el CV (v72), en el orden en que se
+  // guardan en postulantes.carnet_tipos («B,C1») y se enseñan.
+  POSTULANTE_TIPOS_CARNET: ['B', 'B+E', 'BTP', 'C1', 'C1+E', 'C', 'C+E', 'D1', 'D1+E', 'D', 'D+E'],
+  // Filtro ?carnet= de la lista: con (carnet = 1), sin (0), no_consta (NULL).
+  POSTULANTE_FILTROS_CARNET: ['con', 'sin', 'no_consta'],
 
   // ---- Tipos de imágenes de vehículo ----
   // ENUM completo de la columna `vehicle_images.tipo_imagen` (incluye 'niveles_liquidos' histórico)
@@ -271,6 +276,8 @@ module.exports = {
     GESTIONAR_PRESUPUESTOS: 'gestionar_presupuestos',
     // v71: los CV del buzón de RRHH (solo administrador)
     VER_POSTULANTES:      'ver_postulantes',
+    // v77: saltarse las fotos del vehículo en una asignación en la que va (solo administrador)
+    OMITIR_FOTOS_VEHICULO: 'omitir_fotos_vehiculo',
   },
 
   // Permisos que NO hacen «de mando» a quien los tiene: el personal de campo

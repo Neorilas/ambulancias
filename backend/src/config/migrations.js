@@ -338,6 +338,15 @@ const REPARTO_V71 = {
   ver_postulantes: ['administrador'],
 };
 
+// Permiso que crea la v77 (continuar sin fotos del vehículo) y su reparto. Solo
+// el administrador; el superadmin entra por código y además recibe la fila.
+const PERMISOS_V77 = [
+  ['omitir_fotos_vehiculo', 'Continuar sin fotos del vehículo en las asignaciones en las que va'],
+];
+const REPARTO_V77 = {
+  omitir_fotos_vehiculo: ['administrador'],
+};
+
 const REPARTO_V55 = {
   administrar_usuarios: ['administrador'],
   borrar_registros:     ['administrador'],
@@ -3006,6 +3015,64 @@ const TODAS_LAS_MIGRACIONES = [
       logger.info(`Revisión de material: sin revisión (VIR/SVA): ${marcados.length ? marcados.map(v => v.alias).join(', ') : 'ninguno'}`);
     },
   },
+  // Continuar sin fotos (§6.1): quién y cuándo se saltó las fotos de cada
+  // momento, y el permiso para hacerlo. Solo añade. Si otra sesión ya cogió la
+  // v77, renumerar.
+  {
+    version: 77,
+    name: 'v77_omitir_fotos_vehiculo',
+    description: 'asignaciones_libres: fotos omitidas (quién y cuándo) y permiso omitir_fotos_vehiculo',
+    async run() {
+      await ensureColumn('asignaciones_libres', 'fotos_inicio_omitidas_at',
+        `ALTER TABLE asignaciones_libres
+           ADD COLUMN fotos_inicio_omitidas_at DATETIME NULL DEFAULT NULL
+             COMMENT 'UTC. Se continuó sin las fotos de inicio (v77)'`);
+      await ensureColumn('asignaciones_libres', 'fotos_inicio_omitidas_por',
+        `ALTER TABLE asignaciones_libres
+           ADD COLUMN fotos_inicio_omitidas_por INT UNSIGNED NULL DEFAULT NULL,
+           ADD CONSTRAINT fk_al_fotos_ini_omit FOREIGN KEY (fotos_inicio_omitidas_por)
+             REFERENCES users(id) ON DELETE SET NULL`);
+      await ensureColumn('asignaciones_libres', 'fotos_fin_omitidas_at',
+        `ALTER TABLE asignaciones_libres
+           ADD COLUMN fotos_fin_omitidas_at DATETIME NULL DEFAULT NULL
+             COMMENT 'UTC. Se cerró sin las fotos de fin (v77)'`);
+      await ensureColumn('asignaciones_libres', 'fotos_fin_omitidas_por',
+        `ALTER TABLE asignaciones_libres
+           ADD COLUMN fotos_fin_omitidas_por INT UNSIGNED NULL DEFAULT NULL,
+           ADD CONSTRAINT fk_al_fotos_fin_omit FOREIGN KEY (fotos_fin_omitidas_por)
+             REFERENCES users(id) ON DELETE SET NULL`);
+
+      // Permiso: reparto solo si ningún rol lo tiene aún (no resucitar lo que
+      // alguien revoque a mano) y fila explícita del superadmin (§6.4).
+      for (const [nombre, descripcion] of PERMISOS_V77) {
+        await query('INSERT IGNORE INTO permissions (nombre, descripcion) VALUES (?, ?)', [nombre, descripcion]);
+      }
+      for (const [permiso, roles] of Object.entries(REPARTO_V77)) {
+        const [ya] = await query(
+          `SELECT COUNT(*) AS c FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
+            WHERE p.nombre = ?`, [permiso]);
+        if (Number(ya[0]?.c) > 0) continue;
+        await query(
+          `INSERT IGNORE INTO role_permissions (role_id, permission_id)
+           SELECT r.id, p.id FROM roles r JOIN permissions p ON p.nombre = ?
+            WHERE r.nombre IN (${roles.map(() => '?').join(',')})`, [permiso, ...roles]);
+      }
+      await query(`INSERT IGNORE INTO role_permissions (role_id, permission_id)
+                   SELECT r.id, p.id FROM roles r, permissions p
+                    WHERE r.nombre = 'superadmin' AND p.nombre = 'omitir_fotos_vehiculo'`);
+    },
+  },
+  {
+    version: 78,
+    name: 'v78_trabajo_fotos_opcionales',
+    description: 'trabajos.fotos_opcionales: sus ambulancias se pueden iniciar y cerrar sin fotos',
+    async run() {
+      await ensureColumn('trabajos', 'fotos_opcionales',
+        `ALTER TABLE trabajos
+           ADD COLUMN fotos_opcionales TINYINT(1) NOT NULL DEFAULT 0
+             COMMENT 'Quien opera sus ambulancias puede continuar sin fotos (v78)' AFTER formacion`);
+    },
+  },
 ];
 
 // Las ubicaciones de la v64, en el orden en que se crean (y se enseñan).
@@ -3085,4 +3152,5 @@ async function runMigrations(lista = MIGRATIONS) {
 module.exports = {
   runMigrations, MIGRATIONS, TODAS_LAS_MIGRACIONES, PENDIENTES_DE_TANDA, ensureColumn,
   REPARTO_V55, PERMISOS_V55, REPARTO_V68, PERMISOS_V68, REPARTO_V69, PERMISOS_V69, CONDICIONES_V69, REPARTO_V71, PERMISOS_V71,
+  REPARTO_V77, PERMISOS_V77,
 };

@@ -68,6 +68,33 @@ describe('postulantes.service', () => {
       expect(query.mock.calls[0][0]).not.toContain('p.perfil =');
     });
 
+    it('filtra por carnet: con (1), sin (0) y no consta (NULL)', async () => {
+      query.mockResolvedValue([[{ total: 0 }]]);
+      for (const [carnet, sql] of [['con', 'p.carnet = 1'], ['sin', 'p.carnet = 0'], ['no_consta', 'p.carnet IS NULL']]) {
+        query.mockClear();
+        await s.listar({ carnet });
+        expect(query.mock.calls[0][0]).toContain(sql);
+        expect(query.mock.calls[0][1]).toEqual([]);
+      }
+      query.mockClear();
+      await s.listar({ carnet: 'quizas' });
+      expect(query.mock.calls[0][0]).not.toMatch(/p\.carnet (=|IS)/);
+    });
+
+    it('el tipo de carnet va exacto con FIND_IN_SET y parámetro, implica carnet = 1 y se combina con el resto', async () => {
+      query.mockResolvedValue([[{ total: 0 }]]);
+      await s.listar({ q: 'ana', estado: 'nuevo', perfil: 'tes', carnetTipo: 'C' });
+      const [sql, params] = query.mock.calls[0];
+      expect(sql).toContain('p.carnet = 1 AND FIND_IN_SET(?, p.carnet_tipos) > 0');
+      expect(sql).not.toContain("'C'");
+      expect(sql).not.toMatch(/carnet_tipos LIKE/);
+      expect(params).toEqual(['nuevo', 'tes', 'C', '%ana%', '%ana%', '%ana%', '%ana%']);
+      expect(query.mock.calls[1][1]).toEqual(params);
+      query.mockClear();
+      await s.listar({ carnetTipo: 'Z' });
+      expect(query.mock.calls[0][0]).not.toContain('FIND_IN_SET');
+    });
+
     it('un estado inventado se ignora', async () => {
       query.mockResolvedValueOnce([[]]).mockResolvedValueOnce([[{ total: 0 }]]);
       await s.listar({ estado: 'contratado' });

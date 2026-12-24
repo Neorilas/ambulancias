@@ -39,7 +39,7 @@ const {
   listAsignaciones, listAlarmas, getAsignacion, createAsignacion, updateAsignacion,
   deleteAsignacion, activarAsignacion, registrarLlegada, registrarFinServicio, finalizarAsignacion, uploadEvidencia,
   crearIncidenciaDesdeAsignacion,
-  registrarRevisionInicio, productosRevision,
+  registrarRevisionInicio, productosRevision, omitirFotosInicio,
 } = require('../../../controllers/asignaciones.controller');
 const { leerMiembros, rolEnAsignacion, esCoordinador } = require('../../../services/asignaciones.service');
 const avisos = require('../../../services/avisosAsignacion.service');
@@ -2590,6 +2590,127 @@ describe('asignaciones.controller', () => {
     });
   });
 
+  // ── Continuar sin fotos (v77) ──────────────────────────
+  describe('continuar sin fotos', () => {
+    const permisos = ['omitir_fotos_vehiculo', 'manage_trabajos'];
+    const ADMIN   = { id: 2, roles: ['administrador'], permissions: permisos };
+    const AJENO   = { id: 1, roles: ['administrador'], permissions: permisos };
+    const GESTOR  = { id: 2, roles: ['gestor'], permissions: ['manage_trabajos'] };
+    const TECNICO = { id: 2, roles: ['tecnico'], permissions: [] };
+    const iniciada = { inicio_real_at: new Date() };
+    const omitida  = { ...iniciada, fotos_inicio_omitidas_at: new Date() };
+    const sentencia = (patron) => query.mock.calls.find(([sql]) => patron.test(sql));
+    const omitir = async (user) => {
+      const res = mockRes();
+      await omitirFotosInicio(mockReq({ params: { id: '1' }, user }), res, mockNext());
+      return res;
+    };
+
+    it('admin que va en la asignación: 200, sella quién y audita', async () => {
+      mockAsignacionCompleta(iniciada);
+      query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+      mockAsignacionCompleta(omitida);
+
+      const res = await omitir(ADMIN);
+
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(sentencia(/SET fotos_inicio_omitidas_at = \?/)[1][1]).toBe(2);
+      expect(res._json.data.progreso.inicio).toEqual({
+        completado: 0, total: IMAGEN_TIPOS_INICIO.length, faltantes: [], completo: true, omitidas: true,
+      });
+      expect(logAudit).toHaveBeenCalledWith(expect.objectContaining({ action: 'omitir_fotos_inicio' }));
+    });
+
+    it.each([['gestor', GESTOR], ['técnico responsable', TECNICO], ['admin que no va', AJENO]])(
+      '%s: 403 sin escribir', async (_quien, user) => {
+        mockAsignacionCompleta(iniciada);
+        const res = await omitir(user);
+        expect(res.status).toHaveBeenCalledWith(403);
+        expect(sentencia(/UPDATE/)).toBeUndefined();
+      });
+
+    it('400 sin haber pulsado «Inicio de la asignación»', async () => {
+      mockAsignacionCompleta({ inicio_real_at: null });
+      const res = await omitir(ADMIN);
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(sentencia(/UPDATE/)).toBeUndefined();
+    });
+
+    it('repetida: 200 sin escribir ni auditar', async () => {
+      mockAsignacionCompleta(omitida);
+      const res = await omitir(ADMIN);
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(sentencia(/UPDATE/)).toBeUndefined();
+      expect(logAudit).not.toHaveBeenCalled();
+    });
+
+    it('con el inicio omitido, «Inicio evento/servicio» pasa', async () => {
+      mockAsignacionCompleta(omitida);
+      query.mockResolvedValueOnce([{ affectedRows: 1 }]);
+      mockAsignacionCompleta(omitida);
+      const res = mockRes();
+      await registrarLlegada(mockReq({ params: { id: '1' }, user: TECNICO }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+    });
+
+    describe('al finalizar', () => {
+      const soloInicio = IMAGEN_TIPOS_INICIO.map(t => ({ tipo_imagen: t, momento: 'inicio' }));
+      const cuerpo = { revision_material: REV_OK, km_fin: 50100, comprobaciones_fin: COMP_OK,
+        material_usado: 'Sin gasto de material' };
+      const finalizar = async (user, body, filas = soloInicio) => {
+        mockAsignacionCompleta({ id: 4, fecha_fin: new Date(Date.now() - 3600000) });
+        query.mockResolvedValueOnce([filas]);
+        mockProductosRevision();
+        query.mockResolvedValueOnce([[]]); // bloqueo de la cadena de encadenados (v61)
+        query.mockResolvedValueOnce([{ affectedRows: 1 }]); // UPDATE asignaciones_libres
+        query.mockResolvedValueOnce([{}]);                  // UPDATE vehicles
+        mockGuardarRevision();
+        mockAsignacionCompleta({ estado: 'finalizada' });
+        const res = mockRes();
+        await finalizarAsignacion(mockReq({ params: { id: '4' }, body, user }), res, mockNext());
+        return res;
+      };
+      const cierre = () => sentencia(/estado\s+= 'finalizada'/);
+
+      it('admin con omitir_fotos_fin: 200, columnas selladas y el aviso lo sabe', async () => {
+        const res = await finalizar(ADMIN, { ...cuerpo, omitir_fotos_fin: true });
+        expect(res.status).toHaveBeenCalledWith(200);
+        const [sql, params] = cierre();
+        expect(sql).toContain('fotos_fin_omitidas_por = ?');
+        expect(params.slice(-3)).toEqual([expect.any(Date), 2, 4]);
+        expect(avisos.avisarAsignacionFinalizada).toHaveBeenCalledWith(expect.anything(),
+          { km_fin: 50100, sinFotosFin: true });
+      });
+
+      it('técnico con el campo: 403 sin escribir', async () => {
+        const res = await finalizar(TECNICO, { ...cuerpo, omitir_fotos_fin: true });
+        expect(res.status).toHaveBeenCalledWith(403);
+        expect(cierre()).toBeUndefined();
+      });
+
+      it('admin sin el campo: 400', async () => {
+        const res = await finalizar(ADMIN, cuerpo);
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(cierre()).toBeUndefined();
+      });
+
+      it('con todas las fotos y el campo no se marca omisión', async () => {
+        const res = await finalizar(ADMIN, { ...cuerpo, omitir_fotos_fin: true }, progresoCompletoRows());
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(cierre()[1].slice(-3)).toEqual([null, null, 4]);
+      });
+    });
+
+    it('cambiar de vehículo borra la omisión de la ambulancia anterior', async () => {
+      mockAsignacionCompleta(omitida);
+      query.mockResolvedValueOnce([[{ id: 9 }]]);         // el vehículo nuevo existe
+      query.mockResolvedValue([{ affectedRows: 1 }]);
+      await updateAsignacion(mockReq({ params: { id: '1' }, body: { vehicle_id: 9 }, user: ADMIN }),
+        mockRes(), mockNext());
+      expect(sentencia(/SET fotos_inicio_omitidas_at = NULL/)).toBeDefined();
+    });
+  });
+
   // ── Varios responsables y personal (v23) ───────────────
   // PROVISIONAL el `personal`: se retira cuando exista Trabajos (MAPA §7).
   describe('responsables y personal', () => {
@@ -3071,6 +3192,96 @@ describe('asignación dentro de un trabajo (v33)', () => {
       execute: (sql, params) => query(sql, params),
       query:   (sql, params) => query(sql, params),
     }));
+  });
+
+  describe('fotos opcionales del trabajo (v78)', () => {
+    const TEC     = { id: 2,  roles: ['tecnico'], permissions: [] };
+    const PERSONA = { id: 7,  roles: ['tecnico'], permissions: [] };
+    const GESTOR  = { id: 99, roles: ['gestor'],  permissions: ['manage_trabajos'] };
+    const EQUIPO  = ['SELECT au.user_id, au.rol, au.orden', [[
+      { user_id: 2, rol: 'responsable', orden: 0 }, { user_id: 7, rol: 'personal', orden: 1 },
+    ]]];
+    const marcado = (over = {}) => fila({ trabajo_fotos_opcionales: 1, estado: 'activa',
+      inicio_real_at: new Date(), ...over });
+    const omitir = async (user, asig) => {
+      // La segunda lectura de la ficha ya ve la omisión guardada
+      let guardada = false;
+      bd([EQUIPO,
+        ['SET fotos_inicio_omitidas_at = ?', () => { guardada = true; return [{ affectedRows: 1 }]; }],
+        ['trabajo_coordinador_apellidos', () => [[guardada ? { ...asig, fotos_inicio_omitidas_at: new Date() } : asig]]],
+      ], { asig });
+      const res = mockRes();
+      await omitirFotosInicio(mockReq({ params: { id: '10' }, user }), res, mockNext());
+      return res;
+    };
+
+    it.each([['técnico responsable', TEC], ['gestor que no va', GESTOR]])(
+      '%s: 200 al omitir el inicio', async (_quien, user) => {
+        const res = await omitir(user, marcado());
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(llamadas('SET fotos_inicio_omitidas_at = ?')).toHaveLength(1);
+      });
+
+    it.each([['«personal»', PERSONA], ['coordinador que no va', COORD]])(
+      '%s: 403 sin escribir', async (_quien, user) => {
+        const res = await omitir(user, marcado());
+        expect(res.status).toHaveBeenCalledWith(403);
+        expect(llamadas('UPDATE')).toHaveLength(0);
+      });
+
+    it('un tramo no, aunque su trabajo esté marcado: las fotos son de la salida', async () => {
+      const res = await omitir(TEC, marcado({ tramo_de: 9 }));
+      expect(res.status).toHaveBeenCalledWith(403);
+    });
+
+    describe('al finalizar', () => {
+      const fotosInicio = IMAGEN_TIPOS_INICIO.map(t => ({ tipo_imagen: t, momento: 'inicio' }));
+      const cuerpo = { revision_material: REV_OK, km_fin: 50100, comprobaciones_fin: COMP_OK,
+        material_usado: 'Sin gasto de material' };
+      const finalizar = async (body) => {
+        bd([EQUIPO], { asig: marcado({ fecha_fin: new Date(T0 - 3600000), km_inicio: 50000 }),
+          evidencias: fotosInicio });
+        const res = mockRes();
+        await finalizarAsignacion(mockReq({ params: { id: '10' }, body, user: TEC }), res, mockNext());
+        return res;
+      };
+
+      it('el técnico con omitir_fotos_fin cierra y se sellan las columnas', async () => {
+        const res = await finalizar({ ...cuerpo, omitir_fotos_fin: true });
+        expect(res.status).toHaveBeenCalledWith(200);
+        const [[sql, params]] = llamadas('fotos_fin_omitidas_por = ?');
+        expect(sql).toContain('finalizada');
+        expect(params.slice(-3)).toEqual([expect.any(Date), 2, 10]);
+      });
+
+      it('sin el campo, 400 sin cerrar', async () => {
+        const res = await finalizar(cuerpo);
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(llamadas('fotos_fin_omitidas_por = ?')).toHaveLength(0);
+      });
+    });
+
+    it('la ficha dice a cada uno si puede y trae la marca como booleano', async () => {
+      const ver = async (user) => {
+        bd([EQUIPO], { asig: marcado() });
+        const res = mockRes();
+        await getAsignacion(mockReq({ params: { id: '10' }, user }), res, mockNext());
+        return res._json.data;
+      };
+      const delTecnico = await ver(TEC);
+      expect(delTecnico.puede_omitir_fotos).toBe(true);
+      expect(delTecnico.trabajo.fotos_opcionales).toBe(true);
+      expect(delTecnico).not.toHaveProperty('trabajo_fotos_opcionales');
+      expect((await ver(PERSONA)).puede_omitir_fotos).toBe(false);
+    });
+
+    it('también va en la respuesta de una acción: la pantalla pisa la ficha con ella', async () => {
+      bd([EQUIPO], { asig: marcado({ fotos_inicio_omitidas_at: new Date() }) });
+      const res = mockRes();
+      await registrarLlegada(mockReq({ params: { id: '10' }, user: TEC }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res._json.data.puede_omitir_fotos).toBe(true);
+    });
   });
 
   describe('ver', () => {

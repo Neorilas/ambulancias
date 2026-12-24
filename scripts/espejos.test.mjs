@@ -123,6 +123,9 @@ describe('constantes', () => {
     assert.deepEqual(Object.keys(fC.POSTULANTE_ESTADO_LABELS), bC.POSTULANTE_ESTADOS);
     assert.deepEqual(fC.POSTULANTE_PERFILES, bC.POSTULANTE_PERFILES);
     assert.deepEqual(Object.keys(fC.POSTULANTE_PERFIL_LABELS), bC.POSTULANTE_PERFILES);
+    assert.deepEqual(fC.POSTULANTE_TIPOS_CARNET, bC.POSTULANTE_TIPOS_CARNET);
+    assert.deepEqual(fC.POSTULANTE_FILTROS_CARNET, bC.POSTULANTE_FILTROS_CARNET);
+    assert.deepEqual(Object.keys(fC.POSTULANTE_FILTRO_CARNET_LABELS), bC.POSTULANTE_FILTROS_CARNET);
   });
 
   test('estados del mapa de flota', () => assert.deepEqual(fC.FLOTA_ESTADOS, bFlo.ESTADOS));
