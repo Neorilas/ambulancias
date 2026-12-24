@@ -422,18 +422,14 @@ export const SELLOS_CALIDAD = [
   { clave: 'une-179002', etiqueta: 'UNE 179002, empresa certificada por ZENIT', fichero: 'logos/sello-une-179002.jpg', ratio: 400 / 312 },
 ];
 
-/**
- * Información del art. 13 RGPD, en letra pequeña al final. El responsable es el emisor del
- * propio presupuesto (nombre, CIF si lo hay y correo); sin emisor no sale.
- */
-export function textoProteccionDatos(em) {
-  if (!em?.nombre) return null;
-  const responsable = em.cif ? `${em.nombre}, CIF ${em.cif}` : em.nombre.replace(/\.$/, '');
-  return `Responsable: ${responsable}. Tratamos los datos de contacto de este documento para preparar el presupuesto y, `
-    + 'si se acepta, prestar y facturar el servicio (art. 6.1.b del RGPD). No se ceden a terceros salvo obligación legal. '
-    + 'Se conservan el tiempo necesario para ello y los plazos que marca la ley. Puede ejercer sus derechos de acceso, '
-    + `rectificación, supresión, oposición, limitación y portabilidad${em.email ? ` en ${em.email}` : ''}, y reclamar ante la AEPD (www.aepd.es).`;
-}
+/** Protección de datos, en letra pequeña al final. Texto literal de la empresa: no se retoca. */
+export const TEXTO_PROTECCION_DATOS = 'De acuerdo con el Reglamento Europeo de Protección de Datos (UE) 2016/679, '
+  + 'la Ley Orgánica 3/2018 de Protección de Datos Personales y Garantía de Derechos Digitales y la LSSICE, '
+  + 'informamos que los datos de carácter personal recogidos, incluyendo direcciones de correo electrónico, '
+  + 'forman parte de archivos propiedad de VAP SERVICIOS SANITARIOS, S.L. con la finalidad de atender la gestión '
+  + 'interna de la actividad y facilitar el desarrollo de los servicios solicitados y/o contratados. Los interesados '
+  + 'podrán solicitar la información adicional disponible sobre tratamiento de datos personales y ejercitar sus '
+  + 'derechos respecto de sus datos en Calle de la Calidad, 18 Bloque 4 Nave 9 – 28906 – Getafe (Madrid)';
 
 const unir = (...partes) => partes.map(x => String(x ?? '').trim()).filter(Boolean).join(' · ');
 
@@ -535,7 +531,7 @@ export function documentoPresupuesto(p, hoyIso) {
     logo: logoPresupuesto(p.logo),
     sellos: SELLOS_CALIDAD,
     aceptacion: `Acepto el presupuesto ${numeroTexto} y sus condiciones.`,
-    proteccionDatos: textoProteccionDatos(em),
+    proteccionDatos: TEXTO_PROTECCION_DATOS,
     pie: unir(em.nombre, em.web, em.email, em.telefono),
   };
 }

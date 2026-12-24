@@ -4,7 +4,7 @@ import {
   errorDocumento, etiquetaDocumento, leerImporte, fmtEuros, fmtFechaIso, estadoEfectivo, nombreFicheroPdf,
   avisoNumeracion, faltanDatosEmpresa, lineaVacia, formularioInicial, payloadPresupuesto, totalesFormulario,
   validarPresupuesto, presupuestoDesdeFormulario, documentoPresupuesto, emisorDeAjustes, fmtIban,
-  leerHorarioTexto, trabajoDesdePresupuesto, claveLogo, logoPresupuesto, textoProteccionDatos, LOGOS_PRESUPUESTO,
+  leerHorarioTexto, trabajoDesdePresupuesto, claveLogo, logoPresupuesto, TEXTO_PROTECCION_DATOS, LOGOS_PRESUPUESTO,
 } from '../../../utils/presupuestos.js';
 
 const AJUSTES = {
@@ -347,19 +347,9 @@ describe('documentoPresupuesto: lo que pintan la vista y el PDF', () => {
 
 // ── Del presupuesto aceptado al trabajo (v70) ──
 describe('protección de datos', () => {
-  it('el responsable es el emisor, con su CIF y su correo si los hay', () => {
-    const t = textoProteccionDatos({ nombre: 'VAP Servicios Sanitarios S.L.U.', cif: 'B99999990', email: 'info@vapss.net' });
-    expect(t).toMatch(/^Responsable: VAP Servicios Sanitarios S\.L\.U\., CIF B99999990\. Tratamos/);
-    expect(t).toContain('portabilidad en info@vapss.net, y reclamar');
-  });
-
-  it('sin CIF ni correo no deja huecos; sin emisor no sale', () => {
-    const t = textoProteccionDatos({ nombre: 'VAP S.L.U.' });
-    expect(t).toMatch(/^Responsable: VAP S\.L\.U\. Tratamos/);
-    expect(t).toContain('portabilidad, y reclamar');
-    expect(t).not.toMatch(/undefined|null|CIF/);
-    expect(textoProteccionDatos({})).toBeNull();
-    expect(documentoPresupuesto({}).proteccionDatos).toBeNull();
+  it('sale el texto de la empresa con cualquiera de los dos logos', () => {
+    for (const logo of ['vapss', 'viana']) expect(documentoPresupuesto({ logo }).proteccionDatos).toBe(TEXTO_PROTECCION_DATOS);
+    expect(TEXTO_PROTECCION_DATOS).toMatch(/^De acuerdo con .*VAP SERVICIOS SANITARIOS, S\.L\. con .*Getafe \(Madrid\)$/);
   });
 });
 

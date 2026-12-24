@@ -119,7 +119,7 @@ describe('construirPdfPresupuesto', () => {
       construirPdfPresupuesto(Grabador, autoTable, documento({ lineas: n }), null);
       const acepta = puestos.find(p => p.t === 'ACEPTACIÓN DEL CLIENTE');
       const titulo = puestos.find(p => p.t === 'PROTECCIÓN DE DATOS');
-      const fin = puestos.find(p => p.t.includes('www.aepd.es'));
+      const fin = puestos.find(p => p.t.includes('Getafe (Madrid)'));
       expect([titulo.pagina, fin.pagina]).toEqual([acepta.pagina, acepta.pagina]);
       expect(titulo.y).toBeGreaterThan(acepta.y + 35);
       expect(fin.y).toBeLessThan(282);

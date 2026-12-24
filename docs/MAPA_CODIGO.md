@@ -2276,11 +2276,10 @@ frontend los pasa a euros solo para pintar.
   `public/logos/sello-*.jpg`: son los de vapss.net/certificaciones-iso9001-y-une-179002, con el fondo gris
   pasado a blanco. No van en BD: al regenerar el PDF de uno viejo también salen; si caduca un certificado,
   se quita de la lista. **Trampa:** el hueco es justo (un logo más ancho que el de Viana pisaría los sellos).
-- **Protección de datos (v17.14.0):** texto fijo al final (`textoProteccionDatos`, `utils/presupuestos.js`), en
-  letra pequeña tras la aceptación y siempre en su misma página. El responsable es el **emisor** del propio
-  presupuesto (decisión del usuario: VAP, no Viana Alonso, aunque el aviso legal de vapss.net nombre a esta);
-  nombre, CIF y correo salen de Ajustes → Empresa: sin CIF ahí, el texto sale sin él. No se guarda en BD, así que
-  también sale al regenerar el PDF de uno antiguo. Borrador propio, pendiente de que lo revise la asesoría.
+- **Protección de datos (v17.14.0; texto de la empresa desde v17.14.1):** `TEXTO_PROTECCION_DATOS`
+  (`utils/presupuestos.js`), literal del usuario (24-dic), en letra pequeña tras la aceptación y siempre en su
+  misma página. Es fijo: la empresa y la dirección van **escritas dentro**, no salen de Ajustes → Empresa; si
+  cambian, hay que tocarlo aquí. No se guarda en BD, así que también sale al regenerar el PDF de uno antiguo.
 - **Chunks fuera del precache:** `Presupuesto*-*.js` y `pdfPresupuesto-*.js` van en
   `globIgnores` de `vite.config.js` (solo administración, como Facturas). `index-*.js` no
   debe importarlos de forma estática.
