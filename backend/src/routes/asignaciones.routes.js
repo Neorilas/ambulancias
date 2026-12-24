@@ -128,8 +128,8 @@ router.post('/:id/llegada',
   ctrl.registrarLlegada
 );
 
-// POST /asignaciones/:id/omitir-fotos-inicio  (con `omitir_fotos_vehiculo` y
-// yendo en la asignación: lo decide el controlador) — «Continuar sin fotos»
+// POST /asignaciones/:id/omitir-fotos-inicio  (con el permiso, o en un trabajo
+// con fotos opcionales: lo decide el controlador) — «Continuar sin fotos»
 router.post('/:id/omitir-fotos-inicio',
   [param('id').isInt({ min: 1 })],
   handleValidation,

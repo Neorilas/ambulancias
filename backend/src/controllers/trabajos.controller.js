@@ -1138,14 +1138,16 @@ async function createTrabajo(req, res, next) {
       const [result] = await conn.execute(
         `INSERT INTO trabajos (identificador, nombre, descripcion, ubicacion, ubicacion_url, tipo,
                                fecha_inicio, fecha_fin, evento_inicio, evento_fin,
-                               coordinador_user_id, created_by, estado, trabajo_padre_id, coordinador_como_conductor,
+                               coordinador_user_id, created_by, estado, fotos_opcionales, trabajo_padre_id, coordinador_como_conductor,
                                presupuesto_id, formacion, telefono_contacto)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [identificador, nombre, textoOpcional(req.body.descripcion) ?? null,
          textoOpcional(req.body.ubicacion) ?? null, textoOpcional(req.body.ubicacion_url) ?? null,
          tipo, fecha_inicio, fecha_fin, eventoFinal?.inicio ?? null, eventoFinal?.fin ?? null,
          coordIds[0] ?? null, req.user.id,
          previsto ? TRABAJO_ESTADOS.PREVISTO : TRABAJO_ESTADOS.PROGRAMADO,
+         // v78, aquí y no al final: los tests leen los parámetros desde los dos extremos
+         req.body.fotos_opcionales === true ? 1 : 0,
          enc.padreId ?? null, req.body.coordinador_como_conductor === true ? 1 : 0,
          presupuestoId || null, req.body.formacion === true ? 1 : 0,
          // v75, al final para no mover el orden de los demás
@@ -1473,6 +1475,10 @@ async function updateTrabajo(req, res, next) {
       // contar (o vuelve a contar) en cuanto se guarda, salvo un mes ya archivado
       if (typeof req.body.formacion === 'boolean') {
         updates.push('formacion = ?'); vals.push(req.body.formacion ? 1 : 0);
+      }
+      // v78: efecto inmediato; desmarcar no anula lo ya omitido
+      if (typeof req.body.fotos_opcionales === 'boolean') {
+        updates.push('fotos_opcionales = ?'); vals.push(req.body.fotos_opcionales ? 1 : 0);
       }
       if (fecha_inicio !== undefined) { updates.push('fecha_inicio = ?'); vals.push(fecha_inicio); }
       if (fecha_fin    !== undefined) { updates.push('fecha_fin = ?');    vals.push(fecha_fin); }

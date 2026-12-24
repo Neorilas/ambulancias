@@ -577,8 +577,8 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
   const otroAbierto = esTramo ? eventoAbierto(eventos, asig.id) : null;
   const sinTerminar = eventosSinTerminar(asig);
   const puedeInicio      = soyResponsable && !finalizada && inicioIncompleto && !sinAmbulancia && !esTramo;
-  // «Continuar sin fotos» (v77): con el permiso y yendo en ESTA asignación
-  const puedeOmitirFotos = hasPermission(PERMISSIONS.OMITIR_FOTOS_VEHICULO) && !!miRol && !sinAmbulancia && !esTramo;
+  // «Continuar sin fotos»: lo decide el backend (v77/v78)
+  const puedeOmitirFotos = !!asig?.puede_omitir_fotos;
   // Mecánica guardada y carrocería pendiente: las fotos de inicio van en dos tandas
   const soloFaltaCarroceria = faltaSoloCarroceria(asig?.progreso?.inicio);
   // Sin ambulancia no hay fotos: «Inicio» es solo el botón, con la misma

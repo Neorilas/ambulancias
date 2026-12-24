@@ -3,6 +3,7 @@ import Modal from '../../components/common/Modal.jsx';
 import AvisoEncadenadoAtrasado from '../../components/trabajos/AvisoEncadenadoAtrasado.jsx';
 import { atrasoEncadenado, MSG_ENCADENADO_ATRASADO } from '../../utils/encadenados.js';
 import ListaMiembros from '../../components/common/ListaMiembros.jsx';
+import CasillaFotosOpcionales from '../../components/trabajos/CasillaFotosOpcionales.jsx';
 import HorarioJornadas from '../../components/trabajos/HorarioJornadas.jsx';
 import { trabajosService } from '../../services/trabajos.service.js';
 import { vehiclesService } from '../../services/vehicles.service.js';
@@ -286,6 +287,12 @@ export default function TrabajoForm({ trabajo, onSaved, onClose, inicial, presup
             </span>
           </span>
         </label>
+
+        <CasillaFotosOpcionales checked={!!form.fotos_opcionales}
+          onChange={v => setForm(f => ({ ...f, fotos_opcionales: v }))}
+          nota={trabajo?.trabajo_padre
+            ? `Las ambulancias que siguen en la misma salida que ${trabajo.trabajo_padre.identificador} van según lo que diga ese trabajo.`
+            : undefined} />
 
         {/* Título */}
         <div>

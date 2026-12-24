@@ -3194,6 +3194,96 @@ describe('asignación dentro de un trabajo (v33)', () => {
     }));
   });
 
+  describe('fotos opcionales del trabajo (v78)', () => {
+    const TEC     = { id: 2,  roles: ['tecnico'], permissions: [] };
+    const PERSONA = { id: 7,  roles: ['tecnico'], permissions: [] };
+    const GESTOR  = { id: 99, roles: ['gestor'],  permissions: ['manage_trabajos'] };
+    const EQUIPO  = ['SELECT au.user_id, au.rol, au.orden', [[
+      { user_id: 2, rol: 'responsable', orden: 0 }, { user_id: 7, rol: 'personal', orden: 1 },
+    ]]];
+    const marcado = (over = {}) => fila({ trabajo_fotos_opcionales: 1, estado: 'activa',
+      inicio_real_at: new Date(), ...over });
+    const omitir = async (user, asig) => {
+      // La segunda lectura de la ficha ya ve la omisión guardada
+      let guardada = false;
+      bd([EQUIPO,
+        ['SET fotos_inicio_omitidas_at = ?', () => { guardada = true; return [{ affectedRows: 1 }]; }],
+        ['trabajo_coordinador_apellidos', () => [[guardada ? { ...asig, fotos_inicio_omitidas_at: new Date() } : asig]]],
+      ], { asig });
+      const res = mockRes();
+      await omitirFotosInicio(mockReq({ params: { id: '10' }, user }), res, mockNext());
+      return res;
+    };
+
+    it.each([['técnico responsable', TEC], ['gestor que no va', GESTOR]])(
+      '%s: 200 al omitir el inicio', async (_quien, user) => {
+        const res = await omitir(user, marcado());
+        expect(res.status).toHaveBeenCalledWith(200);
+        expect(llamadas('SET fotos_inicio_omitidas_at = ?')).toHaveLength(1);
+      });
+
+    it.each([['«personal»', PERSONA], ['coordinador que no va', COORD]])(
+      '%s: 403 sin escribir', async (_quien, user) => {
+        const res = await omitir(user, marcado());
+        expect(res.status).toHaveBeenCalledWith(403);
+        expect(llamadas('UPDATE')).toHaveLength(0);
+      });
+
+    it('un tramo no, aunque su trabajo esté marcado: las fotos son de la salida', async () => {
+      const res = await omitir(TEC, marcado({ tramo_de: 9 }));
+      expect(res.status).toHaveBeenCalledWith(403);
+    });
+
+    describe('al finalizar', () => {
+      const fotosInicio = IMAGEN_TIPOS_INICIO.map(t => ({ tipo_imagen: t, momento: 'inicio' }));
+      const cuerpo = { revision_material: REV_OK, km_fin: 50100, comprobaciones_fin: COMP_OK,
+        material_usado: 'Sin gasto de material' };
+      const finalizar = async (body) => {
+        bd([EQUIPO], { asig: marcado({ fecha_fin: new Date(T0 - 3600000), km_inicio: 50000 }),
+          evidencias: fotosInicio });
+        const res = mockRes();
+        await finalizarAsignacion(mockReq({ params: { id: '10' }, body, user: TEC }), res, mockNext());
+        return res;
+      };
+
+      it('el técnico con omitir_fotos_fin cierra y se sellan las columnas', async () => {
+        const res = await finalizar({ ...cuerpo, omitir_fotos_fin: true });
+        expect(res.status).toHaveBeenCalledWith(200);
+        const [[sql, params]] = llamadas('fotos_fin_omitidas_por = ?');
+        expect(sql).toContain('finalizada');
+        expect(params.slice(-3)).toEqual([expect.any(Date), 2, 10]);
+      });
+
+      it('sin el campo, 400 sin cerrar', async () => {
+        const res = await finalizar(cuerpo);
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(llamadas('fotos_fin_omitidas_por = ?')).toHaveLength(0);
+      });
+    });
+
+    it('la ficha dice a cada uno si puede y trae la marca como booleano', async () => {
+      const ver = async (user) => {
+        bd([EQUIPO], { asig: marcado() });
+        const res = mockRes();
+        await getAsignacion(mockReq({ params: { id: '10' }, user }), res, mockNext());
+        return res._json.data;
+      };
+      const delTecnico = await ver(TEC);
+      expect(delTecnico.puede_omitir_fotos).toBe(true);
+      expect(delTecnico.trabajo.fotos_opcionales).toBe(true);
+      expect(delTecnico).not.toHaveProperty('trabajo_fotos_opcionales');
+      expect((await ver(PERSONA)).puede_omitir_fotos).toBe(false);
+    });
+
+    it('también va en la respuesta de una acción: la pantalla pisa la ficha con ella', async () => {
+      bd([EQUIPO], { asig: marcado({ fotos_inicio_omitidas_at: new Date() }) });
+      const res = mockRes();
+      await registrarLlegada(mockReq({ params: { id: '10' }, user: TEC }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res._json.data.puede_omitir_fotos).toBe(true);
+    });
+  });
+
   describe('ver', () => {
     it('la marca de fin del evento pegado al cierre no llega a un coordinador, aunque gestione', async () => {
       const fin = new Date('2026-10-11T18:00:00Z');

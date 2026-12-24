@@ -3,9 +3,10 @@ import ConfirmDialog from '../common/ConfirmDialog.jsx';
 
 /**
  * «Continuar sin fotos» (v77), de los dos asistentes: botón y aviso que hay que
- * confirmar. Quién lo ve lo decide la ficha (`omitir_fotos_vehiculo` y yendo en
- * la asignación) y lo exige el backend. No es el atajo de fotos de prueba de
- * local (`CameraCapture`).
+ * confirmar. Quién lo ve lo dice el backend (`puede_omitir_fotos`: el permiso
+ * yendo en la asignación, o un trabajo con fotos opcionales) y lo vuelve a
+ * exigir al guardar. No es el atajo de fotos de prueba de local
+ * (`CameraCapture`).
  *
  * Props: momento ('inicio' | 'fin'), ocupado, onConfirmar() → true/false (con
  * false el aviso sigue abierto para reintentar).

@@ -1145,6 +1145,17 @@ describe('trabajos.controller', () => {
       });
     });
 
+    it('guarda «fotos opcionales» (v78): 1 marcada, 0 si no viene', async () => {
+      for (const [extra, esperado] of [[{ fotos_opcionales: true }, 1], [{}, 0]]) {
+        bd(reglasOk());
+        const { ejecutadas } = conexion({ insertId: 10 });
+        await createTrabajo(mockReq({ body: body({ asignaciones: undefined, ...extra }), user: admin }), mockRes(), mockNext());
+        const ins = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
+        expect(ins.sql).toContain('fotos_opcionales');
+        expect(ins.params[13]).toBe(esperado);
+      }
+    });
+
     it('sin ambulancias y con su equipo: se crea, y al equipo le llega «nuevo trabajo»', async () => {
       bd(reglasOk());
       const { ejecutadas } = conexion({ insertId: 10 });
@@ -1322,6 +1333,17 @@ describe('trabajos.controller', () => {
       const upd = ejecutadas.find(e => e.sql.startsWith('UPDATE trabajos SET'));
       expect(upd.sql).toContain('formacion = ?');
       expect(upd.params).toEqual([1, 1]);
+    });
+
+    it('«fotos opcionales» (v78) se puede cambiar al editar', async () => {
+      bd([existente(), ...trabajoBase()]);
+      const { ejecutadas } = conexion();
+      const res = mockRes();
+      await updateTrabajo(mockReq({ params: { id: '1' }, body: { fotos_opcionales: false }, user: admin }), res, mockNext());
+      expect(res.status).toHaveBeenCalledWith(200);
+      const upd = ejecutadas.find(e => e.sql.startsWith('UPDATE trabajos SET'));
+      expect(upd.sql).toContain('fotos_opcionales = ?');
+      expect(upd.params).toEqual([0, 1]);
     });
 
     describe('horas del evento (v42)', () => {

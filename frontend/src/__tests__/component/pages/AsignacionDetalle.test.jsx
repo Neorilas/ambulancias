@@ -889,25 +889,26 @@ describe('AsignacionDetalle — continuar sin fotos (v77)', () => {
     localStorage.setItem(PREFIJO + 'accessToken', 'tok');
     localStorage.setItem(PREFIJO + 'user', JSON.stringify({ id, username: 'u', roles, permissions }));
   };
-  const abrirInicio = async (usuario) => {
+  const abrirInicio = async (usuario, puede) => {
     comoUsuario(...usuario);
-    asignacionesService.get.mockResolvedValue(SIN_FOTOS);
+    asignacionesService.get.mockResolvedValue({ ...SIN_FOTOS, puede_omitir_fotos: puede });
     montar();
     fireEvent.click(await screen.findByRole('button', { name: 'Subir ahora' }));
     await screen.findByRole('heading', { name: 'Revisión mecánica' });
   };
   const ADMIN = ['manage_trabajos', 'omitir_fotos_vehiculo'];
 
-  it('administrador que va en la asignación: con botón', async () => {
-    await abrirInicio([2, ['administrador'], ADMIN]);
+  // Quién puede lo decide el backend (v77/v78): la pantalla solo lee el dato
+  it.each([
+    ['administrador', [2, ['administrador'], ADMIN]],
+    ['técnico en un trabajo de fotos opcionales', [2, ['tecnico'], []]],
+  ])('%s con puede_omitir_fotos: con botón', async (_quien, usuario) => {
+    await abrirInicio(usuario, true);
     expect(screen.getByRole('button', { name: 'Continuar sin fotos' })).toBeInTheDocument();
   });
 
-  it.each([
-    ['administrador que no va', [1, ['administrador'], ADMIN]],
-    ['gestor', [2, ['gestor'], ['manage_trabajos']]],
-  ])('%s: sin botón', async (_quien, usuario) => {
-    await abrirInicio(usuario);
+  it('sin puede_omitir_fotos no hay botón, ni para un administrador', async () => {
+    await abrirInicio([2, ['administrador'], ADMIN], false);
     expect(screen.queryByRole('button', { name: 'Continuar sin fotos' })).not.toBeInTheDocument();
   });
 

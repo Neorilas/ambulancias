@@ -3062,6 +3062,17 @@ const TODAS_LAS_MIGRACIONES = [
                     WHERE r.nombre = 'superadmin' AND p.nombre = 'omitir_fotos_vehiculo'`);
     },
   },
+  {
+    version: 78,
+    name: 'v78_trabajo_fotos_opcionales',
+    description: 'trabajos.fotos_opcionales: sus ambulancias se pueden iniciar y cerrar sin fotos',
+    async run() {
+      await ensureColumn('trabajos', 'fotos_opcionales',
+        `ALTER TABLE trabajos
+           ADD COLUMN fotos_opcionales TINYINT(1) NOT NULL DEFAULT 0
+             COMMENT 'Quien opera sus ambulancias puede continuar sin fotos (v78)' AFTER formacion`);
+    },
+  },
 ];
 
 // Las ubicaciones de la v64, en el orden en que se crean (y se enseñan).

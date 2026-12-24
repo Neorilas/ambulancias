@@ -82,6 +82,8 @@ function formularioBase(trabajo) {
     previsto:     trabajo?.estado === TRABAJO_ESTADOS.PREVISTO,
     // v74: de pruebas/formación, no cuenta en el informe de horas
     formacion:    esDeFormacion(trabajo),
+    // v78: sus ambulancias se pueden iniciar y cerrar sin fotos
+    fotos_opcionales: tieneFotosOpcionales(trabajo),
   };
 }
 
@@ -275,6 +277,7 @@ export function payloadTrabajo(form, { alta = false, presupuestoId = null } = {}
     horario:      horarioAPayload(form.horario),
     coordinador_como_conductor: !!form.coordinador_como_conductor,
     formacion:    !!form.formacion,
+    fotos_opcionales: !!form.fotos_opcionales,
   };
   const coordinadores = idsElegidos(form.coordinadores);
   if (coordinadores.length) datos.coordinadores = coordinadores;
@@ -395,6 +398,12 @@ export function coordinaComoConductor(trabajo) {
  */
 export function esDeFormacion(trabajo) {
   const v = trabajo?.formacion;
+  return v === true || Number(v) === 1;
+}
+
+/** ¿Sus ambulancias pueden continuar sin fotos (v78)? Admite el 0/1 de la BD. */
+export function tieneFotosOpcionales(trabajo) {
+  const v = trabajo?.fotos_opcionales;
   return v === true || Number(v) === 1;
 }
 

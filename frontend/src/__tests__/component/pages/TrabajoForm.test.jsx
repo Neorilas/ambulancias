@@ -259,3 +259,22 @@ describe('TrabajoForm · horas del evento', () => {
     expect(screen.queryByTestId('evento-trabajo')).not.toBeInTheDocument();
   });
 });
+
+describe('TrabajoForm · fotos opcionales (v78)', () => {
+  beforeEach(() => vi.clearAllMocks());
+  const casilla = () => screen.getByRole('checkbox', { name: /Fotos opcionales/ });
+
+  it('en el alta sale desmarcada y se puede marcar', async () => {
+    const user = userEvent.setup();
+    montar();
+    expect(casilla()).not.toBeChecked();
+    await user.click(casilla());
+    expect(casilla()).toBeChecked();
+  });
+
+  it('al editar sale como esté; en un encadenado avisa de qué manda', () => {
+    montar({ nombre: 'M', fotos_opcionales: 1, usuarios: [], trabajo_padre: { id: 3, identificador: 'TRB-0003' } });
+    expect(casilla()).toBeChecked();
+    expect(screen.getByTestId('marcar-fotos-opcionales')).toHaveTextContent('en la misma salida que TRB-0003');
+  });
+});

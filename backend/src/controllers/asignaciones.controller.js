@@ -36,7 +36,7 @@ const { marcarFinEventoEnBase, esDeRevision, veRevisionFinEvento, SQL_REVISAR_FI
 const { getProgreso, getAsignacionCompleta, fueraDelTrabajo, insertarAsignacion, leerMiembros, usuariosNoValidos, guardarMiembros,
   buscarSolapes, buscarVehiculoOcupado, rolEnAsignacion, esCoordinador, puedeOperar, vehiculoYaEnTrabajo,
   ambulanciaEnOtroServicio, textoAmbulanciaEnOtroServicio, haEmpezado, limiteVueltaProgramada, SQL_SIN_EMPEZAR, textoHoraPasada,
-  conductorAlEquipo, puedeOmitirFotos }
+  conductorAlEquipo, puedeOmitirFotos, fichaPara }
                                    = require('../services/asignaciones.service');
 
 /**
@@ -250,7 +250,7 @@ async function getAsignacion(req, res, next) {
 
     if (veRevisionFinEvento(req.user, asig)) asig.revisar_fin_evento = marcarFinEventoEnBase(asig);
 
-    return success(res, asig);
+    return success(res, fichaPara(asig, req.user));
   } catch (err) {
     next(err);
   }
@@ -863,7 +863,7 @@ async function activarAsignacion(req, res, next) {
       ip: req.ip,
     });
     const updated = await getAsignacionCompleta(asig.id);
-    return success(res, updated, 'Asignación activada');
+    return success(res, fichaPara(updated, req.user), 'Asignación activada');
   } catch (err) {
     next(err);
   }
@@ -943,7 +943,7 @@ async function registrarLlegada(req, res, next) {
     // pulsación (doble toque, reintento con mala red) no dé error aunque la
     // asignación se haya cerrado mientras tanto.
     if (asig.llegada_servicio_at) {
-      return success(res, asig, 'La llegada ya estaba registrada');
+      return success(res, fichaPara(asig, req.user), 'La llegada ya estaba registrada');
     }
 
     if (asig.estado === 'finalizada' || asig.estado === 'cancelada') {
@@ -1005,7 +1005,7 @@ async function registrarLlegada(req, res, next) {
     }
 
     const updated = await getAsignacionCompleta(asig.id);
-    return success(res, updated, 'Inicio evento/servicio registrado');
+    return success(res, fichaPara(updated, req.user), 'Inicio evento/servicio registrado');
   } catch (err) {
     next(err);
   }
@@ -1032,7 +1032,7 @@ async function registrarFinServicio(req, res, next) {
 
     // Ya sellado: no-op, antes que el estado (mismo motivo que la llegada).
     if (asig.fin_servicio_at) {
-      return success(res, asig, 'El fin del evento/servicio ya estaba registrado');
+      return success(res, fichaPara(asig, req.user), 'El fin del evento/servicio ya estaba registrado');
     }
 
     if (asig.estado === 'finalizada' || asig.estado === 'cancelada') {
@@ -1082,7 +1082,7 @@ async function registrarFinServicio(req, res, next) {
     }
 
     const updated = await getAsignacionCompleta(asig.id);
-    return success(res, updated, 'Fin del evento/servicio registrado');
+    return success(res, fichaPara(updated, req.user), 'Fin del evento/servicio registrado');
   } catch (err) {
     next(err);
   }
@@ -1131,7 +1131,7 @@ async function iniciarJornada(req, res, next) {
     const { asig, jornada } = cargado;
 
     // Ya sellada: no-op antes que nada más (doble toque, reintento con mala red)
-    if (jornada.inicio_real_at) return success(res, asig, 'La jornada ya estaba iniciada');
+    if (jornada.inicio_real_at) return success(res, fichaPara(asig, req.user), 'La jornada ya estaba iniciada');
 
     if (asig.estado === 'finalizada' || asig.estado === 'cancelada') {
       return error(res, `No se puede iniciar una jornada en una asignación ${asig.estado}`, 400);
@@ -1227,7 +1227,7 @@ async function iniciarJornada(req, res, next) {
     }
 
     const updated = await getAsignacionCompleta(asig.id);
-    return success(res, updated, 'Jornada iniciada');
+    return success(res, fichaPara(updated, req.user), 'Jornada iniciada');
   } catch (err) {
     next(err);
   }
@@ -1239,7 +1239,7 @@ async function finalizarJornada(req, res, next) {
     if (!cargado) return;
     const { asig, jornada } = cargado;
 
-    if (jornada.fin_real_at) return success(res, asig, 'La jornada ya estaba terminada');
+    if (jornada.fin_real_at) return success(res, fichaPara(asig, req.user), 'La jornada ya estaba terminada');
 
     if (asig.estado === 'finalizada' || asig.estado === 'cancelada') {
       return error(res, `No se puede terminar una jornada en una asignación ${asig.estado}`, 400);
@@ -1289,7 +1289,7 @@ async function finalizarJornada(req, res, next) {
         return error(res, 'Esta jornada se cerró sola al iniciar la siguiente: recarga la ficha', 409);
       }
     }
-    return success(res, updated, 'Jornada terminada');
+    return success(res, fichaPara(updated, req.user), 'Jornada terminada');
   } catch (err) {
     next(err);
   }
@@ -1985,7 +1985,7 @@ async function omitirFotosInicio(req, res, next) {
     const asig = await getAsignacionCompleta(req.params.id);
     if (!asig) return notFound(res, 'Asignación');
 
-    if (!puedeOperar(asig, req.user) || !puedeOmitirFotos(asig, req.user)) {
+    if (!puedeOmitirFotos(asig, req.user)) {
       return forbidden(res, 'No puedes continuar sin las fotos de esta asignación');
     }
     if (asig.progreso.inicio.completo) return success(res, asig);

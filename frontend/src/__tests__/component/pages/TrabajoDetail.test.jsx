@@ -121,6 +121,17 @@ describe('TrabajoDetail', () => {
     trabajosService.get.mockResolvedValue(TRABAJO);
   });
 
+  it('v78: el distintivo «Fotos opcionales» solo sale en el trabajo marcado', async () => {
+    const { unmount } = montar();
+    await screen.findByText('Cobertura de la carrera');
+    expect(screen.queryByTestId('trabajo-fotos-opcionales')).not.toBeInTheDocument();
+    unmount();
+
+    trabajosService.get.mockResolvedValue({ ...TRABAJO, fotos_opcionales: 1 });
+    montar();
+    expect(await screen.findByTestId('trabajo-fotos-opcionales')).toHaveTextContent('Fotos opcionales');
+  });
+
   describe('botón «Chat»', () => {
     it('con el flag apagado no está', async () => {
       montar();

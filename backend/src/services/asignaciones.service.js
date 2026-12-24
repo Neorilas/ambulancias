@@ -119,7 +119,7 @@ function marcarFotosInicioTarde(asig, evidencias) {
 function trabajoAparte(fila) {
   const {
     trabajo_identificador, trabajo_nombre, trabajo_descripcion, trabajo_ubicacion, trabajo_ubicacion_url,
-    trabajo_telefono_contacto,
+    trabajo_telefono_contacto, trabajo_fotos_opcionales,
     trabajo_tipo, trabajo_estado, trabajo_fecha_inicio, trabajo_fecha_fin, trabajo_evento_inicio, trabajo_evento_fin,
     trabajo_coordinador_id, trabajo_coordinador_como_conductor,
     trabajo_coordinador_nombre, trabajo_coordinador_apellidos, ...asig
@@ -132,6 +132,7 @@ function trabajoAparte(fila) {
     ubicacion:     trabajo_ubicacion,
     ubicacion_url: trabajo_ubicacion_url,
     telefono_contacto: trabajo_telefono_contacto ?? null,
+    fotos_opcionales: !!Number(trabajo_fotos_opcionales),
     tipo:          trabajo_tipo,
     estado:        trabajo_estado,
     fecha_inicio:  trabajo_fecha_inicio,
@@ -163,6 +164,7 @@ async function getAsignacionCompleta(id, { sinTramos = false } = {}) {
             t.descripcion AS trabajo_descripcion, t.ubicacion AS trabajo_ubicacion,
             t.ubicacion_url AS trabajo_ubicacion_url,
             t.telefono_contacto AS trabajo_telefono_contacto,
+            t.fotos_opcionales AS trabajo_fotos_opcionales,
             t.tipo AS trabajo_tipo, t.estado AS trabajo_estado,
             t.fecha_inicio AS trabajo_fecha_inicio, t.fecha_fin AS trabajo_fecha_fin,
             t.evento_inicio AS trabajo_evento_inicio, t.evento_fin AS trabajo_evento_fin,
@@ -641,15 +643,24 @@ function puedeOperar(asig, user) {
 }
 
 /**
- * ¿Puede continuar sin las fotos del vehículo (v77)? Con el permiso y solo si
- * va en esa asignación: nadie quita la evidencia de una ambulancia ajena. Una
- * de solo personal no lleva fotos y un tramo las tiene en su raíz.
+ * ¿Puede continuar sin las fotos del vehículo? Siempre hay que poder operar la
+ * asignación, y además uno de dos caminos:
+ *  - el trabajo es de fotos opcionales (v78): basta con eso;
+ *  - si no (v77), con el permiso y yendo en ella: nadie quita la evidencia de
+ *    una ambulancia ajena.
+ * Una de solo personal no lleva fotos y un tramo las tiene en su raíz (en una
+ * cadena manda, por tanto, el trabajo de la raíz).
  */
 function puedeOmitirFotos(asig, user) {
-  return !asig.solo_personal && !asig.tramo_de
-    && !!rolEnAsignacion(asig, user.id)
+  if (asig.solo_personal || asig.tramo_de || !puedeOperar(asig, user)) return false;
+  // v78: el trabajo las hace opcionales para quien opera la ambulancia
+  if (asig.trabajo?.fotos_opcionales) return true;
+  return !!rolEnAsignacion(asig, user.id)
     && hasPermission(user, PERMISSIONS.OMITIR_FOTOS_VEHICULO);
 }
+
+/** La ficha para quien la pide: si puede continuar sin fotos depende de él. */
+const fichaPara = (asig, user) => ({ ...asig, puede_omitir_fotos: puedeOmitirFotos(asig, user) });
 
 /**
  * D5: la misma ambulancia no va dos veces en un trabajo. Cuentan las
@@ -715,6 +726,7 @@ module.exports = {
   getProgreso,
   conOmision,
   puedeOmitirFotos,
+  fichaPara,
   marcarFotosInicioTarde,
   getAsignacionCompleta,
   fueraDelTrabajo,
