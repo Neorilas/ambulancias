@@ -260,14 +260,14 @@ describe('TrabajoEncadenadoForm', () => {
 describe('TrabajoEncadenadoForm · fotos opcionales (v78)', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
-  it('hereda la marca, pero en la misma salida la casilla no se enseña', async () => {
+  it('en la misma salida la casilla no se enseña y no se guarda marcada', async () => {
     trabajosService.create.mockResolvedValue(alta());
     montar({ trabajo: { ...PADRE, fotos_opcionales: 1 } });
     await rellenar();
     expect(screen.queryByTestId('marcar-fotos-opcionales')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Crear trabajo encadenado' }));
     await waitFor(() => expect(trabajosService.create).toHaveBeenCalled());
-    expect(trabajosService.create.mock.calls[0][0].fotos_opcionales).toBe(true);
+    expect(trabajosService.create.mock.calls[0][0].fotos_opcionales).toBe(false);
   });
 
   it('con una ambulancia de salida propia la casilla sale, con lo heredado', async () => {
@@ -275,5 +275,9 @@ describe('TrabajoEncadenadoForm · fotos opcionales (v78)', () => {
     await rellenar();
     fireEvent.change(await screen.findByDisplayValue('UVI-1 (7777AAA)'), { target: { value: '8' } });
     expect(screen.getByRole('checkbox', { name: /Fotos opcionales/ })).toBeChecked();
+    trabajosService.create.mockResolvedValue(alta());
+    fireEvent.click(screen.getByRole('button', { name: /^Crear trabajo/ }));
+    await waitFor(() => expect(trabajosService.create).toHaveBeenCalled());
+    expect(trabajosService.create.mock.calls[0][0].fotos_opcionales).toBe(true);
   });
 });

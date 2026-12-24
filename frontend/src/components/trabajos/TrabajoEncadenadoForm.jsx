@@ -135,7 +135,10 @@ export default function TrabajoEncadenadoForm({ trabajo, onSaved, onClose }) {
     if (atraso) { setAviso(atraso); return; }
     setSaving(true);
     try {
-      const payload = payloadEncadenado(payloadTrabajo(form, { alta: true }), {
+      // Sin salida propia la casilla no se ve: no se guarda marcada a escondidas,
+      // o una ambulancia añadida después nacería con las fotos opcionales
+      const visto = { ...form, fotos_opcionales: haySalidaPropia && form.fotos_opcionales };
+      const payload = payloadEncadenado(payloadTrabajo(visto, { alta: true }), {
         padreId: trabajo.id, ambulancias: origen, vuelta: vueltaEfectiva,
       });
       const guardado = await trabajosService.create(payload);
