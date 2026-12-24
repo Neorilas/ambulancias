@@ -16,7 +16,7 @@ const GRIS = '#6B7280';
 const LINEA = '#D9DEE7';
 const FONDO = '#F4F6FA';
 const ALTO_LOGO_MM = 20; // el mismo alto que en el PDF
-const ALTO_SELLO_MM = 18;
+const ALTO_SELLO_MM = 26;
 const mm = (n) => `${(n * 0.315).toFixed(3)}em`;
 
 const etq = { fontSize: '0.83em', textTransform: 'uppercase', letterSpacing: '0.1em', color: GRIS, fontWeight: 600, marginBottom: mm(1) };

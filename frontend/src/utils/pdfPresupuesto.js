@@ -33,7 +33,7 @@ const ANCHO = ANCHO_PAGINA - 2 * MARGEN; // 182
 const LIMITE_Y = ALTO_PAGINA - 16;       // el pie ocupa lo de abajo
 const ALTO_LOGO = 20;                    // mm; acaba antes de la raya de 34,5
 
-const ALTO_SELLO = 18;                   // mm; sellos de calidad, sobre la raya del pie
+const ALTO_SELLO = 26;                   // mm; sellos de calidad, sobre la raya del pie
 const HUECO_SELLOS = 1.5;                // mm entre la aceptación, los sellos y la raya
 
 const pt = (doc, puntos, factor = 1.15) => (puntos / doc.internal.scaleFactor) * factor;
