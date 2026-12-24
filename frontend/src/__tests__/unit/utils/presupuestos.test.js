@@ -362,6 +362,12 @@ describe('logo del presupuesto (v73)', () => {
     expect(payloadPresupuesto({ ...f, logo: 'raro' }).logo).toBe('vapss');
   });
 
+  it('los sellos de calidad salen con cualquiera de los dos logos', () => {
+    for (const logo of ['vapss', 'viana']) {
+      expect(documentoPresupuesto({ logo }).sellos.map(s => s.clave)).toEqual(['iso-9001', 'une-179002']);
+    }
+  });
+
   it('el documento lleva el logo para la vista y el PDF', () => {
     expect(documentoPresupuesto({ logo: 'viana' }).logo).toMatchObject({ clave: 'viana', etiqueta: 'Viana Alonso' });
     expect(documentoPresupuesto({}).logo.clave).toBe('vapss');

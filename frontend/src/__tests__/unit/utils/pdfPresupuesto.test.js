@@ -33,7 +33,7 @@ function documento({ lineas = 3, cif = 'B12345674', tipo = 'cif', ajustes = AJUS
   return documentoPresupuesto(p, '2026-12-18');
 }
 
-function construir(d, logo = null) {
+function construir(d, logo = null, sellos = []) {
   const textos = [];
   // jsPDF pone `text` como propiedad de la instancia: se envuelve tras el constructor
   class Grabador extends jsPDF {
@@ -43,7 +43,7 @@ function construir(d, logo = null) {
       this.text = (t, ...resto) => { textos.push(Array.isArray(t) ? t.join(' ') : String(t)); return original(t, ...resto); };
     }
   }
-  const doc = construirPdfPresupuesto(Grabador, autoTable, d, logo);
+  const doc = construirPdfPresupuesto(Grabador, autoTable, d, logo, sellos);
   return { doc, texto: textos.join('\n') };
 }
 
@@ -71,6 +71,45 @@ describe('construirPdfPresupuesto', () => {
     const jpg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCAACAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDlKKKK6DM//9k=';
     const { doc } = construir(documento(), { dataUrl: jpg, ratio: 389 / 200 });
     expect(doc.getNumberOfPages()).toBe(1);
+  });
+
+  describe('sellos de calidad', () => {
+    const DOS = [{ dataUrl: 'iso', ratio: 400 / 312 }, { dataUrl: 'une', ratio: 400 / 312 }];
+    // Anota en qué página y dónde cae cada sello, y dónde acaba el recuadro de aceptación
+    function conSellos(lineas, sellos = DOS) {
+      const puestos = [];
+      let fin = 0;
+      class Grabador extends jsPDF {
+        constructor(...a) {
+          super(...a);
+          this.addImage = (dataUrl, _f, x, y, w, h) => { puestos.push({ dataUrl, x, y, w, h, pagina: this.getCurrentPageInfo().pageNumber }); };
+          const rect = this.roundedRect.bind(this);
+          this.roundedRect = (x, y, w, h, ...r) => { fin = y + h; return rect(x, y, w, h, ...r); };
+        }
+      }
+      const doc = construirPdfPresupuesto(Grabador, autoTable, documento({ lineas }), null, sellos);
+      return { puestos, fin, paginas: doc.getNumberOfPages() };
+    }
+
+    it('un presupuesto normal sigue en una página, con los dos sellos centrados sobre el pie', () => {
+      const { puestos, paginas } = conSellos(3);
+      expect(paginas).toBe(1);
+      expect(puestos.map(p => p.dataUrl)).toEqual(['iso', 'une']);
+      expect(puestos[0].x + puestos[1].x + puestos[1].w).toBeCloseTo(210);
+      expect(puestos[0].y + puestos[0].h).toBeLessThan(285);
+    });
+
+    it('con cualquier número de conceptos van en la última página y no pisan la aceptación', () => {
+      for (let n = 1; n <= 30; n++) {
+        const { puestos, fin, paginas } = conSellos(n);
+        expect(puestos.every(p => p.pagina === paginas && p.y >= fin)).toBe(true);
+      }
+    });
+
+    it('el sello que no se pudo cargar no sale', () => {
+      expect(conSellos(3, [null, DOS[1]]).puestos.map(p => p.dataUrl)).toEqual(['une']);
+      expect(conSellos(3, [null, null]).puestos).toEqual([]);
+    });
   });
 
   it('el CIF de la empresa solo sale si lo hay', () => {
