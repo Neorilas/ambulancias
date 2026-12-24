@@ -560,6 +560,14 @@ los usuarios que ya estaban borrados antes del fix.
 
 ## §6.1 Quién hace qué en una asignación
 
+### 2026-12-24 — Administradores: continuar sin fotos (v77, v17.10.0)
+
+Se pide que un administrador con un trabajo asignado pueda pasar las fotos del
+vehículo tras un aviso. Decidido: con permiso propio (no por nombre de rol,
+§6.4), solo si va en esa asignación, guardando quién y cuándo (sin ese dato la
+llegada y el cierre seguirían dando 400 y gestión no sabría por qué no hay
+fotos) y sin tocar el resto de pasos obligatorios.
+
 <a id="trabajos-encadenados"></a>
 ### 2026-12-13 — De un conductor a 1..N por ambulancia (v12.10.0)
 

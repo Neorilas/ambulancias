@@ -58,6 +58,10 @@ export const asignacionesService = {
   activar(id) {
     return api.post(`/asignaciones/${id}/activar`).then(r => r.data.data);
   },
+  // «Continuar sin fotos» al iniciar (v77). Idempotente en el backend
+  omitirFotosInicio(id) {
+    return api.post(`/asignaciones/${id}/omitir-fotos-inicio`).then(r => r.data.data);
+  },
   registrarLlegada(id) {
     return api.post(`/asignaciones/${id}/llegada`).then(r => r.data.data);
   },

@@ -13,6 +13,7 @@ import { esFalloDeRed, mensajeFalloSubida, DURACION_AVISO_FALLO_SUBIDA_MS } from
 import { getImageUrl } from '../../utils/imageUtils.js';
 import RevisionMaterial, { ResumenRevisionMaterial } from '../../components/asignaciones/RevisionMaterial.jsx';
 import { revisionVacia, revisionLista, cuerpoRevision } from '../../utils/revisionMaterial.js';
+import OmitirFotos from '../../components/asignaciones/OmitirFotos.jsx';
 
 /**
  * Wizard de INICIO de la asignación — revisión del vehículo antes de arrancar.
@@ -49,7 +50,11 @@ import { revisionVacia, revisionLista, cuerpoRevision } from '../../utils/revisi
  * Al terminar sube las fotos de inicio que falten (momento='inicio'), las de
  * incidencia (momento='general') y registra la incidencia si se ha reportado.
  *
- * Props: asignacion (con `evidencias`), onDone(), onCancel()
+ * CONTINUAR SIN FOTOS (v77). Con `puedeOmitirFotos`, las secciones de fotos se
+ * pueden saltar tras confirmarlo; se guarda en el acto y la navegación ya no
+ * pasa por ellas (`vecina`). La revisión de material y las incidencias siguen.
+ *
+ * Props: asignacion (con `evidencias`), puedeOmitirFotos, onDone(), onCancel()
  */
 
 // ── Definición de secciones (extensible) ─────────────────────────────────
@@ -83,14 +88,14 @@ function fotosInicioEnServidor(asignacion) {
 // Por dónde se abre: sin pulsar el inicio, por el botón; pulsado, por la
 // primera sección sin terminar, en orden: la mecánica, la revisión de material
 // (si se exige y no está guardada), la carrocería; con todo, las incidencias.
-function pasoInicial(secciones, activado, enServidor, revisionPendiente) {
+function pasoInicial(secciones, activado, enServidor, revisionPendiente, omitidas) {
   if (!activado) return 0;
-  const i = secciones.findIndex(s => (s.tipo === 'photos' && s.fotos.some(t => !enServidor[t.key]))
+  const i = secciones.findIndex(s => (s.tipo === 'photos' && !omitidas && s.fotos.some(t => !enServidor[t.key]))
     || (s.tipo === 'revision' && revisionPendiente));
   return i === -1 ? secciones.length - 1 : i;
 }
 
-export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
+export default function InicioAsignacion({ asignacion, puedeOmitirFotos = false, onDone, onCancel }) {
   const { notify } = useNotification();
 
   const activadoAlAbrir = asignacion?.estado === 'activa' && !!asignacion?.inicio_real_at;
@@ -106,9 +111,12 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
   const [productosRev, setProductosRev] = useState([]);
   const [guardandoRev, setGuardandoRev] = useState(false);
   const [intentoRev, setIntentoRev] = useState(false);   // para enseñar el error de la nota
+  // Estado propio: la ficha no se recarga con el asistente abierto
+  const [omitidas, setOmitidas] = useState(!!asignacion?.progreso?.inicio?.omitidas);
+  const [omitiendo, setOmitiendo] = useState(false);
   const [step,   setStep]   = useState(() => pasoInicial(
     secciones, activadoAlAbrir, enServidor,
-    secciones.some(s => s.tipo === 'revision') && !asignacion?.revision_material?.inicio));
+    secciones.some(s => s.tipo === 'revision') && !asignacion?.revision_material?.inicio, omitidas));
   // Pausa antes de la carrocería, tras guardar lo que se hace con la ambulancia
   // dentro (la mecánica y, si la hay, la revisión de material)
   const [pausa,  setPausa]  = useState(false);
@@ -141,6 +149,13 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
   const seccion = secciones[step];
   const esUltima = step === secciones.length - 1;
   const conRevision = secciones.some(s => s.tipo === 'revision');
+  // La sección siguiente (dir 1) o anterior (-1), sin las de fotos si se han
+  // omitido. `saltar`: recién omitidas, el estado aún no se ve
+  const vecina = (desde, dir, saltar = omitidas) => {
+    let i = desde + dir;
+    while (saltar && secciones[i]?.tipo === 'photos') i += dir;
+    return i;
+  };
 
   // Previews de fotos de inicio
   const previews = useMemo(() => {
@@ -173,13 +188,13 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
 
   // ── Paso 1: Inicio de la asignación ──────────────────────────────
   const handleInicioServicio = async () => {
-    if (activado) { setStep(step + 1); return; }
+    if (activado) { setStep(vecina(step, 1)); return; }
     setActivando(true);
     try {
       await asignacionesService.activar(asignacion.id);
       setActivado(true);
       notify.success('Asignación iniciada');
-      setStep(step + 1);
+      setStep(vecina(step, 1));
     } catch (err) {
       notify.error(err.response?.data?.message || 'No se pudo iniciar la asignación');
     } finally {
@@ -228,7 +243,7 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
       setRevisionGuardada(guardada?.revision_material?.inicio || { items: [], faltan: 0 });
       // Con la carrocería ya hecha (servicios empezados con el orden de antes
       // o reabiertos) no hay nada que sacar: se sigue sin pausa
-      if (IMAGEN_TIPOS_INICIO_EXTERIOR.every(t => fotoHecha(t.key))) setStep(step + 1);
+      if (omitidas || IMAGEN_TIPOS_INICIO_EXTERIOR.every(t => fotoHecha(t.key))) setStep(vecina(step, 1));
       else setPausa(true);
     } catch (err) {
       if (esFalloDeRed(err)) {
@@ -247,12 +262,12 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
     const tipos = seccion.fotos;
     const cuenta = cuentaDe(tipos);
     // Nada nuevo que subir (vuelve atrás desde la carrocería): se sigue sin pausa
-    if (cuenta.subidas === cuenta.total) { setStep(step + 1); return; }
+    if (cuenta.subidas === cuenta.total) { setStep(vecina(step, 1)); return; }
     setGuardando(true);
     try {
       await subirFotosInicio(tipos, cuenta);
       // Antes de sacar la ambulancia, la revisión de material
-      if (conRevision && !revisionGuardada) setStep(step + 1);
+      if (conRevision && !revisionGuardada) setStep(vecina(step, 1));
       else setPausa(true);
     } catch (err) {
       if (esFalloDeRed(err)) {
@@ -262,6 +277,24 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
       }
     } finally {
       setGuardando(false);
+    }
+  };
+
+  // ── Continuar sin fotos (se guarda al confirmar) ────────────
+  const handleOmitirFotos = async () => {
+    setOmitiendo(true);
+    try {
+      await asignacionesService.omitirFotosInicio(asignacion.id);
+      setOmitidas(true);
+      setStep(vecina(step, 1, true));
+      return true;
+    } catch (err) {
+      notify.error(esFalloDeRed(err)
+        ? 'Sin conexión: pulsa otra vez'
+        : err.response?.data?.message || 'No se ha podido continuar sin fotos');
+      return false;
+    } finally {
+      setOmitiendo(false);
     }
   };
 
@@ -444,8 +477,8 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
               <ResumenRevisionMaterial revision={revisionGuardada} />
             </div>
             <div className="flex gap-3">
-              <button onClick={() => setStep(step - 1)} className="btn-secondary flex-1">← Atrás</button>
-              <button onClick={() => setStep(step + 1)} className="btn-primary flex-1">Siguiente →</button>
+              <button onClick={() => setStep(vecina(step, -1))} className="btn-secondary flex-1">← Atrás</button>
+              <button onClick={() => setStep(vecina(step, 1))} className="btn-primary flex-1">Siguiente →</button>
             </div>
           </>
         ) : (
@@ -455,7 +488,7 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
               mostrarError={intentoRev}
             />
             <div className="flex gap-3">
-              <button onClick={() => setStep(step - 1)} className="btn-secondary flex-1" disabled={guardandoRev}>← Atrás</button>
+              <button onClick={() => setStep(vecina(step, -1))} className="btn-secondary flex-1" disabled={guardandoRev}>← Atrás</button>
               <button
                 onClick={handleGuardarRevision} className="btn-primary flex-1"
                 disabled={guardandoRev || !productosRev.length}
@@ -531,14 +564,18 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
           </p>
         )}
 
+        {puedeOmitirFotos && !omitidas && !completa && (
+          <OmitirFotos momento="inicio" ocupado={omitiendo} onConfirmar={handleOmitirFotos} />
+        )}
+
         <div className="flex gap-3">
-          <button onClick={() => setStep(step - 1)} className="btn-secondary flex-1" disabled={ocupado}>← Atrás</button>
+          <button onClick={() => setStep(vecina(step, -1))} className="btn-secondary flex-1" disabled={ocupado}>← Atrás</button>
           {seccion.guardar ? (
             <button onClick={handleGuardar} disabled={!completa || ocupado} className="btn-primary flex-1">
               {guardando ? 'Guardando…' : hayNuevas || !completa ? 'Guardar' : 'Siguiente →'}
             </button>
           ) : (
-            <button onClick={() => setStep(step + 1)} disabled={!completa} className="btn-primary flex-1">
+            <button onClick={() => setStep(vecina(step, 1))} disabled={!completa} className="btn-primary flex-1">
               Siguiente →
             </button>
           )}
@@ -612,7 +649,7 @@ export default function InicioAsignacion({ asignacion, onDone, onCancel }) {
       )}
 
       <div className="flex gap-3">
-        <button onClick={() => setStep(step - 1)} className="btn-secondary flex-1" disabled={uploading}>← Atrás</button>
+        <button onClick={() => setStep(vecina(step, -1))} className="btn-secondary flex-1" disabled={uploading}>← Atrás</button>
         <button onClick={handleSubmit} className="btn-primary flex-1" disabled={uploading}>
           {uploading ? 'Guardando…' : 'Finalizar revisión'}
         </button>

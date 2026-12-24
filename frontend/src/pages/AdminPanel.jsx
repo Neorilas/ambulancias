@@ -76,6 +76,7 @@ const ACTION_LABEL = {
   activate_asignacion: 'Activó una asignación',
   arrive_asignacion:   'Registró el inicio del evento/servicio',
   revision_material_inicio: 'Revisión de material (inicio)',
+  omitir_fotos_inicio: 'Continuó sin las fotos de inicio',
   gasto_apuntado: 'Material gastado apuntado (tanda)',
   gasto_texto_corregido: 'Material gastado corregido',
   gasto_linea_quitada: 'Medicación quitada del gasto',

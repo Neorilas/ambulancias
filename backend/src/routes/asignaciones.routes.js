@@ -128,6 +128,14 @@ router.post('/:id/llegada',
   ctrl.registrarLlegada
 );
 
+// POST /asignaciones/:id/omitir-fotos-inicio  (con `omitir_fotos_vehiculo` y
+// yendo en la asignación: lo decide el controlador) — «Continuar sin fotos»
+router.post('/:id/omitir-fotos-inicio',
+  [param('id').isInt({ min: 1 })],
+  handleValidation,
+  ctrl.omitirFotosInicio
+);
+
 // POST /asignaciones/:id/revision-material  (responsables o admin/gestor) —
 // revisión de material de INICIO (v50); la de fin va en el cuerpo de /finalizar.
 router.post('/:id/revision-material',
@@ -201,6 +209,8 @@ router.post('/:id/finalizar',
     // Gasto por tandas (v67): «He revisado el material y la medicación
     // apuntados». Obligatorio si hay tandas: lo decide el controlador.
     body('gasto_revisado').optional({ nullable: true }).isBoolean({ strict: true }),
+    // Cerrar sin las fotos de fin (v77): quién puede, en el controlador
+    body('omitir_fotos_fin').optional({ nullable: true }).isBoolean({ strict: true }),
   ],
   handleValidation,
   ctrl.finalizarAsignacion

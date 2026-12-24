@@ -79,6 +79,8 @@ export const PERMISSIONS = {
   GESTIONAR_PRESUPUESTOS: 'gestionar_presupuestos',
   // v71: los CV del buzón de RRHH
   VER_POSTULANTES:      'ver_postulantes',
+  // v77: continuar sin fotos del vehículo en una asignación en la que va
+  OMITIR_FOTOS_VEHICULO: 'omitir_fotos_vehiculo',
 };
 
 // Permisos que NO hacen «de mando» (espejo del backend, config/constants.js)

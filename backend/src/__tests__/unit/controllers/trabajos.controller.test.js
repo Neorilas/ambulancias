@@ -335,6 +335,18 @@ describe('trabajos.controller', () => {
       expect(res.status).toHaveBeenCalledWith(404);
     });
 
+    it('fotos de inicio omitidas (v77): la tanda sale completa y sin las columnas sueltas', async () => {
+      const t = trabajoConAsignaciones();
+      t[2][1][0][0].fotos_inicio_omitidas_at = new Date();
+      bd(t);
+      const res = mockRes();
+      await getTrabajo(mockReq({ params: { id: '1' }, user: admin }), res, mockNext());
+      const [a, b] = res._json.data.asignaciones;
+      expect(a.progreso_fotos.inicio).toMatchObject({ completo: true, omitidas: true, faltantes: [] });
+      expect(a).not.toHaveProperty('fotos_inicio_omitidas_at');
+      expect(b.progreso_fotos.inicio.completo).toBe(false);
+    });
+
     it('con asignaciones: cada ambulancia con quién va y el progreso de SUS fotos, y el coordinador', async () => {
       bd(trabajoConAsignaciones({ fotosAsig: fotos('inicio', IMAGEN_TIPOS_INICIO).map(f => ({ ...f, asignacion_id: 201 })) }));
       const res = mockRes();

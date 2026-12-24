@@ -521,3 +521,61 @@ describe('FinalizacionAsignacion — revisión de material', () => {
     expect(screen.getByText(/Paso 1 de 2/)).toBeInTheDocument();
   });
 });
+
+describe('FinalizacionAsignacion — continuar sin fotos (v77)', () => {
+  beforeEach(() => {
+    asignacionesService.uploadEvidencia.mockReset();
+    asignacionesService.finalizar.mockReset();
+    asignacionesService.finalizar.mockResolvedValue({});
+  });
+
+  const irAExterior = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'No' }));
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+  };
+
+  it('sin permiso no hay botón', () => {
+    montar();
+    irAExterior();
+    expect(screen.queryByRole('button', { name: 'Continuar sin fotos' })).not.toBeInTheDocument();
+  });
+
+  it('confirmar en exterior y poner los km llega al final y manda omitir_fotos_fin', async () => {
+    render(
+      <NotificationProvider>
+        <FinalizacionAsignacion asignacion={ASIGNACION} puedeOmitirFotos onDone={() => {}} onCancel={() => {}} />
+      </NotificationProvider>
+    );
+    irAExterior();
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar sin fotos' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, continuar sin fotos' }));
+    expect(await screen.findByText('Foto omitida')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Kilometraje' })).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('Mín. 1000'), { target: { value: '1200' } });
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    comprobar();
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    expect(screen.getByText('Omitidas (0 / 5)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Finalizar asignación' }));
+    await waitFor(() => expect(asignacionesService.finalizar).toHaveBeenCalledWith(5,
+      expect.objectContaining({ omitir_fotos_fin: true, km_fin: 1200 })));
+    expect(asignacionesService.uploadEvidencia).not.toHaveBeenCalled();
+  });
+
+  it('omitiendo en el paso de km no se avanza: siguen haciendo falta', async () => {
+    render(
+      <NotificationProvider>
+        <FinalizacionAsignacion asignacion={ASIGNACION} puedeOmitirFotos onDone={() => {}} onCancel={() => {}} />
+      </NotificationProvider>
+    );
+    irAExterior();
+    fireEvent.click(screen.getByRole('button', { name: 'Cámara guiada' }));
+    fireEvent.click(screen.getByRole('button', { name: 'completar cámara' }));
+    fireEvent.click(screen.getByRole('button', { name: /Siguiente/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar sin fotos' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, continuar sin fotos' }));
+    expect(await screen.findByText('Foto omitida')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Kilometraje' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Siguiente/ })).toBeDisabled();
+  });
+});

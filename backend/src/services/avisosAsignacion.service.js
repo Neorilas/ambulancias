@@ -256,10 +256,10 @@ function avisarJornadaSinIniciar(asig, jornada, { minutos } = {}) {
  * Servicio cerrado.
  *
  * Este aviso vale también por el de «fotos de fin completas»: no se puede
- * finalizar sin tenerlas todas, así que mandar los dos sería hacer sonar el
+ * finalizar sin tenerlas todas (salvo omitirlas, v77), así que mandar los dos sería hacer sonar el
  * teléfono dos veces por lo mismo.
  */
-function avisarAsignacionFinalizada(asig, { km_fin, eventosIncompletos = [] } = {}) {
+function avisarAsignacionFinalizada(asig, { km_fin, eventosIncompletos = [], sinFotosFin = false } = {}) {
   // Los km son opcionales al cerrar una asignación. Ojo con el atajo
   // `Number.isFinite(Number(km_fin))` a secas: `Number(null)` y `Number('')`
   // valen 0, y el aviso habría anunciado «0 km» cada vez que no se anotaron.
@@ -274,7 +274,7 @@ function avisarAsignacionFinalizada(asig, { km_fin, eventosIncompletos = [] } = 
   const extra = incompletos.length ? ` Sin evento completo en ${incompletos.join(', ')}.` : '';
   return disparar(push.notificarAdmins({
     titulo:        `${etiquetaVehiculo(asig)} · ${incompletos.length ? 'asignación finalizada con eventos sin marcar' : 'asignación finalizada'}`,
-    cuerpo:        `${etiquetaResponsable(asig)} ha finalizado la asignación${enTrabajo(asig)} con fotos${km}.${extra}`,
+    cuerpo:        `${etiquetaResponsable(asig)} ha finalizado la asignación${enTrabajo(asig)} ${sinFotosFin ? 'sin fotos de fin' : 'con fotos'}${km}.${extra}`,
     url:           urlAsignacion(asig),
     tag:           `asig-${asig.id}-finalizada`,
     excluirUserId: asig.user_id,

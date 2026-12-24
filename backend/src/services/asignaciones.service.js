@@ -30,7 +30,20 @@ const progresoSinFotos = () => ({
   fin:    { completado: 0, total: 0, faltantes: [], completo: true },
 });
 
-async function getProgreso(asignacionId, soloPersonal = false) {
+/**
+ * Fotos omitidas (v77): la omisión se resuelve aquí, así que la llegada, las
+ * jornadas, el cierre y las pantallas siguen mirando solo `completo` y
+ * `faltantes`. `faltantes` va vacío a propósito (`tocaRevisionMaterial` del
+ * frontend esconde la revisión mientras falte una foto de mecánica);
+ * `completado` y `total` se quedan con lo que hay de verdad.
+ */
+function conOmision(tanda, omitidasAt) {
+  if (!omitidasAt || tanda.completo) return tanda;
+  return { ...tanda, faltantes: [], completo: true, omitidas: true };
+}
+
+/** `omision`: la fila de la asignación, para aplicar sus fotos omitidas. */
+async function getProgreso(asignacionId, soloPersonal = false, omision = null) {
   if (soloPersonal) return progresoSinFotos();
   const [rows] = await query(
     `SELECT tipo_imagen, momento FROM vehicle_images WHERE asignacion_id = ?`,
@@ -51,7 +64,10 @@ async function getProgreso(asignacionId, soloPersonal = false) {
     faltantes:  IMAGEN_TIPOS_FIN.filter(t => !finSubidos.includes(t)),
     completo:   IMAGEN_TIPOS_FIN.every(t => finSubidos.includes(t)),
   };
-  return { inicio, fin };
+  return {
+    inicio: conOmision(inicio, omision?.fotos_inicio_omitidas_at),
+    fin:    conOmision(fin, omision?.fotos_fin_omitidas_at),
+  };
 }
 
 /**
@@ -141,6 +157,8 @@ async function getAsignacionCompleta(id, { sinTramos = false } = {}) {
             CONCAT(u.nombre,' ',u.apellidos) AS responsable_nombre,
             u.username AS responsable_username,
             CONCAT(c.nombre,' ',c.apellidos) AS creado_por_nombre,
+            CONCAT(uo.nombre,' ',uo.apellidos) AS fotos_inicio_omitidas_por_nombre,
+            CONCAT(uf.nombre,' ',uf.apellidos) AS fotos_fin_omitidas_por_nombre,
             t.identificador AS trabajo_identificador, t.nombre AS trabajo_nombre,
             t.descripcion AS trabajo_descripcion, t.ubicacion AS trabajo_ubicacion,
             t.ubicacion_url AS trabajo_ubicacion_url,
@@ -164,6 +182,9 @@ async function getAsignacionCompleta(id, { sinTramos = false } = {}) {
      JOIN users c    ON al.created_by = c.id
      LEFT JOIN trabajos t ON t.id = al.trabajo_id
      LEFT JOIN users co   ON co.id = t.coordinador_user_id
+     -- Quién continuó sin fotos (v77)
+     LEFT JOIN users uo   ON uo.id = al.fotos_inicio_omitidas_por
+     LEFT JOIN users uf   ON uf.id = al.fotos_fin_omitidas_por
      WHERE al.id = ? AND al.deleted_at IS NULL`,
     [id]
   );
@@ -297,7 +318,7 @@ async function getAsignacionCompleta(id, { sinTramos = false } = {}) {
   };
   asig.revision_material.inicio_pendiente = revisionMaterial.revisionInicioPendiente(asig);
 
-  asig.progreso = await getProgreso(id, asig.solo_personal);
+  asig.progreso = await getProgreso(id, asig.solo_personal, asig);
 
   // Trabajos encadenados (v61). `num_tramos` va en la consulta principal: una
   // asignación normal no hace consultas nuevas. Una raíz carga sus tramos; un
@@ -620,6 +641,17 @@ function puedeOperar(asig, user) {
 }
 
 /**
+ * ¿Puede continuar sin las fotos del vehículo (v77)? Con el permiso y solo si
+ * va en esa asignación: nadie quita la evidencia de una ambulancia ajena. Una
+ * de solo personal no lleva fotos y un tramo las tiene en su raíz.
+ */
+function puedeOmitirFotos(asig, user) {
+  return !asig.solo_personal && !asig.tramo_de
+    && !!rolEnAsignacion(asig, user.id)
+    && hasPermission(user, PERMISSIONS.OMITIR_FOTOS_VEHICULO);
+}
+
+/**
  * D5: la misma ambulancia no va dos veces en un trabajo. Cuentan las
  * asignaciones vivas: una cancelada o borrada deja volver a ponerla. Se mira
  * en el controlador y no con un UNIQUE porque el borrado es lógico y la
@@ -681,6 +713,8 @@ function textoAmbulanciaEnOtroServicio(asig, otra) {
 
 module.exports = {
   getProgreso,
+  conOmision,
+  puedeOmitirFotos,
   marcarFotosInicioTarde,
   getAsignacionCompleta,
   fueraDelTrabajo,

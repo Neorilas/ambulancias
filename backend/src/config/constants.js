@@ -276,6 +276,8 @@ module.exports = {
     GESTIONAR_PRESUPUESTOS: 'gestionar_presupuestos',
     // v71: los CV del buzón de RRHH (solo administrador)
     VER_POSTULANTES:      'ver_postulantes',
+    // v77: saltarse las fotos del vehículo en una asignación en la que va (solo administrador)
+    OMITIR_FOTOS_VEHICULO: 'omitir_fotos_vehiculo',
   },
 
   // Permisos que NO hacen «de mando» a quien los tiene: el personal de campo

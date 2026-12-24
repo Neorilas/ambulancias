@@ -4,7 +4,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 vi.mock('../../../services/asignaciones.service.js', () => ({
   asignacionesService: {
     uploadEvidencia: vi.fn(), activar: vi.fn(), crearIncidencia: vi.fn(),
-    productosRevision: vi.fn(), registrarRevisionInicio: vi.fn(),
+    productosRevision: vi.fn(), registrarRevisionInicio: vi.fn(), omitirFotosInicio: vi.fn(),
   },
 }));
 
@@ -238,5 +238,73 @@ describe('InicioAsignacion — revisión de material', () => {
     montar({ ...INICIADA, revision_material: { exigida: false, exenta: false, inicio: null, inicio_pendiente: false } });
     expect(screen.getByRole('heading', { name: 'Revisión mecánica' })).toBeInTheDocument();
     expect(screen.getByText(/Paso 2 de 4/)).toBeInTheDocument();
+  });
+});
+
+describe('InicioAsignacion — continuar sin fotos (v77)', () => {
+  const pintar = (asignacion, puedeOmitirFotos = true) => render(
+    <NotificationProvider>
+      <InicioAsignacion asignacion={asignacion} puedeOmitirFotos={puedeOmitirFotos}
+        onDone={() => {}} onCancel={() => {}} />
+      <Avisos />
+    </NotificationProvider>
+  );
+  const abrirAviso = () => fireEvent.click(screen.getByRole('button', { name: 'Continuar sin fotos' }));
+  const confirmar = () => fireEvent.click(screen.getByRole('button', { name: 'Sí, continuar sin fotos' }));
+
+  beforeEach(() => {
+    asignacionesService.omitirFotosInicio.mockReset();
+    asignacionesService.omitirFotosInicio.mockResolvedValue({});
+  });
+
+  it('sin permiso no hay botón', () => {
+    pintar(INICIADA, false);
+    expect(screen.queryByRole('button', { name: 'Continuar sin fotos' })).not.toBeInTheDocument();
+  });
+
+  it('«Volver» en el aviso no llama a la API', () => {
+    pintar(INICIADA);
+    abrirAviso();
+    fireEvent.click(screen.getByRole('button', { name: 'Volver' }));
+    expect(asignacionesService.omitirFotosInicio).not.toHaveBeenCalled();
+    expect(screen.getByRole('heading', { name: 'Revisión mecánica' })).toBeInTheDocument();
+  });
+
+  it('confirmar salta a incidencias, sin pausa ni fotos, y «Atrás» tampoco las pide', async () => {
+    pintar(INICIADA);
+    abrirAviso();
+    confirmar();
+    expect(await screen.findByRole('heading', { name: 'Incidencias' })).toBeInTheDocument();
+    expect(asignacionesService.omitirFotosInicio).toHaveBeenCalledWith(9);
+    fireEvent.click(screen.getByRole('button', { name: /Atrás/ }));
+    expect(screen.getByRole('heading', { name: 'Inicio de la asignación' })).toBeInTheDocument();
+  });
+
+  it('con revisión de material, va a ella y al guardarla sigue a incidencias', async () => {
+    asignacionesService.productosRevision.mockResolvedValue([{ id: 1, nombre: 'Pulsi' }]);
+    asignacionesService.registrarRevisionInicio.mockResolvedValue({ revision_material: { inicio: { items: [], faltan: 0 } } });
+    pintar({ ...INICIADA, revision_material: { exigida: true, exenta: false, inicio: null } });
+    abrirAviso();
+    confirmar();
+    // La cabecera se vuelve a montar en cada render: se espera por la casilla
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Pulsi/ }));
+    expect(screen.getByRole('heading', { name: 'Revisión de material' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(await screen.findByRole('heading', { name: 'Incidencias' })).toBeInTheDocument();
+    expect(screen.queryByTestId('pausa-carroceria')).not.toBeInTheDocument();
+  });
+
+  it('si falla, lo dice y no avanza', async () => {
+    asignacionesService.omitirFotosInicio.mockRejectedValue({ response: { data: { message: 'No puedes' } } });
+    pintar(INICIADA);
+    abrirAviso();
+    confirmar();
+    expect(await screen.findByText('No puedes')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Revisión mecánica' })).toBeInTheDocument();
+  });
+
+  it('reabierto con las fotos omitidas no las pide', () => {
+    pintar({ ...INICIADA, progreso: { inicio: { completo: true, omitidas: true } } });
+    expect(screen.getByRole('heading', { name: 'Incidencias' })).toBeInTheDocument();
   });
 });

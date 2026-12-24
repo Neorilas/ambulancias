@@ -12,6 +12,7 @@ import PasoMaterialCierre, { gastoCierreListo } from '../../components/asignacio
 import useGastoAsignacion from '../../hooks/useGastoAsignacion.js';
 import { SIN_GASTO, textoGasto, cuerpoGastoCierre } from '../../utils/gastoServicio.js';
 import RevisionMaterial from '../../components/asignaciones/RevisionMaterial.jsx';
+import OmitirFotos from '../../components/asignaciones/OmitirFotos.jsx';
 import ComprobacionesFin from '../../components/asignaciones/ComprobacionesFin.jsx';
 import { COMPROBACIONES_VACIAS, comprobacionesListas, cuerpoComprobaciones } from '../../utils/comprobacionesFin.js';
 import {
@@ -80,9 +81,13 @@ async function trabajoQuePuedoCerrar(trabajoId) {
  * volvían al trabajo a cerrarlo. Si sale sin cerrarlo, el cron se lo recuerda
  * (`vigilancia.revisarTrabajosSinCerrar`).
  *
- * Props: asignacion (con progreso.inicio), onDone(), onCancel()
+ * CONTINUAR SIN FOTOS (v77). Con `puedeOmitirFotos`, las de fin se pueden
+ * saltar tras confirmarlo; la omisión viaja en `/finalizar`
+ * (`omitir_fotos_fin`) y solo si de verdad falta alguna. Los km siguen.
+ *
+ * Props: asignacion (con progreso.inicio), puedeOmitirFotos, onDone(), onCancel()
  */
-export default function FinalizacionAsignacion({ asignacion, onDone, onCancel }) {
+export default function FinalizacionAsignacion({ asignacion, puedeOmitirFotos = false, onDone, onCancel }) {
   const { notify } = useNotification();
   // Se decide UNA vez al abrir: si se recalculara en cada render, al pasar
   // la hora con el asistente abierto cambiaría el número de pasos bajo `step`.
@@ -93,6 +98,8 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
 
   const [step,   setStep]   = useState(0);
   const [fotos,  setFotos]  = useState({});   // { tipoKey: File } (fin)
+  const [omitirFin, setOmitirFin] = useState(false);
+  const faltanFotosFin = IMAGEN_TIPOS_FIN.some(t => !fotos[t.key]);
   const [kmFin,  setKmFin]  = useState('');
   // Salto de km grande (B2): la cifra que el usuario ha dado por buena —si la
   // cambia, se vuelve a preguntar— y el aviso abierto ({ texto, alEnviar }).
@@ -284,6 +291,7 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
         km_fin:     sinAmbulancia ? null : km,
         ...(!sinAmbulancia && kmOk != null && kmOk === km ? { km_confirmado: true } : {}),
         motivo_fin: pideMotivo ? motivo.trim() : null,
+        ...(omitirFin && faltanFotosFin ? { omitir_fotos_fin: true } : {}),
         ...cuerpoGastoCierre({ hayTandas, revisado: gastoCierre.revisado, sinGasto: gastoCierre.sinGasto === 'no' }),
         ...(conRevision ? { revision_material: cuerpoRevision(revision, productosRev) } : {}),
         ...(sinAmbulancia ? {} : { comprobaciones_fin: cuerpoComprobaciones(comprobaciones) }),
@@ -464,9 +472,12 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
             );
           })}
         </div>
+        {puedeOmitirFotos && !omitirFin && !completa && (
+          <OmitirFotos momento="fin" onConfirmar={() => { setOmitirFin(true); setStep(step + 1); return true; }} />
+        )}
         <div className="flex gap-3">
           <BotonVolver />
-          <button onClick={() => setStep(step + 1)} disabled={!completa} className="btn-primary flex-1">Siguiente →</button>
+          <button onClick={() => setStep(step + 1)} disabled={!completa && !omitirFin} className="btn-primary flex-1">Siguiente →</button>
         </div>
       </div>
     );
@@ -485,7 +496,7 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
     const kmPorDebajoDelMinimo = kmFinParsed != null && kmFinParsed < kmMinimo;
     const { salto, nivel } = saltoKm(kmFinParsed, asignacion);
     const kmExcesivos = nivel === 'bloqueo';
-    const puedeSeguir = !!file && kmFinParsed != null && !kmPorDebajoDelMinimo && !kmExcesivos;
+    const puedeSeguir = (!!file || omitirFin) && kmFinParsed != null && !kmPorDebajoDelMinimo && !kmExcesivos;
     const seguir = () => {
       if (nivel === 'aviso' && kmConfirmado !== kmFinParsed) {
         setAvisoKm({ texto: `Has puesto ${formatKm(kmFinParsed)}: son ${formatKm(salto)} más que la última lectura (${formatKm(kmMinimo)}).` });
@@ -516,7 +527,12 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
               </div>
             )}
           </div>
+          {omitirFin && !file && <p className="text-xs text-warn-600 mt-1">Foto omitida</p>}
         </div>
+        {puedeOmitirFotos && !omitirFin && !file && (
+          // Sin avanzar de paso: faltan los km
+          <OmitirFotos momento="fin" onConfirmar={() => { setOmitirFin(true); return true; }} />
+        )}
         <div>
           <label className="label">Kilómetros finales <span className="text-bad-500">*</span></label>
           <input
@@ -749,9 +765,15 @@ export default function FinalizacionAsignacion({ asignacion, onDone, onCancel })
         )}
         <div className="flex justify-between">
           <span className="text-neutral-500">Fotos</span>
-          <span className="font-medium data text-ok-600">
-            {IMAGEN_TIPOS_FIN.filter(t => fotos[t.key]).length} / {IMAGEN_TIPOS_FIN.length}
-          </span>
+          {omitirFin && faltanFotosFin ? (
+            <span className="font-medium data text-warn-600">
+              Omitidas ({IMAGEN_TIPOS_FIN.filter(t => fotos[t.key]).length} / {IMAGEN_TIPOS_FIN.length})
+            </span>
+          ) : (
+            <span className="font-medium data text-ok-600">
+              {IMAGEN_TIPOS_FIN.filter(t => fotos[t.key]).length} / {IMAGEN_TIPOS_FIN.length}
+            </span>
+          )}
         </div>
         <div className="flex justify-between">
           <span className="text-neutral-500">Aparcada</span>

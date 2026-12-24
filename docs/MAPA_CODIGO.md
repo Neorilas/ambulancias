@@ -3002,9 +3002,14 @@ mismo `onComplete` que la cámara.
   «Saltar fotos» aparecen en `dist`; (2) `CameraCapture.saltarFotos.test.jsx`
   comprueba que con `DEV=false` el botón no se pinta; (3) en el backend,
   `finalizarAsignacion` da 400 y no escribe nada si falta UNA foto de inicio
-  o de fin, sea técnico, admin o superadmin, y el PUT no admite
+  o de fin, y el PUT no admite
   `estado: 'finalizada'` (tests en `asignaciones.controller.test.js`). Los
   tres se han comprobado rompiendo a propósito lo que vigilan.
+  **Única excepción al 400 (v77, §6.1):** quien tiene
+  `omitir_fotos_vehiculo` y va en la asignación puede «Continuar sin fotos».
+  Eso no es el atajo de local: no genera ninguna imagen, funciona en PRO y
+  queda guardado quién lo hizo. El rótulo no puede ser «Saltar fotos» o la CI
+  no publica.
 - Lo que el backend NO puede saber es si la foto es buena: cualquiera con
   sesión puede subir una imagen cualquiera por la API. Eso ya era así antes
   del atajo; lo que lo controla es la revisión de un admin.
@@ -3044,6 +3049,11 @@ más de `FOTOS_INICIO_TARDE_MINUTOS` (30) después de «Inicio de la asignación
 sale como «Fotos de inicio subidas tarde» para gestión; eso es correcto (es lo
 que mide), pero con dos tandas es más fácil que pase. Tests:
 `component/pages/InicioAsignacion.test.jsx`.
+
+**Con las fotos omitidas (v77)** `InicioAsignacion` no pasa por las secciones
+`photos` (`vecina`, `pasoInicial`), no hay pausa de carrocería y la revisión
+de material y las incidencias siguen. `omitidas` es estado propio porque la
+ficha no se recarga con el asistente abierto.
 
 **«Revisión de material» (v50), entre la mecánica y la carrocería** (desde
 v12.9.0, 2026-12-12, pedido del usuario; antes iba delante de la mecánica). El
@@ -3191,7 +3201,7 @@ La v40 borró las vistas, `access_admin` y `test_rol_api`, y pasó `app_features
 
 **Migraciones en dos tandas (`PENDIENTES_DE_TANDA` en `migrations.js`).** Una migración destructiva que el backend en PRO aún lee se escribe y se deja en `PENDIENTES_DE_TANDA` (fuera de `MIGRATIONS`): tanda 1, el código que deja de usarlo; tanda 2, días después, repetir en PRO el `COUNT` de lo que borra, sacarla de la lista y desplegar. Motivo: durante el deploy el backend viejo convive unos segundos con la migración y, si leía lo borrado, da 500 sin vuelta atrás (MySQL no revierte DDL). Mientras una esté en la lista, ninguna migración nueva puede depender de ella (puede llevar número mayor: el runner mira el nombre en `schema_migrations`, no el orden). `runMigrations(lista)` acepta otra lista solo para los tests (`TODAS_LAS_MIGRACIONES`). **Hoy la lista está vacía**: `v54_retirar_v25` (tablas `trabajo_vehiculos`/`trabajo_vehiculo_responsables` y columnas `trabajos.activado_por/motivo_finalizacion_anticipada`, `vehicle_images.trabajo_id`, `vehicle_incidencias.trabajo_id`; lanza si encuentra datos) y `v56_retirar_flags_decididos` (los 13 flags de §7) se aplican desde la tanda 2 del 2026-12-08, comprobado antes en PRO: 0 filas v25 y solo PWA 12.4.0 en el log.
 
-Última migración: **v75_trabajo_telefono_contacto** (`trabajos.telefono_contacto` VARCHAR(30) NULL tras `ubicacion_url`, §6.2; en `COLUMNAS_V72` de los tests). Antes **v74_trabajo_formacion** (`trabajos.formacion` TINYINT DEFAULT 0, §2.7 y §6.2; los «no repite» llevan `trabajos.formacion` en `COLUMNAS_V72`). Antes **v73_presupuestos_logo** (`presupuestos.logo` ENUM vapss/viana, DEFAULT vapss, §2.17; los «no repite» de los tests llevan `presupuestos.logo` en `COLUMNAS_V72`). Antes **v72_postulantes_perfil** (`postulantes.perfil/perfil_origen/carnet/carnet_tipos/carnet_origen` + índice `idx_postulante_perfil`, y `perfil`/`carnet` en el ENUM `postulante_correcciones.campo`; solo añade, §2.16). Antes **v71_postulantes** (`postulantes`, `postulante_adjuntos` —CV en MEDIUMBLOB—, `postulantes_buzon` —UID por carpeta— y `postulante_correcciones` —avisos de datos mal sacados—, y el permiso `ver_postulantes`, §2.16; la v70 va entre la v69 y la v71 en el array `MIGRATIONS`: el runner aplica por nombre). Antes **v70_trabajos_presupuesto** (`trabajos.presupuesto_id` con índice y FK `ON DELETE SET NULL`, fase 2 de Presupuestos, §2.17; los «no repite» de los tests llevan `trabajos.presupuesto_id` en `COLUMNAS_V57`/`V58`). Antes **v69_presupuestos** (`clientes`, `presupuestos`, `presupuesto_lineas`, `presupuesto_contadores`, `presupuesto_ajustes`; permiso `gestionar_presupuestos` solo para administrador y superadmin, §2.17). Antes **v68_botiquines** (`botiquines`, `asignacion_botiquines`, `botiquin_movimientos`, `asignacion_botiquin_material`; ENUM de `material_movimientos.tipo` + `salida_botiquin`/`devolucion_botiquin`; `material_movimientos.botiquin_id` y `asignacion_gasto_tandas.botiquin_id`; permiso `gestionar_botiquines` con `REPARTO_V68`; los «no repite» llevan las dos columnas en `COLUMNAS_V57`/`V58`, §2.15). Antes **v67_gasto_durante_servicio** (`medicamentos.es_suero` + `asignacion_gasto_tandas` + `asignacion_medicacion`, §2.10; los «no repite» llevan `medicamentos.es_suero` en `COLUMNAS_V57`/`V58`). Antes **v66_ropa** (`ropa_prendas` + `ropa_movimientos`: ropa por prenda y talla, solo crea tablas, §2.14). Antes **v65_coordinador_como_conductor** (`trabajos.coordinador_como_conductor`, solo el rótulo). Antes **v64_ampularios** (ENUM `medicacion_ubicaciones.tipo` + `ampulario`, columna `nombre` y las cuatro ubicaciones de ampulario, §2.13; los «no repite» de los tests llevan `medicacion_ubicaciones.nombre` en `COLUMNAS_V57`). Antes **v63_avisos_chat_todos** (`users.avisos_chat_todos` TINYINT NOT NULL DEFAULT 0; la enciende a fjtamayo solo al crear la columna, §2.12 «Push»). Antes **v62_comprobaciones_fin** (`asignaciones_libres.comprobaciones_fin` JSON NULL, §3.3: «Al dejar la ambulancia»). Antes **v61_trabajos_encadenados** (`asignaciones_libres.tramo_de` y `trabajos.trabajo_padre_id`, con índice y FK `ON DELETE SET NULL`, §6.1). Antes **v60_medicacion** (catálogo, ubicaciones, lotes y movimientos de medicación; solo crea tablas, catálogo y ubicaciones, §2.13). Antes **v59_reposicion_descartar** (marca «descartado» en el gasto y en las faltas, §2.11). Antes **v58_anonimizacion** (`users`: `baja_at`, `aviso_anonimizar_at`, `conservar_hasta`, `anonimizado_at`, y asegura `ultimo_acceso_at` por si llega antes que la v57; §6.5). Antes, **v57_sesiones_accesos** (`users.ultimo_acceso_at` y `refresh_tokens.rotado_a`, §2.4 «Sesiones robadas»). Antes **v55_permisos_bd** (permisos en BD, §6.4; la v54 y la v56 se aplican desde la tanda 2 del 2026-12-08, §5; antes v53_chat, tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
+Última migración: **v77_omitir_fotos_vehiculo** (`asignaciones_libres.fotos_inicio_omitidas_at/_por` y `fotos_fin_omitidas_at/_por`, las `_por` con FK `ON DELETE SET NULL`, y el permiso `omitir_fotos_vehiculo`, §6.1; los «no repite» llevan las cuatro en `COLUMNAS_V72`). Antes **v76_vehiculo_revision_material** (`vehicles.revision_material`, §6.1). Antes **v75_trabajo_telefono_contacto** (`trabajos.telefono_contacto` VARCHAR(30) NULL tras `ubicacion_url`, §6.2; en `COLUMNAS_V72` de los tests). Antes **v74_trabajo_formacion** (`trabajos.formacion` TINYINT DEFAULT 0, §2.7 y §6.2; los «no repite» llevan `trabajos.formacion` en `COLUMNAS_V72`). Antes **v73_presupuestos_logo** (`presupuestos.logo` ENUM vapss/viana, DEFAULT vapss, §2.17; los «no repite» de los tests llevan `presupuestos.logo` en `COLUMNAS_V72`). Antes **v72_postulantes_perfil** (`postulantes.perfil/perfil_origen/carnet/carnet_tipos/carnet_origen` + índice `idx_postulante_perfil`, y `perfil`/`carnet` en el ENUM `postulante_correcciones.campo`; solo añade, §2.16). Antes **v71_postulantes** (`postulantes`, `postulante_adjuntos` —CV en MEDIUMBLOB—, `postulantes_buzon` —UID por carpeta— y `postulante_correcciones` —avisos de datos mal sacados—, y el permiso `ver_postulantes`, §2.16; la v70 va entre la v69 y la v71 en el array `MIGRATIONS`: el runner aplica por nombre). Antes **v70_trabajos_presupuesto** (`trabajos.presupuesto_id` con índice y FK `ON DELETE SET NULL`, fase 2 de Presupuestos, §2.17; los «no repite» de los tests llevan `trabajos.presupuesto_id` en `COLUMNAS_V57`/`V58`). Antes **v69_presupuestos** (`clientes`, `presupuestos`, `presupuesto_lineas`, `presupuesto_contadores`, `presupuesto_ajustes`; permiso `gestionar_presupuestos` solo para administrador y superadmin, §2.17). Antes **v68_botiquines** (`botiquines`, `asignacion_botiquines`, `botiquin_movimientos`, `asignacion_botiquin_material`; ENUM de `material_movimientos.tipo` + `salida_botiquin`/`devolucion_botiquin`; `material_movimientos.botiquin_id` y `asignacion_gasto_tandas.botiquin_id`; permiso `gestionar_botiquines` con `REPARTO_V68`; los «no repite» llevan las dos columnas en `COLUMNAS_V57`/`V58`, §2.15). Antes **v67_gasto_durante_servicio** (`medicamentos.es_suero` + `asignacion_gasto_tandas` + `asignacion_medicacion`, §2.10; los «no repite» llevan `medicamentos.es_suero` en `COLUMNAS_V57`/`V58`). Antes **v66_ropa** (`ropa_prendas` + `ropa_movimientos`: ropa por prenda y talla, solo crea tablas, §2.14). Antes **v65_coordinador_como_conductor** (`trabajos.coordinador_como_conductor`, solo el rótulo). Antes **v64_ampularios** (ENUM `medicacion_ubicaciones.tipo` + `ampulario`, columna `nombre` y las cuatro ubicaciones de ampulario, §2.13; los «no repite» de los tests llevan `medicacion_ubicaciones.nombre` en `COLUMNAS_V57`). Antes **v63_avisos_chat_todos** (`users.avisos_chat_todos` TINYINT NOT NULL DEFAULT 0; la enciende a fjtamayo solo al crear la columna, §2.12 «Push»). Antes **v62_comprobaciones_fin** (`asignaciones_libres.comprobaciones_fin` JSON NULL, §3.3: «Al dejar la ambulancia»). Antes **v61_trabajos_encadenados** (`asignaciones_libres.tramo_de` y `trabajos.trabajo_padre_id`, con índice y FK `ON DELETE SET NULL`, §6.1). Antes **v60_medicacion** (catálogo, ubicaciones, lotes y movimientos de medicación; solo crea tablas, catálogo y ubicaciones, §2.13). Antes **v59_reposicion_descartar** (marca «descartado» en el gasto y en las faltas, §2.11). Antes **v58_anonimizacion** (`users`: `baja_at`, `aviso_anonimizar_at`, `conservar_hasta`, `anonimizado_at`, y asegura `ultimo_acceso_at` por si llega antes que la v57; §6.5). Antes, **v57_sesiones_accesos** (`users.ultimo_acceso_at` y `refresh_tokens.rotado_a`, §2.4 «Sesiones robadas»). Antes **v55_permisos_bd** (permisos en BD, §6.4; la v54 y la v56 se aplican desde la tanda 2 del 2026-12-08, §5; antes v53_chat, tras v52_tareas_programadas, v51_revision_material_repuesto, v50_revision_material y v49_trabajo_tipos_botiquin_logistica; no hay v46: era el inventario de las ambulancias, descartado, §2.10). (En alguna BD local puede
 aparecer un `v23_vehiculo_cartrack_id`: es de un trabajo descartado, está muerto
 y no existe en el código.)
 
@@ -3263,6 +3273,30 @@ nombre crudo para los roles creados a mano. Lo usan `RolBadge` y `UserForm`.
 > anterior a v12.10.0 que edite una ambulancia con varios conductores deja al
 > primero y pasa los demás al Equipo (lo avisa en el formulario). Entre v10.3.0
 > y v12.9.x era exactamente uno: ver [BITACORA.md](BITACORA.md) §6.1, 2026-12-13.
+
+**Continuar sin fotos (v77).** Un administrador que va en la asignación
+(responsable o equipo) puede saltarse las fotos del vehículo al iniciar y al
+finalizar, tras confirmarlo. Regla en `puedeOmitirFotos`
+(`asignaciones.service`): permiso `omitir_fotos_vehiculo` + miembro, ni solo
+personal ni tramo; además hay que poder operarla (`puedeOperar`), así que un
+admin que va de «personal» entra por `manage_trabajos`.
+
+- Inicio: `POST /asignaciones/:id/omitir-fotos-inicio` (se guarda al
+  confirmar, idempotente). Fin: `omitir_fotos_fin: true` en `/finalizar`, para
+  no dejar una omisión colgando de una asignación sin cerrar.
+- **Trampa:** al omitir las de inicio, las hechas y aún sin subir esperan a
+  «Finalizar revisión»; si se cierra el asistente antes, se pierden (y sin
+  revisión de material no se puede reabrir). Aceptado por el usuario: por eso
+  el aviso no promete que se conserven.
+- Columnas `fotos_{inicio,fin}_omitidas_{at,por}` en `asignaciones_libres`.
+- **Se resuelve en el progreso** (`conOmision`: `completo`, sin `faltantes`,
+  `omitidas`; `completado` queda real), así llegada, jornadas, cierre y
+  tramos no saben nada. `uploadEvidencia` usa el progreso real a propósito
+  (si luego se suben las siete, sale su push).
+- **Cambiar de ambulancia borra la omisión de inicio** (`updateAsignacion`):
+  valía para la anterior.
+- Solo se saltan las fotos: revisión de material, km, comprobaciones,
+  incidencias y motivo siguen obligatorios.
 
 | Acción | Responsable | Personal | Gestión (`manage_trabajos`) |
 |---|---|---|---|
@@ -4751,6 +4785,7 @@ las PWA sin actualizar preguntan por ellos.
 | `gestionar_almacen` | `/almacen` (oculto) | sí | — | — |
 | `gestionar_botiquines` | `/botiquines` (oculto), asignar botiquines a una ambulancia del trabajo (nació en la v68, `REPARTO_V68`, no en la v55) | sí | sí | — |
 | `ver_postulantes` (v71) | `/postulantes` (oculta): los CV del buzón de RRHH, §2.16 | sí | — | — |
+| `omitir_fotos_vehiculo` (v77) | «Continuar sin fotos» en una asignación en la que va, §6.1 | sí | — | — |
 | `gestionar_presupuestos` | `/presupuestos` (oculto) | sí | — | — |
 | `ver_mapa_flota` | `/flota` y recorrido | sí | — | — |
 | `inicio_en_trabajos` | La portada es «Trabajos» (preferencia, solo frontend; `rutaPortada` exige además `ver_panel_gestion`, la guardia de `/trabajos`, o habría bucle, §3.2) | sí | — | — |
@@ -5012,6 +5047,7 @@ El `personal` de las asignaciones es el EQUIPO de la ambulancia: en BD sigue `pe
 
 | Si cambias… | Toca |
 |---|---|
+| Quién puede continuar sin fotos | `puedeOmitirFotos` (`asignaciones.service`) + la prop que calcula `AsignacionDetalle` + reparto del permiso (`migrations.js`, los dos `permisosPorRol.js`). La omisión se aplica en `conOmision`: ficha (`getProgreso`) y trabajo (`leerAsignacionesDelTrabajo`) |
 | Un test del frontend que mide cobertura (umbral 90/80/90/90 en la CI) | `vitest.config.js` (`thresholds`, `exclude`) + `deploy-frontend.yml` (`npm run test:coverage`). Un fichero nuevo en `src/` entra solo en el cómputo: su test va en `src/__tests__/{unit,component}`. Leaflet se simula entero con `vi.hoisted` + `vi.mock('leaflet')` (ver `MapaLeaflet.test.jsx`); helpers comunes en `__tests__/helpers/` |
 | La versión que enseña la app | `frontend/package.json` → `version` (se sube a mano con cada cambio: mayor/menor/parche, regla en `CLAUDE.md` → «Versión») → `vite.config.js` la inyecta como `__APP_VERSION__` → `utils/version.js` (`VERSION_APP`, «desarrollo» fuera de Vite) → pie de `components/Layout/Sidebar.jsx`. El backend no la tiene: su `/health` da `commit`, y su `version` es siempre 1.0.0 (`npm_package_version` no existe con `node server.js`). La misma versión viaja en cada petición (`X-App-Version`, §3.3) y el backend puede exigir una mínima (`APP_VERSION_MINIMA`, §2.3 y §9). |
 | Los datos personales de `users` (una columna nueva, quién se anonimiza) | `services/anonimizacion.service.js` (vaciarla en `anonimizarUno` si es personal; la condición `SQL_CANDIDATOS`) + su test + §6.5. Una columna personal nueva que no se vacíe ahí sobrevive a la anonimización |

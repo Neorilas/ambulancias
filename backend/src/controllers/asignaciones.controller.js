@@ -36,7 +36,7 @@ const { marcarFinEventoEnBase, esDeRevision, veRevisionFinEvento, SQL_REVISAR_FI
 const { getProgreso, getAsignacionCompleta, fueraDelTrabajo, insertarAsignacion, leerMiembros, usuariosNoValidos, guardarMiembros,
   buscarSolapes, buscarVehiculoOcupado, rolEnAsignacion, esCoordinador, puedeOperar, vehiculoYaEnTrabajo,
   ambulanciaEnOtroServicio, textoAmbulanciaEnOtroServicio, haEmpezado, limiteVueltaProgramada, SQL_SIN_EMPEZAR, textoHoraPasada,
-  conductorAlEquipo }
+  conductorAlEquipo, puedeOmitirFotos }
                                    = require('../services/asignaciones.service');
 
 /**
@@ -626,6 +626,13 @@ async function updateAsignacion(req, res, next) {
         // Lanzar deshace también el cambio de miembros de esta misma edición.
         if ((cambiaVehiculo || cambiaTrabajo) && resUpd && resUpd.affectedRows === 0) {
           throw new VehiculoConEvidencia();
+        }
+        // Las fotos omitidas (v77) eran de la ambulancia anterior
+        if (cambiaVehiculo && asig.fotos_inicio_omitidas_at) {
+          await conn.execute(
+            `UPDATE asignaciones_libres
+                SET fotos_inicio_omitidas_at = NULL, fotos_inicio_omitidas_por = NULL
+              WHERE id = ?`, [asig.id]);
         }
         // Botiquines (v68): mover las horas no puede dejar uno pisando otra
         // asignación. Los tramos no llevan botiquines (van en la raíz).
@@ -1427,7 +1434,7 @@ async function finalizarAsignacion(req, res, next) {
 
     // Validar que todas las evidencias (inicio y fin) están subidas (solo
     // personal no lleva: su progreso sale completo)
-    const progreso = await getProgreso(asig.id, asig.solo_personal);
+    const progreso = await getProgreso(asig.id, asig.solo_personal, asig);
     if (!progreso.inicio.completo) {
       return error(
         res,
@@ -1435,7 +1442,13 @@ async function finalizarAsignacion(req, res, next) {
         400
       );
     }
-    if (!progreso.fin.completo) {
+    // Continuar sin las fotos de fin (v77): se confirma en la app y viaja con
+    // el propio cierre, para no dejar una omisión colgando sin cerrar
+    const omiteFin = !progreso.fin.completo && req.body.omitir_fotos_fin === true;
+    if (omiteFin && !puedeOmitirFotos(asig, req.user)) {
+      return forbidden(res, 'No puedes finalizar sin las fotos de esta asignación');
+    }
+    if (!progreso.fin.completo && !omiteFin) {
       return error(
         res,
         `Faltan fotos de FIN: ${progreso.fin.faltantes.join(', ')}`,
@@ -1543,7 +1556,9 @@ async function finalizarAsignacion(req, res, next) {
              gasto_material = ?,
              comprobaciones_fin = ?,
              finalizado_por = ?,
-             finalizado_at  = ?
+             finalizado_at  = ?,
+             fotos_fin_omitidas_at  = ?,
+             fotos_fin_omitidas_por = ?
            WHERE id = ? AND estado NOT IN ('finalizada', 'cancelada')`,
           // COALESCE: si no toca pedir motivo se manda NULL y se conserva el
           // que dejó «Fin evento/servicio». `gasto_material` (v48) es lo que
@@ -1551,7 +1566,8 @@ async function finalizarAsignacion(req, res, next) {
           [km_fin ?? null, pideMotivo ? motivo : null, material,
             huboGastoMaterial(material, materialItems.length + nMedicacion) ? 1 : 0,
             comprobaciones ? JSON.stringify(comprobaciones) : null,
-            req.user.id, cierreAt, asig.id]
+            req.user.id, cierreAt,
+            omiteFin ? cierreAt : null, omiteFin ? req.user.id : null, asig.id]
         );
         if (resFin?.affectedRows === 0) {
           throw new FichajeRechazado(400, 'La asignación ya no se puede finalizar: se acaba de finalizar o cancelar');
@@ -1636,8 +1652,9 @@ async function finalizarAsignacion(req, res, next) {
 
     // Tras la transacción: si el cierre se hubiera deshecho, el aviso habría
     // anunciado un servicio que sigue abierto. Vale también por el aviso de
-    // «fotos de fin completas» — llegar aquí exige tenerlas todas.
-    avisos.avisarAsignacionFinalizada(asig, { km_fin, ...(eventosIncompletos.length ? { eventosIncompletos } : {}) });
+    // «fotos de fin completas»: llegar aquí exige tenerlas todas, salvo que se
+    // hayan omitido (v77), y entonces el aviso lo dice.
+    avisos.avisarAsignacionFinalizada(asig, { km_fin, ...(omiteFin ? { sinFotosFin: true } : {}), ...(eventosIncompletos.length ? { eventosIncompletos } : {}) });
     if (asig.trabajo_id) estadoTrabajo.avisarSiPendienteCierre(asig.trabajo_id, sincronizado);
     for (const [tid, est] of sincronizadosCadena) {
       if (tid !== asig.trabajo_id) estadoTrabajo.avisarSiPendienteCierre(tid, est);
@@ -1667,6 +1684,7 @@ async function finalizarAsignacion(req, res, next) {
       action:   'finalize_asignacion',
       entityType: 'asignacion', entityId: asig.id,
       details:  { vehiculo: asig.matricula, km_fin: km_fin ?? null, salto_km_confirmado: salto.nivel === 'aviso' ? salto.salto : undefined, anticipada: esAnticipada, motivo_fin: pideMotivo ? motivo : undefined, material_usado: material,
+        fotos_fin_omitidas: omiteFin || undefined,
         eventos_incompletos: eventosIncompletos.length ? eventosIncompletos : undefined,
         material_items: materialItems.length ? materialItems : undefined,
         gasto_tandas: nTandas || undefined,
@@ -1958,9 +1976,58 @@ async function registrarRevisionInicio(req, res, next) {
   }
 }
 
+// POST /asignaciones/:id/omitir-fotos-inicio — «Continuar sin fotos» (v77). Se
+// guarda al confirmar, así no se pierde si el móvil se bloquea. Idempotente:
+// con las fotos ya completas u omitidas devuelve la ficha sin escribir. La
+// omisión de las de fin va en el cuerpo de /finalizar.
+async function omitirFotosInicio(req, res, next) {
+  try {
+    const asig = await getAsignacionCompleta(req.params.id);
+    if (!asig) return notFound(res, 'Asignación');
+
+    if (!puedeOperar(asig, req.user) || !puedeOmitirFotos(asig, req.user)) {
+      return forbidden(res, 'No puedes continuar sin las fotos de esta asignación');
+    }
+    if (asig.progreso.inicio.completo) return success(res, asig);
+    if (asig.estado === 'finalizada' || asig.estado === 'cancelada') {
+      return error(res, `No se puede continuar sin fotos en una asignación ${asig.estado}`, 400);
+    }
+    if (!asig.inicio_real_at) {
+      return error(res, 'Primero pulsa «Inicio de la asignación»', 400);
+    }
+
+    const [result] = await query(
+      `UPDATE asignaciones_libres
+          SET fotos_inicio_omitidas_at = ?, fotos_inicio_omitidas_por = ?
+        WHERE id = ? AND fotos_inicio_omitidas_at IS NULL
+          AND estado = 'activa' AND inicio_real_at IS NOT NULL`,
+      [ahora(), req.user.id, asig.id]
+    );
+    if (result.affectedRows > 0) {
+      logAudit({
+        userId:   req.user.id,
+        userInfo: req.user.username,
+        action:   'omitir_fotos_inicio',
+        entityType: 'asignacion', entityId: asig.id,
+        details:  { vehiculo: asig.matricula, fotos_hechas: asig.progreso.inicio.completado },
+        ip: req.ip,
+      });
+    }
+
+    const updated = await getAsignacionCompleta(asig.id);
+    if (!updated.progreso.inicio.completo) {
+      return error(res, 'No se ha podido continuar sin fotos: la asignación ha cambiado. Recárgala', 409);
+    }
+    return success(res, updated, 'Se continúa sin las fotos de inicio');
+  } catch (err) {
+    next(err);
+  }
+}
+
 module.exports = {
   productosRevision,
   registrarRevisionInicio,
+  omitirFotosInicio,
   listAsignaciones,
   listAlarmas,
   getAsignacion,

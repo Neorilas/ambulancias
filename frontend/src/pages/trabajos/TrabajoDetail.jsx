@@ -129,8 +129,8 @@ function Ambulancia({ a, resaltada, onAbrir, refResaltada }) {
         <div className="text-xs text-neutral-500 flex flex-wrap gap-x-4 gap-y-0.5">
           {textoEstadoAmbulancia(a) !== estadoVisible(a).texto && <span>{textoEstadoAmbulancia(a)}</span>}
           <span className="data">{formatDateTimeShort(a.fecha_inicio)} → {formatDateTimeShort(a.fecha_fin)}</span>
-          {pi && <span>Fotos inicio {pi.completado}/{pi.total}</span>}
-          {pf && a.estado !== 'programada' && <span>Fotos fin {pf.completado}/{pf.total}</span>}
+          {pi && <span>{pi.omitidas ? 'Fotos inicio omitidas' : `Fotos inicio ${pi.completado}/${pi.total}`}</span>}
+          {pf && a.estado !== 'programada' && <span>{pf.omitidas ? 'Fotos fin omitidas' : `Fotos fin ${pf.completado}/${pf.total}`}</span>}
         </div>
       )}
     </>

@@ -164,6 +164,7 @@ async function leerAsignacionesDelTrabajo(id) {
     `SELECT al.id, al.vehicle_id, al.solo_personal, al.user_id, al.estado, al.fecha_inicio, al.fecha_fin,
             al.inicio_real_at, al.llegada_servicio_at, al.fin_servicio_at, al.finalizado_at,
             al.km_inicio, al.km_fin, al.notas, al.horario_propio, al.tramo_de,
+            al.fotos_inicio_omitidas_at, al.fotos_fin_omitidas_at,
             -- Trabajos encadenados (v61): cuántos tramos lleva esta raíz
             (SELECT COUNT(*) FROM asignaciones_libres tr
               WHERE tr.tramo_de = al.id AND tr.deleted_at IS NULL AND tr.estado <> 'cancelada') AS num_tramos,
@@ -226,7 +227,13 @@ async function leerAsignacionesDelTrabajo(id) {
     [id]
   );
   const persona = ({ asignacion_id, rol, ...p }) => p;
-  return asigs.map(({ revision_material_exenta, trabajo_tipo, revision_inicio, vehiculo_revision_material, ...a }) => ({
+  // Fotos omitidas (v77): la misma regla que la ficha de la asignación
+  const progresoConOmision = (asignacionId, inicioAt, finAt) => {
+    const p = progresoDe(fotos.filter(f => f.asignacion_id === asignacionId));
+    return { inicio: asignaciones.conOmision(p.inicio, inicioAt), fin: asignaciones.conOmision(p.fin, finAt) };
+  };
+  return asigs.map(({ revision_material_exenta, trabajo_tipo, revision_inicio, vehiculo_revision_material,
+    fotos_inicio_omitidas_at, fotos_fin_omitidas_at, ...a }) => ({
     ...a,
     // Solo la ve quien ya ve la ambulancia entera: NO está en `ambulanciaAjena`
     revision_material: (() => {
@@ -247,7 +254,7 @@ async function leerAsignacionesDelTrabajo(id) {
     progreso_fotos: Number(a.solo_personal)
       ? { inicio: { completado: 0, total: 0, faltantes: [], completo: true },
           fin:    { completado: 0, total: 0, faltantes: [], completo: true } }
-      : progresoDe(fotos.filter(f => f.asignacion_id === a.id)),
+      : progresoConOmision(a.id, fotos_inicio_omitidas_at, fotos_fin_omitidas_at),
     jornadas: (filasJornadas || []).filter(j => j.asignacion_id === a.id)
       .map(({ asignacion_id, cierre_auto, ...j }) => ({ ...j, cierre_auto: !!Number(cierre_auto) })),
     botiquines: (filasBotiquines || []).filter(b => b.asignacion_id === a.id).map(({ id: bid, nombre }) => ({ id: bid, nombre })),

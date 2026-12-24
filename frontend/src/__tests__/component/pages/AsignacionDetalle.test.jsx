@@ -877,3 +877,47 @@ describe('AsignacionDetalle — solo personal (v43)', () => {
     expect(screen.queryByTestId('inicio-sin-ambulancia')).not.toBeInTheDocument();
   });
 });
+
+describe('AsignacionDetalle — continuar sin fotos (v77)', () => {
+  const SIN_FOTOS = {
+    ...BASE, estado: 'activa', finalizado_at: null,
+    responsables: [{ id: 2, nombre: 'Jose', apellidos: 'Lopez', username: 'jlopez' }], personal: [],
+    progreso: { inicio: { completado: 0, total: 7, completo: false }, fin: { completado: 0, total: 5 } },
+  };
+  const comoUsuario = (id, roles, permissions) => {
+    localStorage.clear();
+    localStorage.setItem(PREFIJO + 'accessToken', 'tok');
+    localStorage.setItem(PREFIJO + 'user', JSON.stringify({ id, username: 'u', roles, permissions }));
+  };
+  const abrirInicio = async (usuario) => {
+    comoUsuario(...usuario);
+    asignacionesService.get.mockResolvedValue(SIN_FOTOS);
+    montar();
+    fireEvent.click(await screen.findByRole('button', { name: 'Subir ahora' }));
+    await screen.findByRole('heading', { name: 'Revisión mecánica' });
+  };
+  const ADMIN = ['manage_trabajos', 'omitir_fotos_vehiculo'];
+
+  it('administrador que va en la asignación: con botón', async () => {
+    await abrirInicio([2, ['administrador'], ADMIN]);
+    expect(screen.getByRole('button', { name: 'Continuar sin fotos' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['administrador que no va', [1, ['administrador'], ADMIN]],
+    ['gestor', [2, ['gestor'], ['manage_trabajos']]],
+  ])('%s: sin botón', async (_quien, usuario) => {
+    await abrirInicio(usuario);
+    expect(screen.queryByRole('button', { name: 'Continuar sin fotos' })).not.toBeInTheDocument();
+  });
+
+  it('la cabecera dice quién las omitió, y cuántas había', async () => {
+    comoUsuario(1, ['administrador'], ['manage_trabajos']);
+    asignacionesService.get.mockResolvedValue({
+      ...SIN_FOTOS, fotos_inicio_omitidas_por_nombre: 'Ana Ruiz',
+      progreso: { inicio: { completado: 3, total: 7, completo: true, omitidas: true }, fin: { completado: 0, total: 5 } },
+    });
+    montar();
+    expect(await screen.findByText('Omitidas por Ana Ruiz · 3/7')).toBeInTheDocument();
+  });
+});

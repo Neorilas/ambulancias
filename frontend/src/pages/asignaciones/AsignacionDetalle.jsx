@@ -139,6 +139,12 @@ const ESTADO_INC_LABELS = {
 
 const nombreCompleto = (u) => (u ? [u.nombre, u.apellidos].filter(Boolean).join(' ') : '—');
 
+// Cabecera de una tanda de fotos omitida (v77): quién y, si llegó a hacer
+// alguna, cuántas. Sin esto saldría «0/7» en verde.
+const textoOmitidas = (tanda, nombre) =>
+  (nombre ? `Omitidas por ${nombre}` : 'Omitidas')
+  + (tanda.completado > 0 ? ` · ${tanda.completado}/${tanda.total}` : '');
+
 /**
  * Ficha de una incidencia ya registrada en la asignación.
  * Muestra todos sus datos y, para admin/gestor, permite reclasificarla
@@ -571,6 +577,8 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
   const otroAbierto = esTramo ? eventoAbierto(eventos, asig.id) : null;
   const sinTerminar = eventosSinTerminar(asig);
   const puedeInicio      = soyResponsable && !finalizada && inicioIncompleto && !sinAmbulancia && !esTramo;
+  // «Continuar sin fotos» (v77): con el permiso y yendo en ESTA asignación
+  const puedeOmitirFotos = hasPermission(PERMISSIONS.OMITIR_FOTOS_VEHICULO) && !!miRol && !sinAmbulancia && !esTramo;
   // Mecánica guardada y carrocería pendiente: las fotos de inicio van en dos tandas
   const soloFaltaCarroceria = faltaSoloCarroceria(asig?.progreso?.inicio);
   // Sin ambulancia no hay fotos: «Inicio» es solo el botón, con la misma
@@ -1270,9 +1278,15 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
                   <span className="inline-block bg-blue-100 text-blue-700 text-[10px] font-semibold px-1.5 py-0.5 rounded mr-2">INICIO</span>
                   Fotos al recibir el vehículo
                 </h3>
-                <span className={`text-xs font-medium ${asig.progreso?.inicio?.completo ? 'text-ok-600' : 'text-warn-600'}`}>
-                  {asig.progreso?.inicio?.completado || 0}/{asig.progreso?.inicio?.total || 7}
-                </span>
+                {asig.progreso?.inicio?.omitidas ? (
+                  <span className="text-xs font-medium text-warn-600">
+                    {textoOmitidas(asig.progreso.inicio, asig.fotos_inicio_omitidas_por_nombre)}
+                  </span>
+                ) : (
+                  <span className={`text-xs font-medium ${asig.progreso?.inicio?.completo ? 'text-ok-600' : 'text-warn-600'}`}>
+                    {asig.progreso?.inicio?.completado || 0}/{asig.progreso?.inicio?.total || 7}
+                  </span>
+                )}
               </div>
               {rangoInicio && (
                 <p className="text-xs text-neutral-500 -mt-2 mb-3 font-mono">
@@ -1340,9 +1354,15 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
                   <span className="inline-block bg-ok-50 text-ok-600 text-[10px] font-semibold px-1.5 py-0.5 rounded mr-2">FIN</span>
                   Fotos al finalizar
                 </h3>
-                <span className={`text-xs font-medium ${asig.progreso?.fin?.completo ? 'text-ok-600' : 'text-warn-600'}`}>
-                  {asig.progreso?.fin?.completado || 0}/{asig.progreso?.fin?.total || 5}
-                </span>
+                {asig.progreso?.fin?.omitidas ? (
+                  <span className="text-xs font-medium text-warn-600">
+                    {textoOmitidas(asig.progreso.fin, asig.fotos_fin_omitidas_por_nombre)}
+                  </span>
+                ) : (
+                  <span className={`text-xs font-medium ${asig.progreso?.fin?.completo ? 'text-ok-600' : 'text-warn-600'}`}>
+                    {asig.progreso?.fin?.completado || 0}/{asig.progreso?.fin?.total || 5}
+                  </span>
+                )}
               </div>
               {rangoFin && (
                 <p className="text-xs text-neutral-500 -mt-2 mb-3 font-mono">
@@ -1392,6 +1412,7 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
               <div className="fixed inset-0 z-[70] bg-superficie overflow-y-auto pl-[max(1.25rem,var(--safe-left))] pr-[max(1.25rem,var(--safe-right))] pt-[calc(1.25rem+var(--safe-top))] pb-[calc(1.25rem+var(--safe-bottom))]">
                 <InicioAsignacion
                   asignacion={asig}
+                  puedeOmitirFotos={puedeOmitirFotos}
                   onDone={() => terminarPaso('inicio')}
                   onCancel={cerrarPaso}
                 />
@@ -1401,6 +1422,7 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
               <div className="fixed inset-0 z-[70] bg-superficie overflow-y-auto pl-[max(1.25rem,var(--safe-left))] pr-[max(1.25rem,var(--safe-right))] pt-[calc(1.25rem+var(--safe-top))] pb-[calc(1.25rem+var(--safe-bottom))]">
                 <FinalizacionAsignacion
                   asignacion={asig}
+                  puedeOmitirFotos={puedeOmitirFotos}
                   onDone={() => terminarPaso('fin')}
                   onCancel={cerrarPaso}
                 />
