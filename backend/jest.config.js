@@ -2,6 +2,10 @@ module.exports = {
   testEnvironment: 'node',
   roots: ['<rootDir>/src'],
   testMatch: ['**/__tests__/**/*.test.js'],
+  // domutils 4 es solo ESM y Jest no lo carga: ver el doble
+  moduleNameMapper: {
+    '^domutils$': '<rootDir>/src/__tests__/helpers/domutils.vacio.js',
+  },
   collectCoverageFrom: [
     'src/**/*.js',
     '!src/__tests__/**',

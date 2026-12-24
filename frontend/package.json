@@ -1,6 +1,6 @@
 {
   "name": "ambulancia-frontend",
-  "version": "17.10.0",
+  "version": "17.10.1",
   "description": "PWA - Sistema de Gestión de Ambulancias",
   "type": "module",
   "scripts": {
@@ -20,7 +20,7 @@
     "@tensorflow/tfjs-backend-webgl": "^4.22.0",
     "@tensorflow/tfjs-converter": "^4.22.0",
     "@tensorflow/tfjs-core": "^4.22.0",
-    "axios": "^1.20.0",
+    "axios": "^1.23.0",
     "date-fns": "^3.6.0",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
