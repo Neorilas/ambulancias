@@ -422,6 +422,19 @@ export const SELLOS_CALIDAD = [
   { clave: 'une-179002', etiqueta: 'UNE 179002, empresa certificada por ZENIT', fichero: 'logos/sello-une-179002.jpg', ratio: 400 / 312 },
 ];
 
+/**
+ * Información del art. 13 RGPD, en letra pequeña al final. El responsable es el emisor del
+ * propio presupuesto (nombre, CIF si lo hay y correo); sin emisor no sale.
+ */
+export function textoProteccionDatos(em) {
+  if (!em?.nombre) return null;
+  const responsable = em.cif ? `${em.nombre}, CIF ${em.cif}` : em.nombre.replace(/\.$/, '');
+  return `Responsable: ${responsable}. Tratamos los datos de contacto de este documento para preparar el presupuesto y, `
+    + 'si se acepta, prestar y facturar el servicio (art. 6.1.b del RGPD). No se ceden a terceros salvo obligación legal. '
+    + 'Se conservan el tiempo necesario para ello y los plazos que marca la ley. Puede ejercer sus derechos de acceso, '
+    + `rectificación, supresión, oposición, limitación y portabilidad${em.email ? ` en ${em.email}` : ''}, y reclamar ante la AEPD (www.aepd.es).`;
+}
+
 const unir = (...partes) => partes.map(x => String(x ?? '').trim()).filter(Boolean).join(' · ');
 
 function fechasServicio(ini, fin) {
@@ -522,6 +535,7 @@ export function documentoPresupuesto(p, hoyIso) {
     logo: logoPresupuesto(p.logo),
     sellos: SELLOS_CALIDAD,
     aceptacion: `Acepto el presupuesto ${numeroTexto} y sus condiciones.`,
+    proteccionDatos: textoProteccionDatos(em),
     pie: unir(em.nombre, em.web, em.email, em.telefono),
   };
 }

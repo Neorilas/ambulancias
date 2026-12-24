@@ -152,6 +152,13 @@ export default function PresupuestoVista({ documento: d }) {
           </div>
         </section>
 
+        {d.proteccionDatos && (
+          <section style={{ marginTop: mm(3), fontSize: '0.78em', color: GRIS }}>
+            <b style={{ display: 'block' }}>PROTECCIÓN DE DATOS</b>
+            {d.proteccionDatos}
+          </section>
+        )}
+
         <footer style={{ marginTop: mm(3), paddingTop: mm(2), borderTop: `1px solid ${LINEA}`, fontSize: '0.83em', color: GRIS, display: 'flex', justifyContent: 'space-between', gap: mm(4) }}>
           <span>{d.pie}</span>
           <span style={{ whiteSpace: 'nowrap' }}>{d.numero}</span>

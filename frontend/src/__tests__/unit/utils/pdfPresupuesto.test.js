@@ -106,6 +106,30 @@ describe('construirPdfPresupuesto', () => {
     });
   });
 
+  it('la protección de datos va detrás de la aceptación, en su misma página y sin pisar el pie', () => {
+    for (let n = 1; n <= 30; n++) {
+      const puestos = [];
+      class Grabador extends jsPDF {
+        constructor(...a) {
+          super(...a);
+          const original = this.text.bind(this);
+          this.text = (t, x, y, ...r) => { puestos.push({ t: String(t), y, pagina: this.getCurrentPageInfo().pageNumber }); return original(t, x, y, ...r); };
+        }
+      }
+      construirPdfPresupuesto(Grabador, autoTable, documento({ lineas: n }), null);
+      const acepta = puestos.find(p => p.t === 'ACEPTACIÓN DEL CLIENTE');
+      const titulo = puestos.find(p => p.t === 'PROTECCIÓN DE DATOS');
+      const fin = puestos.find(p => p.t.includes('www.aepd.es'));
+      expect([titulo.pagina, fin.pagina]).toEqual([acepta.pagina, acepta.pagina]);
+      expect(titulo.y).toBeGreaterThan(acepta.y + 35);
+      expect(fin.y).toBeLessThan(282);
+    }
+  });
+
+  it('sin texto de protección de datos no sale el apartado', () => {
+    expect(construir({ ...documento(), proteccionDatos: null }).texto).not.toContain('PROTECCIÓN DE DATOS');
+  });
+
   it('el CIF de la empresa solo sale si lo hay', () => {
     expect(construir(documento()).texto).not.toMatch(/CIF B99999990/);
     const con = documento({ ajustes: { ...AJUSTES, empresa_cif: 'B99999990' } });

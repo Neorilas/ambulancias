@@ -318,9 +318,10 @@ function pagoYCondiciones(doc, d, y) {
 
 // ── Aceptación ──────────────────────────────────────────────────────────────
 
-function aceptacion(doc, texto, y) {
+function aceptacion(doc, texto, y, altoDatos) {
   const alto = 39;
-  y = asegurar(doc, y + 4, alto);   // sin partirse entre páginas
+  // Sin partirse entre páginas, y con la protección de datos en la misma hoja (nunca sola en otra)
+  y = asegurar(doc, y + 4, alto + altoDatos);
   doc.setDrawColor(...AZUL);
   doc.setLineWidth(0.5);
   doc.setLineDashPattern([2, 1.5], 0);
@@ -348,6 +349,26 @@ function aceptacion(doc, texto, y) {
     doc.line(x, yy + altoCampo, x + ancho, yy + altoCampo);
   }
   return y + alto;
+}
+
+// ── Protección de datos ─────────────────────────────────────────────────────
+
+const LETRA_DATOS = 7;
+const INTERLINEA_DATOS = 2.9;
+
+function medirDatos(doc, texto) {
+  if (!texto) return { lineas: [], alto: 0 };
+  const lineas = partir(doc, texto, ANCHO, { tamano: LETRA_DATOS });
+  return { lineas, alto: 3 + (lineas.length + 1) * INTERLINEA_DATOS };
+}
+
+function proteccionDatos(doc, lineas, y) {
+  y += 3;
+  poner(doc, 'PROTECCIÓN DE DATOS', MARGEN, y, { estilo: 'bold', tamano: LETRA_DATOS, color: GRIS });
+  for (const l of lineas) {
+    y += INTERLINEA_DATOS;
+    poner(doc, l, MARGEN, y, { tamano: LETRA_DATOS, color: GRIS });
+  }
 }
 
 // ── Pie en todas las páginas ────────────────────────────────────────────────
@@ -378,7 +399,9 @@ export function construirPdfPresupuesto(JsPDF, autoTable, d, logo = null, sellos
   y = tabla(doc, autoTable, d.lineas, y + (d.descripcion ? 0 : 4));
   y = totales(doc, d.totales, y);
   y = pagoYCondiciones(doc, d, y);
-  aceptacion(doc, d.aceptacion, y);
+  const datos = medirDatos(doc, d.proteccionDatos);
+  y = aceptacion(doc, d.aceptacion, y, datos.alto);
+  if (datos.lineas.length) proteccionDatos(doc, datos.lineas, y);
   pies(doc, d);
   return doc;
 }
