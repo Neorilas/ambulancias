@@ -75,34 +75,28 @@ describe('construirPdfPresupuesto', () => {
 
   describe('sellos de calidad', () => {
     const DOS = [{ dataUrl: 'iso', ratio: 400 / 312 }, { dataUrl: 'une', ratio: 400 / 312 }];
-    // Anota en qué página y dónde cae cada sello, y dónde acaba el recuadro de aceptación
-    function conSellos(lineas, sellos = DOS) {
+    // Anota en qué página y dónde cae cada imagen
+    function conSellos(lineas, sellos = DOS, logo = null) {
       const puestos = [];
-      let fin = 0;
       class Grabador extends jsPDF {
         constructor(...a) {
           super(...a);
           this.addImage = (dataUrl, _f, x, y, w, h) => { puestos.push({ dataUrl, x, y, w, h, pagina: this.getCurrentPageInfo().pageNumber }); };
-          const rect = this.roundedRect.bind(this);
-          this.roundedRect = (x, y, w, h, ...r) => { fin = y + h; return rect(x, y, w, h, ...r); };
         }
       }
-      const doc = construirPdfPresupuesto(Grabador, autoTable, documento({ lineas }), null, sellos);
-      return { puestos, fin, paginas: doc.getNumberOfPages() };
+      construirPdfPresupuesto(Grabador, autoTable, documento({ lineas }), logo, sellos);
+      return { puestos };
     }
 
-    it('un presupuesto normal sigue en una página, con los dos sellos centrados sobre el pie', () => {
-      const { puestos, paginas } = conSellos(3);
-      expect(paginas).toBe(1);
-      expect(puestos.map(p => p.dataUrl)).toEqual(['iso', 'une']);
-      expect(puestos[0].x + puestos[1].x + puestos[1].w).toBeCloseTo(210);
-      expect(puestos[0].y + puestos[0].h).toBeLessThan(285);
-    });
-
-    it('con cualquier número de conceptos van en la última página y no pisan la aceptación', () => {
-      for (let n = 1; n <= 30; n++) {
-        const { puestos, fin, paginas } = conSellos(n);
-        expect(puestos.every(p => p.pagina === paginas && p.y >= fin)).toBe(true);
+    it('van en la cabecera de la primera página, entre el logo y el título, con los dos logos', () => {
+      for (const ratio of [329 / 200, 389 / 200]) {
+        const [logo, iso, une, ...resto] = conSellos(40, DOS, { dataUrl: 'logo', ratio }).puestos;
+        expect(resto).toEqual([]); // solo una vez, aunque haya más páginas
+        expect([iso.dataUrl, une.dataUrl, iso.pagina, une.pagina]).toEqual(['iso', 'une', 1, 1]);
+        expect(iso.x).toBeGreaterThan(logo.x + logo.w);
+        expect(une.x).toBeGreaterThan(iso.x + iso.w);
+        expect(une.x + une.w).toBeLessThan(140);     // donde empieza «PRESUPUESTO»
+        expect(iso.y + iso.h).toBeLessThan(34.5);    // la raya de la cabecera
       }
     });
 

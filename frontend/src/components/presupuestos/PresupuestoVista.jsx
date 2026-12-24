@@ -16,7 +16,7 @@ const GRIS = '#6B7280';
 const LINEA = '#D9DEE7';
 const FONDO = '#F4F6FA';
 const ALTO_LOGO_MM = 20; // el mismo alto que en el PDF
-const ALTO_SELLO_MM = 26;
+const ALTO_SELLO_MM = 24;
 const mm = (n) => `${(n * 0.315).toFixed(3)}em`;
 
 const etq = { fontSize: '0.83em', textTransform: 'uppercase', letterSpacing: '0.1em', color: GRIS, fontWeight: 600, marginBottom: mm(1) };
@@ -41,6 +41,11 @@ export default function PresupuestoVista({ documento: d }) {
       <div style={{ fontSize: 'calc(100cqw / 60)', color: '#1F2937', lineHeight: 1.35, padding: mm(4) }}>
         <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', paddingBottom: mm(3), borderBottom: `2.5px solid ${NAVY}` }}>
           <img src={`${import.meta.env.BASE_URL}${d.logo.fichero}`} alt={d.logo.etiqueta} style={{ height: mm(ALTO_LOGO_MM) }} />
+          <div style={{ display: 'flex', flexShrink: 0, gap: mm(6) }}>
+            {d.sellos.map(s => (
+              <img key={s.clave} src={`${import.meta.env.BASE_URL}${s.fichero}`} alt={s.etiqueta} style={{ height: mm(ALTO_SELLO_MM) }} />
+            ))}
+          </div>
           <div style={{ textAlign: 'right' }}>
             <h1 style={{ margin: 0, fontSize: '2.2em', letterSpacing: '0.15em', color: NAVY, fontWeight: 800 }}>PRESUPUESTO</h1>
             <dl style={{ margin: `${mm(2)} 0 0`, display: 'grid', gridTemplateColumns: 'auto auto', gap: `${mm(0.6)} ${mm(4)}`, justifyContent: 'end' }}>
@@ -147,13 +152,7 @@ export default function PresupuestoVista({ documento: d }) {
           </div>
         </section>
 
-        <div style={{ display: 'flex', justifyContent: 'center', gap: mm(8), marginTop: mm(3) }}>
-          {d.sellos.map(s => (
-            <img key={s.clave} src={`${import.meta.env.BASE_URL}${s.fichero}`} alt={s.etiqueta} style={{ height: mm(ALTO_SELLO_MM) }} />
-          ))}
-        </div>
-
-        <footer style={{ marginTop: mm(1.5), paddingTop: mm(2), borderTop: `1px solid ${LINEA}`, fontSize: '0.83em', color: GRIS, display: 'flex', justifyContent: 'space-between', gap: mm(4) }}>
+        <footer style={{ marginTop: mm(3), paddingTop: mm(2), borderTop: `1px solid ${LINEA}`, fontSize: '0.83em', color: GRIS, display: 'flex', justifyContent: 'space-between', gap: mm(4) }}>
           <span>{d.pie}</span>
           <span style={{ whiteSpace: 'nowrap' }}>{d.numero}</span>
         </footer>

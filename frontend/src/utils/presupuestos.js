@@ -415,7 +415,7 @@ export const logoPresupuesto = (v) => LOGOS_PRESUPUESTO[claveLogo(v)];
 
 /**
  * Sellos de calidad de la empresa (ZENIT, los de vapss.net/certificaciones-…): salen en
- * pequeño al final de TODOS los presupuestos, sea cual sea el logo. No se guardan en BD.
+ * la cabecera de TODOS los presupuestos, sea cual sea el logo. No se guardan en BD.
  */
 export const SELLOS_CALIDAD = [
   { clave: 'iso-9001', etiqueta: 'ISO 9001, empresa certificada por ZENIT', fichero: 'logos/sello-iso-9001.jpg', ratio: 400 / 312 },
