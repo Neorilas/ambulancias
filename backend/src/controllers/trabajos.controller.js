@@ -1252,6 +1252,7 @@ async function createTrabajo(req, res, next) {
       details:  { identificador: t?.identificador, nombre, tipo,
                   coordinadores: coordIds, ambulancias: ambulancias.length,
                   ...(previsto && { previsto: true }),
+                  ...(req.body.fotos_opcionales === true && { fotos_opcionales: true }),
                   ...(presupuestoId && { presupuesto_id: presupuestoId }),
                   ...(enc.padreId && { trabajo_padre: enc.padreId, ...(enc.tramos.size && { tramo_de: enc.raices.length === 1 ? enc.raices[0].id : enc.raices.map(r => r.id) }) }),
                   ...(evento?.inicio && { evento: { inicio: evento.inicio, fin: evento.fin } }),
@@ -1274,7 +1275,8 @@ async function updateTrabajo(req, res, next) {
   try {
     const id = parseInt(req.params.id);
     const [existing] = await query(
-      `SELECT id, estado, fecha_inicio, fecha_fin, evento_inicio, evento_fin, coordinador_user_id, trabajo_padre_id
+      `SELECT id, estado, fecha_inicio, fecha_fin, evento_inicio, evento_fin, coordinador_user_id, trabajo_padre_id,
+              fotos_opcionales
        FROM trabajos WHERE id = ? AND deleted_at IS NULL`, [id]
     );
     if (!existing.length) return notFound(res, 'Trabajo');
@@ -1588,6 +1590,8 @@ async function updateTrabajo(req, res, next) {
         equipo.filter(id => !yaIban.has(id) && !entranCoord.includes(id) && !conductores.includes(id)),
         { asignadoPor: req.user.id });
     }
+    const fotosOpc = req.body.fotos_opcionales;
+    const cambiaFotosOpc = typeof fotosOpc === 'boolean' && fotosOpc !== !!Number(actual.fotos_opcionales);
     logAudit({
       userId:   req.user.id,
       userInfo: req.user.username,
@@ -1602,7 +1606,9 @@ async function updateTrabajo(req, res, next) {
                     despues: { inicio: t.evento_inicio, fin: t.evento_fin } } }),
                   ...(movidas.length && { ambulancias_alargadas: movidas.map(m => m.id) }),
                   ...(noMovidas.length && { ambulancias_no_alargadas: noMovidas.map(m => m.id) }),
-                  ...(cambiaHorario && { horario_antes: horarioAntes, horario: horarioNuevo }) },
+                  ...(cambiaHorario && { horario_antes: horarioAntes, horario: horarioNuevo }),
+                  // «Editar» la manda siempre: solo se anota si cambia de verdad
+                  ...(cambiaFotosOpc && { fotos_opcionales: { antes: !fotosOpc, despues: fotosOpc } }) },
       ip: req.ip,
     });
     return success(res, { ...t, ambulancias_alargadas: movidas.length, avisos_alta: avisosAlta,

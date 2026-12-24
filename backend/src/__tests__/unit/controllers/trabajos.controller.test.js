@@ -1153,6 +1153,8 @@ describe('trabajos.controller', () => {
         const ins = ejecutadas.find(e => e.sql.includes('INSERT INTO trabajos'));
         expect(ins.sql).toContain('fotos_opcionales');
         expect(ins.params[13]).toBe(esperado);
+        const { details } = logAudit.mock.calls.filter(c => c[0].action === 'create_trabajo').at(-1)[0];
+        expect(details.fotos_opcionales).toBe(esperado ? true : undefined);
       }
     });
 
@@ -1344,6 +1346,22 @@ describe('trabajos.controller', () => {
       const upd = ejecutadas.find(e => e.sql.startsWith('UPDATE trabajos SET'));
       expect(upd.sql).toContain('fotos_opcionales = ?');
       expect(upd.params).toEqual([0, 1]);
+    });
+
+    it('cambiar «fotos opcionales» queda en la auditoría; mandarla igual, no', async () => {
+      for (const [antes, despues, esperado] of [
+        [0, true,  { antes: false, despues: true }],
+        [1, false, { antes: true, despues: false }],
+        [1, true,  undefined],
+        [0, false, undefined],
+      ]) {
+        logAudit.mockClear();
+        bd([existente('programado', { fotos_opcionales: antes }), ...trabajoBase()]);
+        conexion();
+        await updateTrabajo(mockReq({ params: { id: '1' }, body: { fotos_opcionales: despues }, user: admin }), mockRes(), mockNext());
+        const { details } = logAudit.mock.calls.find(c => c[0].action === 'update_trabajo')[0];
+        expect(details.fotos_opcionales).toEqual(esperado);
+      }
     });
 
     describe('horas del evento (v42)', () => {

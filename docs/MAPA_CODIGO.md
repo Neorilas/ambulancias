@@ -4405,8 +4405,10 @@ v25» al final de esta sección.
   técnico (Mis asignaciones, `AsignacionDetalle`) no lo enseñan.
 - **«Fotos opcionales» (v78, v17.11.0):** casilla
   (`CasillaFotosOpcionales`) en el alta, en «Editar» (efecto inmediato) y en el
-  encadenado, que la hereda y solo la enseña si alguna ambulancia lleva salida
-  propia. Columna `trabajos.fotos_opcionales`; distintivo gris solo en la ficha
+  encadenado, que la hereda y solo la enseña **y la guarda** si alguna ambulancia
+  lleva salida propia (si no, va a `false`: una ambulancia añadida después no debe
+  nacer con una marca que nadie vio). Marcarla en el alta y cambiarla al editar
+  quedan en `audit_logs` (`details.fotos_opcionales`). Columna `trabajos.fotos_opcionales`; distintivo gris solo en la ficha
   del trabajo. La regla, en §6.1 «Continuar sin fotos». En el `INSERT` de
   `createTrabajo` va **entre `estado` y `trabajo_padre_id`** (parámetro 13):
   los tests leen desde el principio hasta `estado` y desde el final, y ahí no
