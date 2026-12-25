@@ -2269,12 +2269,17 @@ frontend los pasa a euros solo para pintar.
   entrada ahí (con su `ratio` ancho/alto: la vista previa fija solo el alto, el PDF usa el tamaño natural) + `PRESUPUESTO_LOGOS` del backend (`config/constants.js`, valida la ruta) + migración
   que amplíe el ENUM. Alto en el PDF y en la vista: 20 mm. El `logo-vapss.svg` de la raíz sigue
   siendo el de la app (Navbar, Login), no el del presupuesto.
-- **Sellos de calidad (v17.12.0):** ISO 9001 y UNE 179002 (ZENIT), a 26 mm de alto (en `pdfPresupuesto.js` y en `PresupuestoVista.jsx`; con menos no se lee la norma dentro del círculo) y centrados
-  sobre el pie de la **última** página, en todos los presupuestos y con los dos logos (el emisor es el
-  mismo). Lista en `SELLOS_CALIDAD` (`utils/presupuestos.js`), ficheros `public/logos/sello-*.jpg`: son los
-  de vapss.net/certificaciones-iso9001-y-une-179002, con el fondo gris pasado a blanco. No van en BD: al
-  regenerar el PDF de uno viejo también salen; si caduca un certificado, se quita de la lista. **Trampa:**
-  `aceptacion()` reserva su sitio y salta de página con ellos, para que nunca queden solos en una hoja.
+- **Sellos de calidad (v17.12.0; en la cabecera desde v17.13.0):** ISO 9001 y UNE 179002 (ZENIT), a 24 mm de
+  alto entre el logo y «PRESUPUESTO», solo en la primera página, en todos los presupuestos y con los dos
+  logos (el emisor es el mismo). El alto está en `pdfPresupuesto.js` **y** en `PresupuestoVista.jsx`; con
+  menos no se lee la norma dentro del círculo. Lista en `SELLOS_CALIDAD` (`utils/presupuestos.js`), ficheros
+  `public/logos/sello-*.jpg`: son los de vapss.net/certificaciones-iso9001-y-une-179002, con el fondo gris
+  pasado a blanco. No van en BD: al regenerar el PDF de uno viejo también salen; si caduca un certificado,
+  se quita de la lista. **Trampa:** el hueco es justo (un logo más ancho que el de Viana pisaría los sellos).
+- **Protección de datos (v17.14.0; texto de la empresa desde v17.14.1):** `TEXTO_PROTECCION_DATOS`
+  (`utils/presupuestos.js`), literal del usuario (24-dic), en letra pequeña tras la aceptación y siempre en su
+  misma página. Es fijo: la empresa y la dirección van **escritas dentro**, no salen de Ajustes → Empresa; si
+  cambian, hay que tocarlo aquí. No se guarda en BD, así que también sale al regenerar el PDF de uno antiguo.
 - **Chunks fuera del precache:** `Presupuesto*-*.js` y `pdfPresupuesto-*.js` van en
   `globIgnores` de `vite.config.js` (solo administración, como Facturas). `index-*.js` no
   debe importarlos de forma estática.

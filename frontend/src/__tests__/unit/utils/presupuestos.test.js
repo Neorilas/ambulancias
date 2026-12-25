@@ -4,7 +4,7 @@ import {
   errorDocumento, etiquetaDocumento, leerImporte, fmtEuros, fmtFechaIso, estadoEfectivo, nombreFicheroPdf,
   avisoNumeracion, faltanDatosEmpresa, lineaVacia, formularioInicial, payloadPresupuesto, totalesFormulario,
   validarPresupuesto, presupuestoDesdeFormulario, documentoPresupuesto, emisorDeAjustes, fmtIban,
-  leerHorarioTexto, trabajoDesdePresupuesto, claveLogo, logoPresupuesto, LOGOS_PRESUPUESTO,
+  leerHorarioTexto, trabajoDesdePresupuesto, claveLogo, logoPresupuesto, TEXTO_PROTECCION_DATOS, LOGOS_PRESUPUESTO,
 } from '../../../utils/presupuestos.js';
 
 const AJUSTES = {
@@ -346,6 +346,13 @@ describe('documentoPresupuesto: lo que pintan la vista y el PDF', () => {
 });
 
 // ── Del presupuesto aceptado al trabajo (v70) ──
+describe('protección de datos', () => {
+  it('sale el texto de la empresa con cualquiera de los dos logos', () => {
+    for (const logo of ['vapss', 'viana']) expect(documentoPresupuesto({ logo }).proteccionDatos).toBe(TEXTO_PROTECCION_DATOS);
+    expect(TEXTO_PROTECCION_DATOS).toMatch(/^De acuerdo con .*VAP SERVICIOS SANITARIOS, S\.L\. con .*Getafe \(Madrid\)$/);
+  });
+});
+
 describe('logo del presupuesto (v73)', () => {
   it('solo VAPSS y Viana; cualquier otra cosa, VAPSS', () => {
     expect(Object.keys(LOGOS_PRESUPUESTO)).toEqual(['vapss', 'viana']);

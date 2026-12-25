@@ -33,8 +33,8 @@ const ANCHO = ANCHO_PAGINA - 2 * MARGEN; // 182
 const LIMITE_Y = ALTO_PAGINA - 16;       // el pie ocupa lo de abajo
 const ALTO_LOGO = 20;                    // mm; acaba antes de la raya de 34,5
 
-const ALTO_SELLO = 26;                   // mm; sellos de calidad, sobre la raya del pie
-const HUECO_SELLOS = 1.5;                // mm entre la aceptación, los sellos y la raya
+const ALTO_SELLO = 24;                   // mm; sellos de calidad, en la cabecera (con menos no se leen)
+const INICIO_TITULO = 140;               // mm; donde empieza el bloque de «PRESUPUESTO»
 
 const pt = (doc, puntos, factor = 1.15) => (puntos / doc.internal.scaleFactor) * factor;
 
@@ -60,12 +60,26 @@ function asegurar(doc, y, alto) {
   return MARGEN;
 }
 
+// ── Sellos de calidad ───────────────────────────────────────────────────────
+
+/** Los sellos, centrados en el hueco de la cabecera entre el logo y el título. */
+function pintarSellos(doc, sellos, desde) {
+  const gap = 6;
+  const total = sellos.reduce((s, l) => s + ALTO_SELLO * l.ratio, 0) + gap * (sellos.length - 1);
+  let x = (desde + INICIO_TITULO - total) / 2;
+  for (const s of sellos) {
+    doc.addImage(s.dataUrl, 'JPEG', x, 8.5, ALTO_SELLO * s.ratio, ALTO_SELLO);
+    x += ALTO_SELLO * s.ratio + gap;
+  }
+}
+
 // ── Cabecera ────────────────────────────────────────────────────────────────
 
-function cabecera(doc, d, logo) {
+function cabecera(doc, d, logo, sellos) {
   if (logo?.dataUrl) {
     doc.addImage(logo.dataUrl, 'JPEG', MARGEN, 10, ALTO_LOGO * logo.ratio, ALTO_LOGO);
   }
+  if (sellos.length) pintarSellos(doc, sellos, MARGEN + (logo?.dataUrl ? ALTO_LOGO * logo.ratio : 0));
   const derecha = ANCHO_PAGINA - MARGEN;
   doc.setCharSpace(1.1);
   poner(doc, 'PRESUPUESTO', derecha, 9, { estilo: 'bold', tamano: 20, color: AZUL, align: 'right' });
@@ -304,13 +318,10 @@ function pagoYCondiciones(doc, d, y) {
 
 // ── Aceptación ──────────────────────────────────────────────────────────────
 
-function aceptacion(doc, texto, y, conSellos) {
+function aceptacion(doc, texto, y, altoDatos) {
   const alto = 39;
-  // Sin partirse entre páginas, y con sitio para los sellos: van en la misma hoja, nunca solos
-  // en otra. Los sellos bajan hasta la raya del pie, por debajo de LIMITE_Y.
-  const finSellos = ALTO_PAGINA - 12 - HUECO_SELLOS;
-  const reserva = conSellos ? HUECO_SELLOS + ALTO_SELLO - (finSellos - LIMITE_Y) : 0;
-  y = asegurar(doc, y + 4, alto + reserva);
+  // Sin partirse entre páginas, y con la protección de datos en la misma hoja (nunca sola en otra)
+  y = asegurar(doc, y + 4, alto + altoDatos);
   doc.setDrawColor(...AZUL);
   doc.setLineWidth(0.5);
   doc.setLineDashPattern([2, 1.5], 0);
@@ -340,17 +351,23 @@ function aceptacion(doc, texto, y, conSellos) {
   return y + alto;
 }
 
-// ── Sellos de calidad ───────────────────────────────────────────────────────
+// ── Protección de datos ─────────────────────────────────────────────────────
 
-/** Los sellos, centrados justo encima del pie de la última página. */
-function pintarSellos(doc, sellos) {
-  const gap = 8;
-  const total = sellos.reduce((s, l) => s + ALTO_SELLO * l.ratio, 0) + gap * (sellos.length - 1);
-  let x = (ANCHO_PAGINA - total) / 2;
-  const y = ALTO_PAGINA - 12 - HUECO_SELLOS - ALTO_SELLO;
-  for (const s of sellos) {
-    doc.addImage(s.dataUrl, 'JPEG', x, y, ALTO_SELLO * s.ratio, ALTO_SELLO);
-    x += ALTO_SELLO * s.ratio + gap;
+const LETRA_DATOS = 7;
+const INTERLINEA_DATOS = 2.9;
+
+function medirDatos(doc, texto) {
+  if (!texto) return { lineas: [], alto: 0 };
+  const lineas = partir(doc, texto, ANCHO, { tamano: LETRA_DATOS });
+  return { lineas, alto: 3 + (lineas.length + 1) * INTERLINEA_DATOS };
+}
+
+function proteccionDatos(doc, lineas, y) {
+  y += 3;
+  poner(doc, 'PROTECCIÓN DE DATOS', MARGEN, y, { estilo: 'bold', tamano: LETRA_DATOS, color: GRIS });
+  for (const l of lineas) {
+    y += INTERLINEA_DATOS;
+    poner(doc, l, MARGEN, y, { tamano: LETRA_DATOS, color: GRIS });
   }
 }
 
@@ -375,16 +392,16 @@ function pies(doc, d) {
  */
 export function construirPdfPresupuesto(JsPDF, autoTable, d, logo = null, sellos = []) {
   const doc = new JsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  let y = cabecera(doc, d, logo);
+  let y = cabecera(doc, d, logo, sellos.filter(s => s?.dataUrl));
   y = partes(doc, d, y);
   if (d.resumen) y = resumen(doc, d.resumen, y);
   if (d.descripcion) y = descripcion(doc, d.descripcion, y + 1);
   y = tabla(doc, autoTable, d.lineas, y + (d.descripcion ? 0 : 4));
   y = totales(doc, d.totales, y);
   y = pagoYCondiciones(doc, d, y);
-  const conImagen = sellos.filter(s => s?.dataUrl);
-  aceptacion(doc, d.aceptacion, y, conImagen.length > 0);
-  if (conImagen.length) pintarSellos(doc, conImagen);
+  const datos = medirDatos(doc, d.proteccionDatos);
+  y = aceptacion(doc, d.aceptacion, y, datos.alto);
+  if (datos.lineas.length) proteccionDatos(doc, datos.lineas, y);
   pies(doc, d);
   return doc;
 }

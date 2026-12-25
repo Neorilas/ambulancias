@@ -415,12 +415,21 @@ export const logoPresupuesto = (v) => LOGOS_PRESUPUESTO[claveLogo(v)];
 
 /**
  * Sellos de calidad de la empresa (ZENIT, los de vapss.net/certificaciones-…): salen en
- * pequeño al final de TODOS los presupuestos, sea cual sea el logo. No se guardan en BD.
+ * la cabecera de TODOS los presupuestos, sea cual sea el logo. No se guardan en BD.
  */
 export const SELLOS_CALIDAD = [
   { clave: 'iso-9001', etiqueta: 'ISO 9001, empresa certificada por ZENIT', fichero: 'logos/sello-iso-9001.jpg', ratio: 400 / 312 },
   { clave: 'une-179002', etiqueta: 'UNE 179002, empresa certificada por ZENIT', fichero: 'logos/sello-une-179002.jpg', ratio: 400 / 312 },
 ];
+
+/** Protección de datos, en letra pequeña al final. Texto literal de la empresa: no se retoca. */
+export const TEXTO_PROTECCION_DATOS = 'De acuerdo con el Reglamento Europeo de Protección de Datos (UE) 2016/679, '
+  + 'la Ley Orgánica 3/2018 de Protección de Datos Personales y Garantía de Derechos Digitales y la LSSICE, '
+  + 'informamos que los datos de carácter personal recogidos, incluyendo direcciones de correo electrónico, '
+  + 'forman parte de archivos propiedad de VAP SERVICIOS SANITARIOS, S.L. con la finalidad de atender la gestión '
+  + 'interna de la actividad y facilitar el desarrollo de los servicios solicitados y/o contratados. Los interesados '
+  + 'podrán solicitar la información adicional disponible sobre tratamiento de datos personales y ejercitar sus '
+  + 'derechos respecto de sus datos en Calle de la Calidad, 18 Bloque 4 Nave 9 – 28906 – Getafe (Madrid)';
 
 const unir = (...partes) => partes.map(x => String(x ?? '').trim()).filter(Boolean).join(' · ');
 
@@ -522,6 +531,7 @@ export function documentoPresupuesto(p, hoyIso) {
     logo: logoPresupuesto(p.logo),
     sellos: SELLOS_CALIDAD,
     aceptacion: `Acepto el presupuesto ${numeroTexto} y sus condiciones.`,
+    proteccionDatos: TEXTO_PROTECCION_DATOS,
     pie: unir(em.nombre, em.web, em.email, em.telefono),
   };
 }
