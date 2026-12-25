@@ -95,7 +95,7 @@ describe('construirPdfPresupuesto', () => {
         expect([iso.dataUrl, une.dataUrl, iso.pagina, une.pagina]).toEqual(['iso', 'une', 1, 1]);
         expect(iso.x).toBeGreaterThan(logo.x + logo.w);
         expect(une.x).toBeGreaterThan(iso.x + iso.w);
-        expect(une.x + une.w).toBeLessThan(140);     // donde empieza «PRESUPUESTO»
+        expect(une.x + une.w).toBeLessThan(131);     // donde empieza «PRESUPUESTO»
         expect(iso.y + iso.h).toBeLessThan(34.5);    // la raya de la cabecera
       }
     });
@@ -124,6 +124,19 @@ describe('construirPdfPresupuesto', () => {
       expect(titulo.y).toBeGreaterThan(acepta.y + 35);
       expect(fin.y).toBeLessThan(282);
     }
+  });
+
+  it('el título acaba en el margen derecho, contando el espacio entre letras', () => {
+    let fin = 0;
+    class Grabador extends jsPDF {
+      constructor(...a) {
+        super(...a);
+        const original = this.text.bind(this);
+        this.text = (t, x, ...r) => { if (t === 'PRESUPUESTO') fin = x + 10 * this.getCharSpace(); return original(t, x, ...r); };
+      }
+    }
+    construirPdfPresupuesto(Grabador, autoTable, documento(), null);
+    expect(fin).toBeCloseTo(196);
   });
 
   it('sin texto de protección de datos no sale el apartado', () => {
