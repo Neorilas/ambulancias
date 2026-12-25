@@ -34,7 +34,7 @@ const LIMITE_Y = ALTO_PAGINA - 16;       // el pie ocupa lo de abajo
 const ALTO_LOGO = 20;                    // mm; acaba antes de la raya de 34,5
 
 const ALTO_SELLO = 24;                   // mm; sellos de calidad, en la cabecera (con menos no se leen)
-const INICIO_TITULO = 140;               // mm; donde empieza el bloque de «PRESUPUESTO»
+const INICIO_TITULO = 131;               // mm; donde empieza el bloque de «PRESUPUESTO»
 
 const pt = (doc, puntos, factor = 1.15) => (puntos / doc.internal.scaleFactor) * factor;
 
@@ -81,8 +81,10 @@ function cabecera(doc, d, logo, sellos) {
   }
   if (sellos.length) pintarSellos(doc, sellos, MARGEN + (logo?.dataUrl ? ALTO_LOGO * logo.ratio : 0));
   const derecha = ANCHO_PAGINA - MARGEN;
-  doc.setCharSpace(1.1);
-  poner(doc, 'PRESUPUESTO', derecha, 9, { estilo: 'bold', tamano: 20, color: AZUL, align: 'right' });
+  // jsPDF no cuenta el espacio entre letras al alinear a la derecha: se le resta a mano
+  const espacio = 1.1;
+  doc.setCharSpace(espacio);
+  poner(doc, 'PRESUPUESTO', derecha - espacio * ('PRESUPUESTO'.length - 1), 9, { estilo: 'bold', tamano: 20, color: AZUL, align: 'right' });
   doc.setCharSpace(0);
   const filas = [['Número', d.numero, TEXTO], ['Fecha', d.fecha, TEXTO], ['Válido hasta', d.validoHasta, ROJO]];
   let y = 19;
@@ -358,7 +360,7 @@ const INTERLINEA_DATOS = 2.9;
 
 function medirDatos(doc, texto) {
   if (!texto) return { lineas: [], alto: 0 };
-  const lineas = partir(doc, texto, ANCHO, { tamano: LETRA_DATOS });
+  const lineas = partir(doc, texto, ANCHO - 2, { tamano: LETRA_DATOS });
   return { lineas, alto: 3 + (lineas.length + 1) * INTERLINEA_DATOS };
 }
 
