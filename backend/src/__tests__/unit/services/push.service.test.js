@@ -550,16 +550,6 @@ describe('push.service', () => {
     });
   });
 
-  describe('contarDispositivosPorUsuario', () => {
-    it('agrupa por usuario', async () => {
-      const push = cargarPush();
-      query.mockResolvedValueOnce([[{ user_id: 1, dispositivos: 2 }]]);
-      const filas = await push.contarDispositivosPorUsuario();
-      expect(filas).toEqual([{ user_id: 1, dispositivos: 2 }]);
-      expect(query.mock.calls[0][0]).toMatch(/GROUP BY user_id/);
-    });
-  });
-
   // ── Topic ────────────────────────────────────────────────
   describe('normalizarTopic', () => {
     // Apple decodifica el topic como base64url: con un largo que deja 1 de

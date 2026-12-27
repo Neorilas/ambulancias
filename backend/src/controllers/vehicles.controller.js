@@ -1,6 +1,6 @@
 /**
  * controllers/vehicles.controller.js
- * CRUD de vehículos + imágenes + incidencias + revisiones
+ * CRUD de vehículos + incidencias + revisiones
  *
  * Control de acceso para operacionales:
  *   - Solo pueden ver/acceder a vehículos que tengan asignados en un trabajo
@@ -13,12 +13,11 @@
 
 const { query }  = require('../config/database');
 const { success, created, error, notFound, forbidden, paginated } = require('../utils/response.utils');
-const { PAGINATION, IMAGEN_TIPOS, PERMISSIONS } = require('../config/constants');
+const { PAGINATION, PERMISSIONS } = require('../config/constants');
 const { hasPermission } = require('../middleware/roles.middleware');
 const { normalizarMatricula, esMatricula, MENSAJE_FORMATO } = require('../utils/matricula.utils');
-const { deleteFile }               = require('../middleware/upload.middleware');
 const { logAudit }                 = require('../services/auditoria.service');
-const { ahora, fechaEnEspana, diaCalendarioEnEspana } = require('../utils/fecha.utils');
+const { ahora, diaCalendarioEnEspana } = require('../utils/fecha.utils');
 const { siguienteMultiplo, SQL_FIJAR_PROXIMO_MANTENIMIENTO } = require('../utils/mantenimiento.utils');
 const { MANTENIMIENTO_INTERVALO_KM, MANTENIMIENTO_AVISO_KM } = require('../config/constants');
 const { firmarUrl, firmarImagenes } = require('../utils/firmaUploads.utils');
@@ -350,74 +349,6 @@ async function deleteVehicle(req, res, next) {
       ip: req.ip,
     });
     return success(res, null, 'Vehículo eliminado');
-  } catch (err) {
-    next(err);
-  }
-}
-
-// ============================================================
-// GET /vehicles/:id/images
-// ============================================================
-async function getVehicleImages(req, res, next) {
-  try {
-    const vehicleId = parseInt(req.params.id);
-
-    if (!veFlota(req.user)) return forbidden(res, 'No tienes acceso a este vehículo');
-
-    const [rows] = await query(
-      'SELECT * FROM vehicle_images WHERE vehicle_id = ? ORDER BY created_at DESC',
-      [vehicleId]
-    );
-    return success(res, firmarImagenes(rows));
-  } catch (err) {
-    next(err);
-  }
-}
-
-// ============================================================
-// POST /vehicles/:id/images  - Subir imágenes al vehículo
-// ============================================================
-async function uploadImages(req, res, next) {
-  try {
-    const vehicleId = parseInt(req.params.id);
-    const tipoImagen = req.body.tipo_imagen;
-
-    const [veh] = await query(
-      'SELECT id FROM vehicles WHERE id = ? AND deleted_at IS NULL', [vehicleId]
-    );
-    if (!veh.length) {
-      // La imagen ya está en disco a estas alturas: si la petición no sigue
-      // adelante hay que barrerla, o el directorio se llena de huérfanos.
-      if (req.processedFile) deleteFile(req.processedFile.url);
-      return notFound(res, 'Vehículo');
-    }
-
-    if (!IMAGEN_TIPOS.includes(tipoImagen)) {
-      if (req.processedFile) deleteFile(req.processedFile.url);
-      return error(res, `tipo_imagen debe ser uno de: ${IMAGEN_TIPOS.join(', ')}`, 400);
-    }
-
-    if (!req.processedFile) {
-      return error(res, 'No se recibió ninguna imagen', 400);
-    }
-
-    // El instante lo pone Node, no la BD (contrato de fechas).
-    const tomadaEn = ahora();
-
-    const [result] = await query(
-      `INSERT INTO vehicle_images (vehicle_id, tipo_imagen, image_url, uploaded_by, created_at)
-       VALUES (?, ?, ?, ?, ?)`,
-      [vehicleId, tipoImagen, req.processedFile.url, req.user.id, tomadaEn]
-    );
-
-    return created(res, {
-      id:          result.insertId,
-      vehicle_id:  vehicleId,
-      tipo_imagen: tipoImagen,
-      image_url:   firmarUrl(req.processedFile.url),
-      created_at:  tomadaEn,
-    }, 'Imagen subida correctamente');
-
   } catch (err) {
     next(err);
   }
@@ -1170,38 +1101,10 @@ async function listAlertasVehiculos(req, res, next) {
   }
 }
 
-// ============================================================
-// GET /vehicles/tarjeta-transporte/proximas  (admin o gestor)
-// Devuelve vehículos con tarjeta de transporte vencida o que
-// caduca en los próximos N días (por defecto 60 ≈ 2 meses).
-// ============================================================
-async function listTarjetaTransporteProximas(req, res, next) {
-  try {
-    const dias = Math.min(Math.max(parseInt(req.query.dias) || 60, 1), 365);
-    const hoy  = fechaEnEspana();
-
-    const [rows] = await query(
-      `SELECT id, matricula, alias, fecha_tarjeta_transporte,
-              DATEDIFF(fecha_tarjeta_transporte, ?) AS dias_restantes
-       FROM vehicles
-       WHERE deleted_at IS NULL
-         AND fecha_tarjeta_transporte IS NOT NULL
-         AND fecha_tarjeta_transporte <= DATE_ADD(?, INTERVAL ? DAY)
-       ORDER BY fecha_tarjeta_transporte ASC`,
-      [hoy, hoy, dias]
-    );
-
-    return success(res, rows);
-  } catch (err) {
-    next(err);
-  }
-}
-
 module.exports = {
   listVehicles, getVehicle, createVehicle, updateVehicle,
-  deleteVehicle, uploadImages, getVehicleImages, getVehicleHistorial,
+  deleteVehicle, getVehicleHistorial,
   listIncidencias, createIncidencia, updateIncidencia, addIncidenciaComentario,
   listRevisiones,  createRevision,   updateRevision,  deleteRevision,
-  listTarjetaTransporteProximas,
   listAlertasVehiculos,
 };

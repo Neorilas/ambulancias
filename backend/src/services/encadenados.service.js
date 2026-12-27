@@ -10,14 +10,8 @@
 
 const { query } = require('../config/database');
 
-/** Fragmento de WHERE para los informes: las filas que NO son un tramo. */
-const SQL_NO_TRAMO = 'al.tramo_de IS NULL';
-
 /** La asignación raíz de una cadena: la propia si no es un tramo. */
 const raizDe = asig => asig.tramo_de ?? asig.id;
-
-/** ¿Esta asignación es un tramo (evento encadenado)? */
-const esTramo = asig => !!(asig && asig.tramo_de);
 
 /**
  * Por qué NO se puede encadenar un trabajo a esta raíz, o null si se puede.
@@ -96,9 +90,7 @@ function eventosIncompletos(filas) {
 }
 
 module.exports = {
-  SQL_NO_TRAMO,
   raizDe,
-  esTramo,
   motivoNoEncadena,
   tramosDe,
   leerRaiz,

@@ -19,12 +19,6 @@ describe('auth.service', () => {
     expect(result.accessToken).toBe('tok');
   });
 
-  it('refresh calls POST /auth/refresh', async () => {
-    api.post.mockResolvedValueOnce({ data: { data: { accessToken: 'new' } } });
-    const result = await authService.refresh('refresh-tok');
-    expect(api.post).toHaveBeenCalledWith('/auth/refresh', { refreshToken: 'refresh-tok' });
-  });
-
   it('logout calls POST /auth/logout', async () => {
     api.post.mockResolvedValueOnce({});
     await authService.logout('refresh-tok');

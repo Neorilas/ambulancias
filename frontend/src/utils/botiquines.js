@@ -83,12 +83,6 @@ const ESTADO_ASIGNACION = {
 };
 export const estadoAsignacion = (e) => ESTADO_ASIGNACION[e] || e;
 
-/** Las líneas de la tarjeta de Reposición: «3 × Gasas · cad. 05/2028». */
-export function textoLinea(l) {
-  const cad = l.caducidad ? `cad. ${textoCaducidad(l.caducidad)}` : 'sin fecha';
-  return `${l.cantidad} × ${l.nombre} · ${cad}`;
-}
-
 export const TIPO_MOVIMIENTO_BOTIQUIN = {
   carga:      { label: 'Añadido del almacén', clase: 'badge-green' },
   devolucion: { label: 'Devuelto al almacén', clase: 'badge-gray' },

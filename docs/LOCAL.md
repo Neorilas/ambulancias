@@ -157,7 +157,12 @@ Esto es lo que hace `/verifica`; queda aquí escrito para poder repetirlo a mano
 ```bash
 cd backend  && npm test
 cd frontend && npm test
+cd backend  && npm run prueba:varios-dias   # un trabajo de cuatro días, en su propia base
 ```
+
+La última necesita el contenedor de MySQL levantado, pero no el backend. Si se
+corta a medias (Ctrl+C) puede dejar una base `ambulancia_local_prueba_<pid>`:
+se puede borrar.
 
 Y en `http://localhost:5173`, lo que toque el cambio. El flujo que más
 se rompe y menos cubren los tests:

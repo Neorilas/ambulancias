@@ -7,21 +7,14 @@ jest.mock('../../../services/auditoria.service', () => ({
   logError: jest.fn(),
 }));
 
-jest.mock('../../../middleware/upload.middleware', () => ({
-  processAndSave: jest.fn(),
-  deleteFile: jest.fn(),
-}));
-
 const {
   listVehicles, getVehicle, createVehicle, updateVehicle, deleteVehicle,
-  uploadImages, getVehicleImages, getVehicleHistorial,
+  getVehicleHistorial,
   listIncidencias, createIncidencia, updateIncidencia, addIncidenciaComentario,
   listRevisiones, createRevision, updateRevision, deleteRevision,
-  listAlertasVehiculos, listTarjetaTransporteProximas,
+  listAlertasVehiculos,
 } = require('../../../controllers/vehicles.controller');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
-
-const { IMAGEN_TIPOS } = require('../../../config/constants');
 
 // Lo que el auth.middleware carga de role_permissions para administrador/gestor.
 const ADMIN_PERMS = ['manage_vehicles', 'manage_users', 'manage_trabajos',
@@ -331,28 +324,6 @@ describe('vehicles.controller', () => {
     });
   });
 
-  // ── getVehicleImages (extended) ────────────────────────
-  describe('getVehicleImages (extended)', () => {
-    it('returns 403 for operacional without access', async () => {
-      const req = mockReq({ params: { id: '1' }, query: {}, user: { id: 5, roles: ['tecnico'] } });
-      const res = mockRes();
-      await getVehicleImages(req, res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(403);
-      expect(query).not.toHaveBeenCalled();
-    });
-
-    it('ya no filtra por trabajo_id: las fotos de un vehículo no cuelgan de trabajos', async () => {
-      query.mockResolvedValueOnce([[{ id: 1, tipo_imagen: 'frontal', image_url: '/img1.jpg' }]]);
-
-      const req = mockReq({ params: { id: '1' }, query: { trabajo_id: '5' }, user: { id: 1, roles: ['administrador'], permissions: ADMIN_PERMS } });
-      const res = mockRes();
-      await getVehicleImages(req, res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(query.mock.calls[0][0]).not.toContain('trabajo_id');
-      expect(query.mock.calls[0][1]).toEqual([1]);
-    });
-  });
-
   // ── updateVehicle ──────────────────────────────────────
   describe('updateVehicle', () => {
     it('updates vehicle fields', async () => {
@@ -502,105 +473,6 @@ describe('vehicles.controller', () => {
       const res = mockRes();
       await deleteVehicle(req, res, mockNext());
       expect(res.status).toHaveBeenCalledWith(200);
-    });
-  });
-
-  // ── uploadImages ───────────────────────────────────────
-  describe('uploadImages', () => {
-    it('uploads image for vehicle', async () => {
-      query.mockResolvedValueOnce([[{ id: 1 }]]);      // vehicle exists
-      query.mockResolvedValueOnce([{ insertId: 20 }]); // insert image
-
-      const req = mockReq({
-        params: { id: '1' },
-        body: { tipo_imagen: 'frontal' },
-        processedFile: { url: '/uploads/test.jpg' },
-        user: { id: 1, roles: ['tecnico'], permissions: [] },
-      });
-      const res = mockRes();
-      await uploadImages(req, res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(201);
-      const [sql, params] = query.mock.calls[1];
-      expect(sql).not.toContain('trabajo_id');
-      expect(params.slice(0, 3)).toEqual([1, 'frontal', '/uploads/test.jpg']);
-      expect(res._json.data).not.toHaveProperty('trabajo_id');
-    });
-
-    it('uploads image without trabajo_id (foto suelta)', async () => {
-      query.mockResolvedValueOnce([[{ id: 1 }]]);      // vehicle exists
-      query.mockResolvedValueOnce([{ insertId: 21 }]); // insert image, sin comprobar trabajo
-
-      const req = mockReq({
-        params: { id: '1' },
-        body: { tipo_imagen: 'danos' },
-        processedFile: { url: '/uploads/test2.jpg' },
-        user: { id: 1 },
-      });
-      const res = mockRes();
-      await uploadImages(req, res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(201);
-    });
-
-    it('returns 404 when vehicle not found', async () => {
-      query.mockResolvedValueOnce([[]]);
-      const res = mockRes();
-      await uploadImages(mockReq({
-        params: { id: '999' },
-        body: { tipo_imagen: 'frontal' },
-        processedFile: { url: '/uploads/test.jpg' },
-        user: { id: 1 },
-      }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(404);
-    });
-
-    it('returns 400 for invalid tipo_imagen', async () => {
-      query.mockResolvedValueOnce([[{ id: 1 }]]); // vehicle exists
-      const res = mockRes();
-      await uploadImages(mockReq({
-        params: { id: '1' },
-        body: { tipo_imagen: 'invalid_type' },
-        processedFile: { url: '/uploads/test.jpg' },
-        user: { id: 1 },
-      }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-    });
-
-    it('returns 400 when processedFile is missing', async () => {
-      query.mockResolvedValueOnce([[{ id: 1 }]]); // vehicle exists
-      const res = mockRes();
-      await uploadImages(mockReq({
-        params: { id: '1' },
-        body: { tipo_imagen: 'frontal' },
-        // no processedFile
-        user: { id: 1 },
-      }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(400);
-    });
-  });
-
-  // ── getVehicleImages ───────────────────────────────────
-  describe('getVehicleImages', () => {
-    it('403 a un usuario sin rol (SEC-10)', async () => {
-      const res = mockRes();
-      await getVehicleImages(
-        mockReq({ params: { id: '1' }, query: {}, user: { id: 42, roles: [], permissions: [] } }),
-        res, mockNext());
-
-      expect(res.status).toHaveBeenCalledWith(403);
-      expect(query).not.toHaveBeenCalled();
-    });
-
-    it('returns images for vehicle', async () => {
-      query.mockResolvedValueOnce([[
-        { id: 1, tipo_imagen: 'frontal', image_url: '/img1.jpg' },
-        { id: 2, tipo_imagen: 'trasera', image_url: '/img2.jpg' },
-      ]]);
-
-      const req = mockReq({ params: { id: '1' }, query: {}, user: { id: 1, roles: ['administrador'], permissions: ADMIN_PERMS } });
-      const res = mockRes();
-      await getVehicleImages(req, res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res._json.data).toHaveLength(2);
     });
   });
 
@@ -1558,58 +1430,6 @@ describe('vehicles.controller', () => {
 
       const next = mockNext();
       await listAlertasVehiculos(mockReq({ query: {} }), mockRes(), next);
-
-      expect(next).toHaveBeenCalledWith(expect.any(Error));
-    });
-  });
-
-  // ── listTarjetaTransporteProximas ──────────────────────
-  describe('listTarjetaTransporteProximas', () => {
-    it('devuelve las tarjetas próximas a caducar con sus días restantes', async () => {
-      const filas = [{ id: 1, matricula: '1234ABC', alias: 'A1', dias_restantes: 12 }];
-      query.mockResolvedValueOnce([filas]);
-
-      const res = mockRes();
-      await listTarjetaTransporteProximas(mockReq({ query: {} }), res, mockNext());
-
-      expect(res.status).toHaveBeenCalledWith(200);
-      expect(res._json.data).toEqual(filas);
-    });
-
-    it('el día lo pone Node, no NOW() de MySQL', async () => {
-      query.mockResolvedValueOnce([[]]);
-
-      await listTarjetaTransporteProximas(mockReq({ query: {} }), mockRes(), mockNext());
-
-      const [sql, params] = query.mock.calls[0];
-      expect(sql).not.toMatch(/NOW\(\)|CURDATE\(\)/);
-      expect(params[0]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      expect(params[1]).toBe(params[0]);
-      expect(params[2]).toBe(60); // ventana por defecto
-    });
-
-    it('acepta una ventana distinta', async () => {
-      query.mockResolvedValueOnce([[]]);
-      await listTarjetaTransporteProximas(mockReq({ query: { dias: '30' } }), mockRes(), mockNext());
-      expect(query.mock.calls[0][1][2]).toBe(30);
-    });
-
-    it('recorta la ventana al rango 1..365', async () => {
-      query.mockResolvedValueOnce([[]]);
-      await listTarjetaTransporteProximas(mockReq({ query: { dias: '9999' } }), mockRes(), mockNext());
-      expect(query.mock.calls[0][1][2]).toBe(365);
-
-      query.mockReset();
-      query.mockResolvedValueOnce([[]]);
-      await listTarjetaTransporteProximas(mockReq({ query: { dias: '-10' } }), mockRes(), mockNext());
-      expect(query.mock.calls[0][1][2]).toBe(1);
-    });
-
-    it('un fallo de BD va a next', async () => {
-      query.mockRejectedValueOnce(new Error('DB down'));
-
-      const next = mockNext();
-      await listTarjetaTransporteProximas(mockReq({ query: {} }), mockRes(), next);
 
       expect(next).toHaveBeenCalledWith(expect.any(Error));
     });

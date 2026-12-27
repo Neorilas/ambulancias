@@ -139,7 +139,7 @@ tablas de abajo listan la ruta **sin** ese prefijo.
 |---|---|---|---|
 | `/auth` | `auth.routes.js` | `auth.controller.js` | POST login · POST refresh · POST logout · GET me (con `impersonado_por`) · POST `/impersonacion/fin` (solo audita, §6.3) |
 | `/users` | `users.routes.js` | `users.controller.js` | GET/POST `/roles` · GET `/` (`?search`, `?role=<rol>` o `sin-rol`) · GET/PUT/DELETE `/:id` · POST `/` · POST `/:id/reset-password` · GET `/anonimizacion` y POST `/anonimizacion/:id/conservar` (empleados de baja avisados y aplazar 90 días, §6.5; permiso `administrar_usuarios`, controlador en `admin.controller.js`, declaradas antes de `/:id`) |
-| `/vehicles` | `vehicles.routes.js` | `vehicles.controller.js` | CRUD `/` `/:id` (GET `/` añade `incidencias_abiertas` + `incidencias_gravedad_max` y acepta `?incidencias=abiertas`, solo para admin/gestor/super — §8; GET `/:id` añade `asignaciones: {total, activa}`) · GET `/alertas` · GET `/tarjeta-transporte/proximas` · GET/POST `/:id/images` · GET `/:id/historial` · incidencias `/:id/incidencias` (+PATCH `/:vehicleId/incidencias/:incId`, POST `.../comentarios`) · revisiones `/:id/revisiones` (+PUT/DELETE `/:vehicleId/revisiones/:revId`) |
+| `/vehicles` | `vehicles.routes.js` | `vehicles.controller.js` | CRUD `/` `/:id` (GET `/` añade `incidencias_abiertas` + `incidencias_gravedad_max` y acepta `?incidencias=abiertas`, solo para admin/gestor/super — §8; GET `/:id` añade `asignaciones: {total, activa}`) · GET `/alertas` · GET `/:id/historial` · incidencias `/:id/incidencias` (+PATCH `/:vehicleId/incidencias/:incId`, POST `.../comentarios`) · revisiones `/:id/revisiones` (+PUT/DELETE `/:vehicleId/revisiones/:revId`) |
 | `/asignaciones` | `asignaciones.routes.js` | `asignaciones.controller.js` | GET `/` (`?trabajo_id=N` o `sin`, v33) · GET `/alarmas` (alarma sonora, `MANAGE_TRABAJOS`; va antes de `/:id`) · GET `/revision-material/productos` (v50: la lista de equipos a revisar; va antes de `/:id`; el `GET /catalogo-material` de la v45 se quitó en la v67) · GET/PUT/DELETE `/:id` · POST `/` · POST `/:id/activar` · POST `/:id/llegada` · POST `/:id/revision-material` (revisión de material de inicio, v50) · POST `/:id/fin-servicio` · POST `/:id/jornadas/:jornadaId/inicio` y `/fin` (jornadas por día, v39, §6.1) · POST `/:id/finalizar` · GET/POST `/:id/gasto`, GET `/:id/medicacion-disponible`, PUT `/:id/gasto/tandas/:tandaId`, DELETE `/:id/gasto/medicacion/:lineaId` (gasto durante el servicio, v67, `gastoServicio.controller.js`, §2.10) · POST `/:id/incidencias` · POST `/:id/evidencias` |
 | `/trabajos` | `trabajos.routes.js` | `trabajos.controller.js` | GET `/mis-trabajos` (una tarjeta por trabajo con `mi_asignacion`, v33; `?finalizados=1` añade los cerrados al final, §6.2) · GET `/calendario` (gestión ve todos) · GET `/mi-calendario` (lo suyo del mes, también para gestión; «Mis trabajos» → Calendario, §8) · GET `/` · CRUD `/:id` (el POST lleva `coordinador_user_id` y `asignaciones[]`, v33) · POST `/:id/cerrar` (v33: su coordinador o gestión, D3) · POST `/:id/volver-a-programado` (deshace una activación por error, `MANAGE_TRABAJOS`, §6.2) (las rutas del modelo v25 —`/vehiculos/:vehicleId/activar|finalize`, `/evidencias`, `/activar`, `/finalize`— se retiraron: §6.2) |
 | `/admin` | `admin.routes.js` | `admin.controller.js` | GET `/stats` · GET `/roles-permisos` (qué permisos tiene cada rol, solo lectura; §6.4) · GET `/accesos` (último acceso, sesiones abiertas y reusos de sesión; §2.4 «Sesiones robadas») · GET `/audit` · GET `/audit/users` · GET `/errors` (`?origen=servidor|cliente`, devuelve `stack_trace`) · POST `/impersonar/:id` (§6.3) · GET `/backups` y POST `/backups/:nombre/descarga` (`backups.controller.js`: dumps de la BD, `docs/BACKUPS.md` §9; la descarga pide la contraseña con `backupLimiter`, 5 fallos cada 15 min (los aciertos no cuentan), y avisa por push a todos los superadmin) (solo superadmin) |
@@ -196,8 +196,8 @@ de los listados, tres parámetros). El estado derivado vive en
 | Fichero | Aporta | Notas |
 |---|---|---|
 | `auth.middleware.js` | `authenticate` | Verifica JWT y **consulta permisos en BD en cada request** (no van en el token). Con `imp` en el token (impersonación, §6.3) comprueba que ese id sigue siendo superadmin activo, pone `req.user.impersonadoPor` y corre el resto de la petición dentro de `contextoPeticion` |
-| `roles.middleware.js` | `ocultarSinPermiso(perm)` (404 de ruta inexistente en vez de 403, para secciones ocultas; §2.8), `requirePermission`, `requireSuperAdmin` (por rol: la excepción), `hasPermission`, `isSuperAdmin`, `tieneRolDeCampo` (permiso `trabajo_de_campo`), `tieneMando`, `isOperacional`. **Ya no hay comprobaciones por nombre de rol** (§6.4) | superadmin bypassa todo; 403 se audita como `access_denied`; puro (sin BD) |
-| `ownership.middleware.js` | `tieneElVehiculoAsignado`, `requireVehicleUploadAccess`, `requireAsignacionEvidenciaAccess` | Quién puede subir fotos a qué. Solo cuentan los **responsables**: nunca el personal de una asignación ni el equipo de un trabajo. Van antes de `processAndSave`: un 403 no deja la foto huérfana en disco |
+| `roles.middleware.js` | `ocultarSinPermiso(perm)` (404 de ruta inexistente en vez de 403, para secciones ocultas; §2.8), `requirePermission`, `requireSuperAdmin` (por rol: la excepción), `hasPermission`, `isSuperAdmin`, `tieneRolDeCampo` (permiso `trabajo_de_campo`), `tieneMando`, `isOperacional` (hoy en el back solo lo usa `scripts/espejos.test.mjs`, que lo compara con `esOperacional` del front: **no es código muerto**). **Ya no hay comprobaciones por nombre de rol** (§6.4) | superadmin bypassa todo; 403 se audita como `access_denied`; puro (sin BD) |
+| `ownership.middleware.js` | `requireAsignacionEvidenciaAccess` | Quién puede subir fotos de una asignación, que es la única vía de escritura de `vehicle_images` (la subida suelta a un vehículo se retiró en 2026-12, [BITACORA.md](BITACORA.md) §2.2). Solo cuentan los **responsables**: nunca el personal de una asignación ni el equipo de un trabajo. Va antes de `processAndSave`: un 403 no deja la foto huérfana en disco |
 | `upload.middleware.js` | Multer (memoria) + Sharp. `subirPdf(campo)` es el gemelo de `subirImagen` para las facturas (§2.8): sin Sharp y **sin `fileFilter`**, el PDF lo valida el controlador por su cabecera | Límites en `constants.UPLOAD`. **multer 2.x** desde 2026-10-04: la 1.4.5-lts tenía caídas del proceso con un multipart roto, y `npm audit` no las veía porque una versión prerelease no casa con el rango de los avisos (test `integration/subida-multipart.test.js`). Las rutas usan `subirImagen(campo)`, no `multerUpload.single`: convierte en **400** lo que no es `MulterError` (multipart mal formado, cuerpo cortado, petición abortada), que salía de busboy como `Error` genérico y acababa en 500 y en `error_logs` como fallo del servidor — una vía para llenar la tabla saltándose el tope de `/errores-cliente`. Detrás va siempre `reabrirContexto` (§6.3). **Topes de las fotos** (`UPLOAD.FOTO_*`, 2026-12-13): 3 MB, lado mayor 3200 px y 5 Mpx (env `FOTO_MAX_MB`, `FOTO_MAX_LADO`, `FOTO_MAX_MPX`). La cabecera se lee con `sharp().metadata()` **antes** de decodificar, porque una imagen de 16000×16000 pesa menos de 1 MB comprimida y ocupa cientos de MB abierta; `limitInputPixels` es la segunda barrera. De dónde salen: la app manda como mucho 1280 px de ancho (`compressImage` en `CameraCapture`) y el alto sigue a la cámara; en PRO (13-dic, 4298 fotos) lo mayor fue 1280×1920, 2,18 Mpx y 735 KB, sin ningún 413 en 90 días. El margen cubre móviles 20:9 en vertical (1280×2844, 3,6 Mpx). **Si un móvil nuevo da fotos más altas, se sube por env, no se quita el tope.** Como mucho `FOTOS_EN_PARALELO` (2) se decodifican a la vez en todo el proceso; las demás esperan turno (`conTurno`). Lo rechazado da **400** con su mensaje también en producción (`err.fotoRechazada`, `errorHandler`) y no va a `error_logs`; antes, lo que no era imagen daba 500. `MAX_SIZE_BYTES` (`MAX_FILE_SIZE_MB`) queda solo para los PDF de facturas |
 | `rateLimiter.middleware.js` | `apiLimiter`, login, `uploadLimiter`, `pushLimiter`, `cspReportLimiter`, `erroresClienteLimiter` | Límite **por usuario**, no por IP; `loginLimiter` y `refreshLimiter`, que llegan sin sesión, por IP con `normalizarIp` (`utils/ip.utils.js`, /64 en IPv6). **express-rate-limit 7 cuenta por IP completa si no se le da `keyGenerator`**: un limitador nuevo por IP tiene que pasar por `normalizarIp`. `cspReportLimiter` es por IP, con cupo propio y **antes** de `apiLimiter`: los informes CSP llegan sin token y no pueden gastar el cupo anónimo de la IP (dejaría sin login a los técnicos de esa red) |
 | `versionApp.middleware.js` | `exigirVersionMinima`, `tokenVersionApp` (morgan) | Contrato de versión con la app (2026-12-06, v9.3.0). Montado en `routes/index.js` tras `apiLimiter`. Lee `X-App-Version` y la compara con `APP_VERSION_MINIMA` (env, **leída en cada petición**). Vacía = no exige nada (el valor por defecto). Por debajo → **426** `{ code: 'APP_DESACTUALIZADA', version_minima }`. **Sin cabecera o ilegible cuenta como «muy vieja»**, pero solo con la mínima puesta: las apps de antes de v9.3.0 no la mandan, y son justo las que hay que echar. Comparación numérica (`9.10.0` > `9.2.0`), sufijos `-beta`/`+x` ignorados. Exentas (`EXENTAS`): `/csp-report`, `/errores-cliente` (los errores de una app vieja interesan), `/auth/logout`, y los `OPTIONS`; `/health` vive fuera del router. La actualización en sí no pasa por la API (el SW sale del hosting del front). Cómo se usa, §9 |
@@ -242,7 +242,7 @@ de los listados, tres parámetros). El estado derivado vive en
 | `services/buzonFacturas.service.js` | Lee el buzón de facturas@ por IMAP y guarda los PDF de los remitentes permitidos (§2.8). **Apagado desde 2026-10-04** (Google no adjunta el PDF): solo con `FACTURAS_BUZON_ACTIVO=1` y `FACTURAS_IMAP_USUARIO/CONTRASENA`. **Nunca lanza** |
 | `services/cartrack.service.js` | Posiciones del GPS de la flota (API de Cartrack). Caché compartida, **nunca lanza** (§2.6) |
 | `utils/flota.utils.js` | El cruce GPS ↔ nuestros vehículos y el estado de cada uno (§2.6) |
-| `scripts/` | `create-admin`, `create-user`, `reset-password`, `setup-db`, `seed-local`, `sonda-cartrack` (§2.6) |
+| `scripts/` | `create-admin`, `create-user`, `reset-password`, `setup-db`, `seed-local`, `sonda-cartrack` (§2.6), `prueba-varios-dias` (`npm run prueba:varios-dias`, §6.1 «Jornadas por día»: recorre cuatro días contra el backend real con el reloj adelantado por `lib/reloj-de-prueba.js`) |
 
 #### Bloqueo del login (2026-12-13)
 
@@ -856,6 +856,15 @@ y un botón «Revisar ahora» (`POST /facturas/buzon/revisar`). Reglas y trampas
   y los usan el controlador, el buzón y el lector. El controlador sigue
   cargando el buzón y el lector dentro de la función (`buzon()`, `lector()`)
   para no arrastrar imapflow/unpdf en cada arranque; ya no hay ciclo.
+  **Trampa en los tests:** esa carga trae `imapflow` y `mailparser` (~0,5 s
+  fuera de Jest), y la pagaba el primer test que entraba en
+  `/facturas/buzon`; con toda la batería en paralelo, a veces pasaba de los
+  5 s de Jest (`autorizacion-rutas.test.js`, «GET /facturas/buzon → entra»,
+  2026-10-10). Ese test simula esas dos librerías, no el servicio: sigue
+  corriendo el `estado()`/`configurado()` de verdad, sin red. Un test nuevo
+  que llegue al buzón con el router real, igual. Se descartó subirle el
+  timeout: solo esconde el coste, que crece con la carga de la máquina
+  (0,3 s en reposo, 1,9 s con la CPU saturada).
 
 **Subida a mano en dos pasos (2026-10-04, petición del usuario).** El popup
 `SubirFactura` ya no pide todo de golpe:
@@ -2481,7 +2490,7 @@ Administración» del mismo fichero.
 | `AsignacionDetalle` → registrar incidencia; último paso de `InicioAsignacion` y paso «Incidencias» de `FinalizacionAsignacion` | `asignaciones.service.crearIncidencia` (+ fotos `uploadEvidencia` con `momento: 'general'`) | `POST /asignaciones/:id/incidencias` |
 | `VehicleList`, `VehicleForm` | `vehicles.service` | `/vehicles` |
 | `VehicleHistory` (+ `ComentariosIncidencia`) | `vehicles.service` → `get`, `getHistory`, `update` (edición en línea del Resumen), incidencias, revisiones, imágenes; `facturas.service` → `list(vehicleId)`, `descargar` y, por `SubirFactura` (lazy), `leer`/`subir` — solo administración (§2.8) | `/vehicles/:id/*`, `/facturas?vehicle_id=` |
-| `AlertsPage`, `VehicleExpirationAlerts` | `vehicles.service.listAlertas / listTarjetaTransporteProximas` + `utils/vehicleAlerts.js` | `/vehicles/alertas`, `/vehicles/tarjeta-transporte/proximas` |
+| `AlertsPage`, `VehicleExpirationAlerts` | `vehicles.service.listAlertas` + `utils/vehicleAlerts.js` | `/vehicles/alertas` (ITV, ITS, tarjeta de transporte y mantenimiento por km, todo en una) |
 | `UserList`, `UserForm`, `ResetPasswordModal` | `users.service` | `/users` |
 | `MapaFlota` (+ `components/flota/MapaLeaflet`) | `flota.service` + `utils/flota.js` | `GET /flota/ubicaciones` |
 | `AdminPanel` | `admin.service` + `features.service` | `/admin/*`, `/features` |
@@ -2693,6 +2702,7 @@ reloj del móvil adelantado, como mucho se refresca una vez de más por foto.
 | `context/FeaturesContext.jsx` | `useFeatures`: flags activos; `errorCarga` si falló `GET /features/active` (la lista se queda vacía y la portada enseña el error en vez de redirigir, §3.2) |
 | `context/NotificationContext.jsx` | `useNotification`: toasts |
 | `hooks/useDebounce.js`, `usePWAInstall.js` | |
+| `hooks/useVistasPrevias.js` | Vistas previas `blob:` de las fotos aún sin subir de los asistentes (lista o `{ clave: File }`; devuelve la misma forma) y su liberación. **Trampa:** se llama desde el asistente, que se monta sin fotos, y no desde un componente que se monte ya con ellas: en local, `StrictMode` desmonta y monta, la limpieza libera las URL y el `useMemo` no las rehace → imágenes rotas |
 | `hooks/useNavegacion.js` | Que «atrás» vuelva a donde se estaba, como se estaba: `useEstadoEnUrl` (estado de pantalla en la URL, con `replace`), `useVolver(alternativa)` (el «‹ Volver»), `usePanelEnUrl` (panel encima que el atrás del móvil cierra), `useBuscadorEnUrl` (buscador con el texto en local y la URL reposada), `hayAtrasEnLaApp`, `paginaDeUrl`. Reglas y trampas en §8 «La navegación hacia atrás» |
 | `utils/flota.js` | Cómo se pinta cada estado del mapa, los filtros y los textos de antigüedad del dato. **Espejo de** `backend/src/utils/flota.utils.js`: los estados los calcula el backend y aquí solo se traducen. Los colores son hex LITERALES porque los consume el SVG del marcador de Leaflet, fuera de React, y Tailwind purgaría una clase compuesta al vuelo |
 | `components/camera/` | `CameraCapture` (orden forzado de fotos) + `PhotoSilhouette` + `useCameraStream` (stream, orientación, flash/linterna, gran angular en exteriores) + la revisión de cada foto: `analizarFoto` (Blob → píxeles) y `detectorVehiculo` (carga de TensorFlow y del modelo). Ver §3.5. **Solo en `npm run dev`**: botón «Saltar fotos (local)» (`fotosDePrueba.js`), ver §3.6 |
@@ -3035,6 +3045,23 @@ mismo `onComplete` que la cámara.
   cancela y reaprovecha la entrada. Mirar `e.state` en `popstate` NO sirve:
   se aterriza en la entrada del router, no en la de la cámara.
 
+#### Piezas comunes de las fotos (2026-12-27)
+
+Lo que inicio, cierre y ficha repetían está en `components/asignaciones/`;
+un cambio visual se hace una vez:
+
+| Pieza | Quién la usa | Lo que cambia entre usos |
+|---|---|---|
+| `CasillasFoto` (cuadrícula) y `CasillaFoto` (una) | `InicioAsignacion`, `FinalizacionAsignacion` | En el inicio, «hecha» y la vista previa cuentan también lo ya subido (`fotoHecha`, `enServidor`). El cuentakilómetros del cierre va con `conMarca={false}`: borde verde sin ✓, como estaba |
+| `FotosIncidencia` | Los dos asistentes | La instrucción de la cámara. Los botones «No hay… / Reportar» y el texto de cada paso **siguen separados a propósito**: cambian textos, bloqueo (`incidenciaHecha`) y campo |
+| `CuadriculaEvidencias` | `AsignacionDetalle`, inicio y fin | `marcarTardias` (etiqueta «+N min») solo en el inicio, y solo con `fotos_inicio_tarde` |
+
+Las «Fotos aportadas en la incidencia» de la ficha no usan
+`CuadriculaEvidencias`: son N fotos sin tipo ni huecos. Son piezas de pintar:
+estado, subida y orden de los pasos siguen en cada asistente. Tests:
+`component/components/FotosAsignacion.test.jsx`,
+`unit/hooks/useVistasPrevias.test.js`.
+
 ### 3.7 Fotos de inicio en dos tandas (2026-11-27, v8.2.0)
 
 Las tres de mecánica (aceite, líquidos, cuentakilómetros) se hacen con la
@@ -3246,8 +3273,8 @@ en `users.controller` (`motivoRolProhibido` + `motivoGestor`). **Los roles que l
 
 **Filtro por rol en `/usuarios` (2026-10-03).** `GET /users?role=<nombre>`
 filtra por un rol; `?role=sin-rol` saca los que no tienen ninguno (la mayoría
-en producción). El literal lleva guion a propósito: `POST /users/roles` solo
-admite `[a-z_]`, así que ningún rol real puede chocar con él; está duplicado en
+en producción). El literal lleva guion a propósito: los nombres de rol solo
+llevan `[a-z_]`, así que ningún rol real puede chocar con él; está duplicado en
 `users.controller` (`ROL_FILTRO_NINGUNO`) y `UserList` (`SIN_ROL`). Si `role`
 llega repetido se usa el primero (un array en el `= ?` daba error de SQL). Las
 opciones del selector parten de `ROL_LABELS` y se completan con
@@ -3262,9 +3289,10 @@ en cuanto hay mando (§6.4): es el predicado que *recorta* lo que se ve
 que asignar. Para preguntar «¿sale con la ambulancia?» a secas,
 `tieneRolDeCampo` (permiso `trabajo_de_campo`).
 
-**Un rol se puede crear desde la app (`POST /users/roles`), pero eso solo
-escribe la fila: sin permisos no gana nada** (ni acceso, ni «de campo»). Para
-darle permisos, SQL a mano o una migración (§6.4); no hay UI para editarlos.
+**Los roles no se crean desde la app** (`POST /users/roles` se retiró en
+2026-12: ninguna pantalla lo llamaba): SQL a mano o una migración, con nombre
+en `[a-z_]`. **La fila sola no gana nada** (ni acceso, ni «de campo»): hay que
+darle permisos por el mismo camino (§6.4); no hay UI para editarlos.
 Como tecnico/enfermero/medico/tes_conductor, sin permisos de gestión queda
 acotado a **Mis trabajos**.
 
@@ -3791,6 +3819,19 @@ tramo puede pasar de medianoche (máx. 24 h). Reglas de `jornadas.service`:
   2026-10-19), y con solo «hay días sin tramo» salía apagada desde el
   principio en un trabajo que acaba de madrugada (CHINCHILLA, a las 02:30).
   Sin hueco, el botón se desactiva («Con esas horas no cabe ningún día»).
+- **Prueba de principio a fin (2026-12-27):** `cd backend && npm run
+  prueba:varios-dias` (medio minuto, paso fijo de `/verifica`). Crea su propia
+  base (`ambulancia_local_prueba_<pid>`, con todas las migraciones) en el MySQL
+  local, lanza `server.js` con `lib/reloj-de-prueba.js` precargado y lo borra
+  todo al acabar. Mover el reloj funciona solo porque ningún SQL usa `NOW()`:
+  uno nuevo que lo use vería la hora de verdad, no la de la prueba. El
+  reloj se salta de día por IPC, y la tarea de cada minuto se dispara a mano
+  (`setInterval` de 60 s justos: si `autoActivar` cambia de cadencia, cambiar
+  también ahí).
+- **Cerrar antes de la vuelta a base pide motivo aunque la última jornada haya
+  acabado a su hora:** `finEventoPrevisto` no mira las jornadas y compara con
+  `fecha_fin`. En un trabajo de un día eso se arregló con las horas del evento
+  (v42); en uno de varios sigue igual (visto el 2026-12-27, sin decidir).
 - **Fichar** (`iniciarJornada`/`finalizarJornada`, `POST
   /asignaciones/:id/jornadas/:jornadaId/inicio|fin`): responsable o gestión
   (`cargarJornada`, como la llegada; el equipo no). Calcados de la llegada:
@@ -5341,10 +5382,12 @@ verificar el certificado. El script valida la cadena y el nombre contra
 `FTP_TLS_NOMBRE` (en el propio workflow). **Si un día el deploy del frontend
 falla con «altnames»**, Hostalia ha cambiado de certificado: mirar el nuevo con
 `openssl s_client -starttls ftp -connect <ip>:21` y actualizar
-`FTP_TLS_NOMBRE` aquí y en `emergency-delete-mu-plugin.yml`. Sube `index.html`
+`FTP_TLS_NOMBRE` aquí. Sube `index.html`
 y `sw.js` los últimos y no resube lo de `assets/` y `modelos/` que ya esté con
-el mismo tamaño (**un modelo nuevo, siempre en carpeta nueva**: en `modelos/` no hay hash). Su única dependencia, `basic-ftp`, va fijada con lockfile en esa carpeta y se instala con `npm ci --ignore-scripts`. `emergency-delete-mu-plugin.yml` (WordPress) ya solo corre a
-mano: antes se disparaba con cualquier push a master que lo tocara.
+el mismo tamaño (**un modelo nuevo, siempre en carpeta nueva**: en `modelos/` no hay hash). Su única dependencia, `basic-ftp`, va fijada con lockfile en esa carpeta y se instala con `npm ci --ignore-scripts`. El workflow que subía `lcp-fix.php` al
+WordPress (`emergency-delete-mu-plugin.yml`) se borró el 2026-12-27; queda la
+copia del plugin en `.github/files/lcp-fix.php`, que ya no publica nadie: si
+hay que reponerlo en `wp-content/mu-plugins`, se sube a mano.
 
 La CSP del `.htaccess` es obligatoria: un origen externo nuevo se añade ahí antes de subir, los bloqueos salen en el log como «CSP: … ha bloqueado», y las cabeceras se comprueban en un Chrome real, no con curl. → [Bitácora](BITACORA.md#csp-de-report-only-a-obligatoria)
 

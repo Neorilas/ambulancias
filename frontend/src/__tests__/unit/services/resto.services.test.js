@@ -61,12 +61,8 @@ describe('vehicles.service (resto)', () => {
     expect(api.post).toHaveBeenCalledWith('/vehicles/1/incidencias/2/comentarios', { comentario: 'hola' });
   });
 
-  it('listTarjetaTransporteProximas y listAlertas: 60 días por defecto', async () => {
+  it('listAlertas: 60 días por defecto', async () => {
     api.get.mockResolvedValue(ok([]));
-    await vehiclesService.listTarjetaTransporteProximas();
-    expect(api.get).toHaveBeenLastCalledWith('/vehicles/tarjeta-transporte/proximas', { params: { dias: 60 } });
-    await vehiclesService.listTarjetaTransporteProximas(10);
-    expect(api.get).toHaveBeenLastCalledWith('/vehicles/tarjeta-transporte/proximas', { params: { dias: 10 } });
     await vehiclesService.listAlertas();
     expect(api.get).toHaveBeenLastCalledWith('/vehicles/alertas', { params: { dias: 60 } });
     await vehiclesService.listAlertas(5);

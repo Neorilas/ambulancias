@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   estadoCaducidad, claseCaducidad, textoCaducidad, validarCantidad, validarRecuento, resumenBotiquin,
-  nombreAmbulancia, textoDonde, textoDondeEsta, estadoAsignacion, textoLinea,
+  nombreAmbulancia, textoDonde, textoDondeEsta, estadoAsignacion,
 } from '../../../utils/botiquines.js';
 import { nombreBotiquinReposicion, lineasBotiquin } from '../../../utils/reposicion.js';
 
@@ -54,11 +54,6 @@ describe('utils/botiquines', () => {
     expect(textoDondeEsta({})).toBe('');
     expect(estadoAsignacion('activa')).toBe('En curso');
     expect(estadoAsignacion('rara')).toBe('rara');
-  });
-
-  it('textoLinea', () => {
-    expect(textoLinea({ cantidad: 3, nombre: 'Gasas', caducidad: '2028-05-31' })).toBe('3 × Gasas · cad. 05/2028');
-    expect(textoLinea({ cantidad: 1, nombre: 'Venda', caducidad: null })).toBe('1 × Venda · sin fecha');
   });
 
   it('reposición: nombre y líneas del botiquín', () => {

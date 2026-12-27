@@ -6,11 +6,6 @@ export const authService = {
     return data.data; // { accessToken, refreshToken, user }
   },
 
-  async refresh(refreshToken) {
-    const { data } = await api.post('/auth/refresh', { refreshToken });
-    return data.data;
-  },
-
   async logout(refreshToken) {
     try {
       await api.post('/auth/logout', { refreshToken });

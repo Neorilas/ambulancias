@@ -21,6 +21,7 @@ import { estadoVisible, faltaSoloCarroceria, tocaRevisionMaterial } from '../../
 import { revisionInicioPendiente } from '../../utils/revisionMaterial.js';
 import { ResumenRevisionMaterial } from '../../components/asignaciones/RevisionMaterial.jsx';
 import { ResumenComprobacionesFin } from '../../components/asignaciones/ComprobacionesFin.jsx';
+import CuadriculaEvidencias from '../../components/asignaciones/CuadriculaEvidencias.jsx';
 import TarjetaGasto from '../../components/asignaciones/TarjetaGasto.jsx';
 import InicioAsignacion from './InicioAsignacion.jsx';
 import FinalizacionAsignacion from './FinalizacionAsignacion.jsx';
@@ -1305,46 +1306,13 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
                   </p>
                 </div>
               )}
-              <div className="grid grid-cols-3 gap-2">
-                {IMAGEN_TIPOS_INICIO.map(tipo => {
-                  const ev = evInicio[tipo.key];
-                  return (
-                    <div key={tipo.key} className="relative aspect-[4/3] rounded-lg overflow-hidden border border-neutral-200 bg-neutral-50">
-                      {ev ? (
-                        <>
-                          <img
-                            src={getImageUrl(ev.image_url)}
-                            alt={tipo.label}
-                            className="w-full h-full object-cover cursor-pointer"
-                            onClick={() => setLightbox({
-                              url:    getImageUrl(ev.image_url),
-                              titulo: `Inicio · ${tipo.label}`,
-                              fecha:  ev.uploaded_at,
-                            })}
-                          />
-                          {inicioTarde && ev.tardia && (
-                            <span className="absolute top-1 right-1 bg-warn-600 text-white text-[10px] font-semibold px-1.5 py-0.5 rounded"
-                                  title={`Subida ${formatMinutos(ev.retraso_min)} después del inicio de la asignación`}>
-                              +{formatMinutos(ev.retraso_min)}
-                            </span>
-                          )}
-                          <div className="absolute bottom-0 left-0 right-0 bg-black/50 text-white text-xs py-0.5 px-1 flex items-center justify-between gap-1">
-                            <span className="truncate">{tipo.label}</span>
-                            <span className="font-mono text-[10px] flex-shrink-0">{formatHora(ev.uploaded_at)}</span>
-                          </div>
-                        </>
-                      ) : (
-                        <div className="flex flex-col items-center justify-center h-full gap-1 text-neutral-300">
-                          <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                          </svg>
-                          <p className="text-xs text-center px-1 text-neutral-400">{tipo.label}</p>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+              <CuadriculaEvidencias
+                tipos={IMAGEN_TIPOS_INICIO}
+                evidencias={evInicio}
+                momento="Inicio"
+                marcarTardias={!!inicioTarde}
+                onAbrir={setLightbox}
+              />
             </div>
 
             {/* Evidencias de FIN */}
@@ -1369,40 +1337,12 @@ export default function AsignacionDetalle({ id, onClose, onCambio, desdeTrabajo 
                   {rangoFin.desde}{rangoFin.hasta ? ` – ${rangoFin.hasta}` : ''}
                 </p>
               )}
-              <div className="grid grid-cols-3 gap-2">
-                {IMAGEN_TIPOS_FIN.map(tipo => {
-                  const ev = evFin[tipo.key];
-                  return (
-                    <div key={tipo.key} className="relative aspect-[4/3] rounded-lg overflow-hidden border border-neutral-200 bg-neutral-50">
-                      {ev ? (
-                        <>
-                          <img
-                            src={getImageUrl(ev.image_url)}
-                            alt={tipo.label}
-                            className="w-full h-full object-cover cursor-pointer"
-                            onClick={() => setLightbox({
-                              url:    getImageUrl(ev.image_url),
-                              titulo: `Fin · ${tipo.label}`,
-                              fecha:  ev.uploaded_at,
-                            })}
-                          />
-                          <div className="absolute bottom-0 left-0 right-0 bg-black/50 text-white text-xs py-0.5 px-1 flex items-center justify-between gap-1">
-                            <span className="truncate">{tipo.label}</span>
-                            <span className="font-mono text-[10px] flex-shrink-0">{formatHora(ev.uploaded_at)}</span>
-                          </div>
-                        </>
-                      ) : (
-                        <div className="flex flex-col items-center justify-center h-full gap-1 text-neutral-300">
-                          <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                          </svg>
-                          <p className="text-xs text-center px-1 text-neutral-400">{tipo.label}</p>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+              <CuadriculaEvidencias
+                tipos={IMAGEN_TIPOS_FIN}
+                evidencias={evFin}
+                momento="Fin"
+                onAbrir={setLightbox}
+              />
             </div>
 
             </>)}

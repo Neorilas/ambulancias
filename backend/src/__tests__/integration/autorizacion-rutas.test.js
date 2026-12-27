@@ -34,6 +34,14 @@
  * Y un token de «Ver como» nunca abre lo del superadmin.
  */
 
+// imapflow y mailparser solo los usa el buzón de facturas, y son pesados: el
+// controlador carga el servicio al usarlo, así que los pagaba el primer
+// «GET /facturas/buzon → entra» y, con toda la batería en paralelo, a veces se
+// pasaba de los 5 s de Jest. Aquí solo cuenta la autorización: el servicio es
+// el real, sin sus dos dependencias de red (y así nunca conecta por IMAP).
+jest.mock('imapflow', () => ({ ImapFlow: jest.fn() }));
+jest.mock('mailparser', () => ({ simpleParser: jest.fn() }));
+
 const express = require('express');
 const request = require('supertest');
 const { query, transaction } = require('../../config/database');
@@ -87,23 +95,19 @@ const ACCESO = {
   'DELETE /asignaciones/:id/gasto/botiquin/:lineaId':   ['controlador', 'gastoServicio.controller (puedeApuntarGasto)'],
   'POST /asignaciones/:id/incidencias':               ['controlador', 'asignaciones.controller (responsable o MANAGE_INCIDENCIAS)'],
   'POST /asignaciones/:id/evidencias':                ['controlador', 'ownership.requireAsignacionEvidenciaAccess'],
-  'POST /vehicles/:id/images':                        ['controlador', 'ownership.requireVehicleUploadAccess + vehicles.controller (SEC-11)'],
   'POST /vehicles/:vehicleId/incidencias/:incId/comentarios':
                                                       ['controlador', 'vehicles.controller (autor, responsable o MANAGE_INCIDENCIAS)'],
 
   // ── Denegadas a quien no tiene permisos ─────────────────────
   'GET /users/roles':                  ['denegada'],
-  'POST /users/roles':                 ['denegada'],
   'GET /users/':                       ['denegada'],
   'GET /users/:id':                    ['denegada'],
   'POST /users/':                      ['denegada'],
   'PUT /users/:id':                    ['denegada'],
   'POST /users/:id/reset-password':    ['denegada'],
   'DELETE /users/:id':                 ['denegada'],
-  'GET /vehicles/tarjeta-transporte/proximas': ['denegada'],
   'GET /vehicles/alertas':             ['denegada'],
   'GET /vehicles/:id':                 ['denegada'],
-  'GET /vehicles/:id/images':          ['denegada'],
   'GET /vehicles/:id/historial':       ['denegada'],
   'POST /vehicles/':                   ['denegada'],
   'PUT /vehicles/:id':                 ['denegada'],
@@ -270,7 +274,6 @@ const NIVEL = {
   'POST /users/anonimizacion/:id/conservar': 'administrador',
   'GET /features/':                        'superadmin',
   'PUT /features/:key':                    'superadmin',
-  'POST /users/roles':                     'administrador',
   'POST /users/:id/reset-password':        'administrador',
   'DELETE /users/:id':                     'administrador',
   'GET /vehicles/alertas':                 'administrador',
@@ -537,7 +540,7 @@ describe('matriz rol × ruta: nadie gana ni pierde (v55)', () => {
   // Rutas que, con el código anterior, daban 403 al superadmin sin rol administrador
   // (requireAdminOrGestor / requireAdmin no lo incluían).
   const HOY_SUPERADMIN_PURO_403 = [
-    'GET /vehicles/tarjeta-transporte/proximas', 'GET /vehicles/:id/historial', 'POST /vehicles/',
+    'GET /vehicles/:id/historial', 'POST /vehicles/',
     'PUT /vehicles/:id', 'DELETE /vehicles/:id', 'GET /vehicles/:id/incidencias',
     'POST /vehicles/:id/incidencias', 'PATCH /vehicles/:vehicleId/incidencias/:incId',
     'GET /vehicles/:id/revisiones', 'POST /vehicles/:id/revisiones',
@@ -545,8 +548,8 @@ describe('matriz rol × ruta: nadie gana ni pierde (v55)', () => {
     'POST /trabajos/', 'PUT /trabajos/:id', 'DELETE /trabajos/:id',
   ];
 
-  it('la lista de excepciones del superadmin puro tiene 15 rutas y todas existen', () => {
-    expect(HOY_SUPERADMIN_PURO_403).toHaveLength(15);
+  it('la lista de excepciones del superadmin puro tiene 14 rutas y todas existen', () => {
+    expect(HOY_SUPERADMIN_PURO_403).toHaveLength(14);
     expect(HOY_SUPERADMIN_PURO_403.filter((r) => !RUTAS.includes(r))).toEqual([]);
   });
 

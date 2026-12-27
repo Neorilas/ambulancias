@@ -127,11 +127,6 @@ export function textoKilometros(km) {
   return `${Number(km).toLocaleString('es-ES')} km`;
 }
 
-/** Los que se pueden pintar en el mapa: sin coordenadas no hay marcador. */
-export function conPosicion(flota = []) {
-  return flota.filter(f => f.gps && f.gps.lat !== null && f.gps.lng !== null);
-}
-
 /**
  * De dónde sale el dato, en una frase para la cabecera.
  * `fuente` es lo que manda `GET /flota/ubicaciones`.

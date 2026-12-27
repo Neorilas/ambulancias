@@ -11,7 +11,7 @@
  * `horarioAPayload` son el puente.
  */
 
-import { diaEnEspana, formatHora, formatDiaCalendario, sumarDias, toUtcIso, toInputDatetime } from './dateUtils.js';
+import { diaEnEspana, formatHora, formatDiaCalendario, sumarDias, toUtcIso } from './dateUtils.js';
 import { INICIO_ANTICIPADO_MAX_MINUTOS, FIN_JORNADA_ANTICIPADO_MINUTOS, MAX_TRAMOS } from './constants.js';
 
 /** Horas que propone «Rellenar días» si no se dice otra cosa. */
@@ -182,11 +182,6 @@ export function diasFueraDeLasFechas(horarioTrabajo, inicioLocal, finLocal) {
   return (horarioTrabajo || []).filter(d => !dentro.has(d.dia));
 }
 
-/** El horario del trabajo de la API, en hora local de formulario, recortado a unas fechas. */
-export function horarioDelTrabajoPara(trabajoHorario, fechaInicio, fechaFin) {
-  return horarioDentro(horarioDesdeApi(trabajoHorario), toInputDatetime(fechaInicio), toInputDatetime(fechaFin));
-}
-
 /** «Lun 20/10» */
 export const etiquetaDia = (dia) => {
   const t = formatDiaCalendario(dia, 'EEE dd/MM');
@@ -204,23 +199,6 @@ export function situacionJornada(j, ahora = new Date()) {
   if (j.fin_real_at) return j.cierre_auto ? 'cerrada_sola' : 'hecha';
   if (j.inicio_real_at) return 'en_curso';
   return new Date(j.fin) <= ahora ? 'no_consta' : 'pendiente';
-}
-
-/**
- * La jornada sobre la que hay que actuar ahora: la que está en curso o, si
- * no, la primera pendiente que aún no ha terminado. null si no queda ninguna.
- */
-export function jornadaDelMomento(jornadas, ahora = new Date()) {
-  const lista = jornadas || [];
-  return lista.find(j => j.inicio_real_at && !j.fin_real_at)
-    || lista.find(j => !j.inicio_real_at && new Date(j.fin) > ahora)
-    || null;
-}
-
-/** Cuántas jornadas están cerradas (a mano o solas) de cuántas hay. */
-export function cuentaJornadas(jornadas) {
-  const lista = jornadas || [];
-  return { hechas: lista.filter(j => j.fin_real_at).length, total: lista.length };
 }
 
 /** «Lun 20/10, 10:00–14:00»: una jornada fichable, para botones y avisos. */

@@ -7,14 +7,10 @@
 const express = require('express');
 const { body, param } = require('express-validator');
 const ctrl    = require('../controllers/vehicles.controller');
-const { authenticate, reabrirContexto } = require('../middleware/auth.middleware');
+const { authenticate } = require('../middleware/auth.middleware');
 const { requirePermission } = require('../middleware/roles.middleware');
 const { PERMISSIONS } = require('../config/constants');
 const { handleValidation }      = require('../middleware/validate.middleware');
-const { subirImagen, processAndSave } = require('../middleware/upload.middleware');
-const { uploadLimiter }         = require('../middleware/rateLimiter.middleware');
-const { requireVehicleUploadAccess } = require('../middleware/ownership.middleware');
-const { IMAGEN_TIPOS }          = require('../config/constants');
 const { esMatricula, MENSAJE_FORMATO } = require('../utils/matricula.utils');
 const { limpiarMilesKm } = require('../utils/km.utils');
 
@@ -28,13 +24,6 @@ router.use(authenticate);
 // GET /vehicles
 router.get('/', ctrl.listVehicles);
 
-// GET /vehicles/tarjeta-transporte/proximas  (permiso manage_vehicles)
-// Debe ir ANTES de /:id para no colisionar con la ruta con parámetro
-router.get('/tarjeta-transporte/proximas',
-  requirePermission(PERMISSIONS.MANAGE_VEHICLES),
-  ctrl.listTarjetaTransporteProximas
-);
-
 // GET /vehicles/alertas  (permiso ver_alertas)
 // Debe ir ANTES de /:id para no colisionar
 router.get('/alertas',
@@ -47,13 +36,6 @@ router.get('/:id',
   [param('id').isInt({ min: 1 })],
   handleValidation,
   ctrl.getVehicle
-);
-
-// GET /vehicles/:id/images
-router.get('/:id/images',
-  [param('id').isInt({ min: 1 })],
-  handleValidation,
-  ctrl.getVehicleImages
 );
 
 // GET /vehicles/:id/historial  (permiso manage_vehicles)
@@ -120,26 +102,6 @@ router.delete('/:id',
   [param('id').isInt({ min: 1 })],
   handleValidation,
   ctrl.deleteVehicle
-);
-
-// POST /vehicles/:id/images  - subir imagen (middleware dinámico para subdir)
-// IMPORTANTE: multer antes de express-validator para que req.body esté disponible
-router.post('/:id/images',
-  uploadLimiter,
-  subirImagen('image'),
-  reabrirContexto, // refuerzo: el contexto de la petición, aunque cambie el parser (BUG-03)
-  [
-    param('id').isInt({ min: 1 }),
-    body('tipo_imagen').notEmpty().isIn(IMAGEN_TIPOS)
-      .withMessage(`tipo_imagen debe ser uno de: ${IMAGEN_TIPOS.join(', ')}`),
-  ],
-  handleValidation,
-  // Quién puede subir fotos de este vehículo — antes de tocar disco
-  requireVehicleUploadAccess,
-  async (req, res, next) => {
-    return processAndSave(`vehicles/${req.params.id}`)(req, res, next);
-  },
-  ctrl.uploadImages
 );
 
 // ── Incidencias ───────────────────────────────────────────────

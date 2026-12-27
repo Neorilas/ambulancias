@@ -16,16 +16,8 @@ export const vehiclesService = {
   delete(id) {
     return api.delete(`/vehicles/${id}`).then(r => r.data);
   },
-  getImages(id, params = {}) {
-    return api.get(`/vehicles/${id}/images`, { params }).then(r => r.data.data);
-  },
   getHistory(id) {
     return api.get(`/vehicles/${id}/historial`).then(r => r.data.data);
-  },
-  uploadImage(id, formData) {
-    return api.post(`/vehicles/${id}/images`, formData, {
-      headers: { 'Content-Type': undefined },
-    }).then(r => r.data.data);
   },
 
   // ── Incidencias ─────────────────────────────────────────────
@@ -56,12 +48,6 @@ export const vehiclesService = {
   },
   deleteRevision(vehicleId, revId) {
     return api.delete(`/vehicles/${vehicleId}/revisiones/${revId}`).then(r => r.data);
-  },
-
-  // ── Tarjeta de transporte: próximas caducidades ──────────────
-  listTarjetaTransporteProximas(dias = 60) {
-    return api.get('/vehicles/tarjeta-transporte/proximas', { params: { dias } })
-      .then(r => r.data.data);
   },
 
   // ── Alertas de caducidad (ITV + ITS + Tarjeta) — solo admin ──
