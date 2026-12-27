@@ -28,18 +28,6 @@ router.use(authenticate);
 // usuarios (admin/gestor); hasta 2026-09-26 estaba abierto a cualquier sesión.
 router.get('/roles', adminOGestor, ctrl.listRoles);
 
-// POST /users/roles  - crear rol (solo admin)
-router.post('/roles',
-  soloAdmin,
-  [
-    body('nombre').trim().notEmpty().withMessage('Nombre de rol requerido')
-      .isLength({ max: 50 }).withMessage('Máximo 50 caracteres')
-      .matches(/^[a-z_]+$/).withMessage('Solo letras minúsculas y guion bajo'),
-  ],
-  handleValidation,
-  ctrl.createRole
-);
-
 // GET /users  - listar usuarios (admin o gestor)
 // Anonimización de empleados de baja (mapa §6.5): avisados y «Conservar».
 // Admin y superadmin (no el gestor). Antes de `/:id` para que no la capture.

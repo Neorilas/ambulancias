@@ -10,12 +10,6 @@ describe('encadenados.service', () => {
   it('raizDe: la propia si no es un tramo, y la raíz si lo es', () => {
     expect(enc.raizDe({ id: 5, tramo_de: null })).toBe(5);
     expect(enc.raizDe({ id: 9, tramo_de: 5 })).toBe(5);
-    expect(enc.esTramo({ id: 9, tramo_de: 5 })).toBe(true);
-    expect(enc.esTramo({ id: 5 })).toBe(false);
-  });
-
-  it('SQL_NO_TRAMO filtra las filas que no son tramo', () => {
-    expect(enc.SQL_NO_TRAMO).toBe('al.tramo_de IS NULL');
   });
 
   describe('motivoNoEncadena', () => {

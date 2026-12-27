@@ -41,23 +41,10 @@ describe('vehicles.service', () => {
     expect(api.delete).toHaveBeenCalledWith('/vehicles/1');
   });
 
-  it('getImages', async () => {
-    api.get.mockResolvedValueOnce(mockData([]));
-    await vehiclesService.getImages(1);
-    expect(api.get).toHaveBeenCalledWith('/vehicles/1/images', { params: {} });
-  });
-
   it('getHistory', async () => {
     api.get.mockResolvedValueOnce(mockData({}));
     await vehiclesService.getHistory(1);
     expect(api.get).toHaveBeenCalledWith('/vehicles/1/historial');
-  });
-
-  it('uploadImage', async () => {
-    api.post.mockResolvedValueOnce(mockData({}));
-    const fd = new FormData();
-    await vehiclesService.uploadImage(1, fd);
-    expect(api.post).toHaveBeenCalledWith('/vehicles/1/images', fd, { headers: { 'Content-Type': undefined } });
   });
 
   it('listIncidencias', async () => {

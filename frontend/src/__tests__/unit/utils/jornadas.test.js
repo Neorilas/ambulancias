@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   diasEntre, cruzaDias, rellenarDias, horarioDesdeApi, horarioAPayload, errorHorario,
-  horarioDentro, horarioDelTrabajoPara, pasaMedianoche, etiquetaDia, textoTramos,
-  situacionJornada, jornadaDelMomento, cuentaJornadas, textoJornada,
+  horarioDentro, pasaMedianoche, etiquetaDia, textoTramos,
+  situacionJornada, textoJornada,
   accionJornada, inicioJornadaDesde, finJornadaAnticipado, resumenJornadas,
 } from '../../../utils/jornadas.js';
 
@@ -124,8 +124,6 @@ describe('utils/jornadas', () => {
     const h = [dia('2026-10-20', ['10:00', '22:00']), dia('2026-10-21', ['10:00', '22:00'])];
     expect(horarioDentro(h, '2026-10-21T06:00', '2026-10-21T23:00').map(d => d.dia)).toEqual(['2026-10-21']);
     expect(horarioDentro(h, '', '')).toEqual([]);
-    expect(horarioDelTrabajoPara([{ inicio: '2026-10-20T08:00:00Z', fin: '2026-10-20T20:00:00Z' }],
-      '2026-10-20T04:00:00Z', '2026-10-20T22:00:00Z')).toHaveLength(1);
   });
 
   it('textos: el día con su nombre y los tramos', () => {
@@ -150,19 +148,6 @@ describe('utils/jornadas', () => {
       expect(situacionJornada({ ...lista[1], inicio_real_at: 'x' }, AHORA)).toBe('en_curso');
       expect(situacionJornada(lista[2], AHORA)).toBe('pendiente');
       expect(situacionJornada(j(9, '2026-10-19T08:00:00Z', '2026-10-19T20:00:00Z'), AHORA)).toBe('no_consta');
-    });
-
-    it('jornadaDelMomento: la que está en curso, o la siguiente que no ha terminado', () => {
-      expect(jornadaDelMomento(lista, AHORA).id).toBe(2);
-      const enCurso = [lista[0], { ...lista[1], inicio_real_at: 'x' }, lista[2]];
-      expect(jornadaDelMomento(enCurso, new Date('2026-10-22T09:00:00Z')).id).toBe(2);
-      expect(jornadaDelMomento([lista[0]], AHORA)).toBeNull();
-      expect(jornadaDelMomento(undefined)).toBeNull();
-    });
-
-    it('cuentaJornadas', () => {
-      expect(cuentaJornadas(lista)).toEqual({ hechas: 1, total: 3 });
-      expect(cuentaJornadas(null)).toEqual({ hechas: 0, total: 0 });
     });
   });
 

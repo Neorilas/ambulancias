@@ -196,48 +196,6 @@ function processAndSave(subdir) {
 }
 
 /**
- * Middleware para procesar múltiples imágenes (array)
- * Añade req.processedFiles[]
- * @param {string} subdir
- */
-function processAndSaveMultiple(subdir) {
-  return async (req, res, next) => {
-    if (!req.files || req.files.length === 0) return next();
-
-    try {
-      const dir = path.join(UPLOADS_BASE, subdir);
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-
-      req.processedFiles = [];
-
-      for (const file of req.files) {
-        const filename = `${randomUUID()}.jpg`;
-        const filepath = path.join(dir, filename);
-
-        await guardarFoto(file.buffer, filepath);
-
-        req.processedFiles.push({
-          fieldname: file.fieldname,
-          filename,
-          path:    filepath,
-          url:     `/uploads/${subdir}/${filename}`.replace(/\\/g, '/'),
-          mimetype: 'image/jpeg',
-        });
-      }
-
-      next();
-    } catch (err) {
-      // Las que ya se guardaron antes de la que falla no se quedan huérfanas
-      for (const f of req.processedFiles || []) deleteFile(f.url);
-      req.processedFiles = [];
-      if (err.fotoRechazada) return next(err);
-      logger.error('Error procesando imágenes múltiples:', err);
-      next(new Error('Error al procesar las imágenes'));
-    }
-  };
-}
-
-/**
  * Elimina un archivo de uploads de forma segura
  * @param {string} relativePath - path relativo como /uploads/vehicles/xxx.jpg
  */
@@ -250,4 +208,4 @@ function deleteFile(relativePath) {
   }
 }
 
-module.exports = { multerUpload, subirImagen, subirPdf, PDF_MAX_BYTES, processAndSave, processAndSaveMultiple, deleteFile };
+module.exports = { multerUpload, subirImagen, subirPdf, PDF_MAX_BYTES, processAndSave, deleteFile };

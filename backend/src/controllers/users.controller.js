@@ -47,7 +47,7 @@ function motivoRolProhibido(caller, targetRoles = [], newRoles) {
 // puede repartir roles que estén por debajo del suyo. «Por debajo» es: no es de
 // mando (superadmin o algún permiso fuera de PERMISOS_SIN_MANDO: el de campo,
 // `trabajo_de_campo`, no cuenta, o el gestor no podría dar `tecnico`). Así un
-// rol creado a mano (POST /users/roles) al que un día se le den permisos de
+// rol creado a mano (SQL o migración) al que un día se le den permisos de
 // gestión deja de poder repartirlo un gestor sin tocar este código.
 //
 // A sí mismo solo puede guardarse la ficha sin cambiar sus roles.
@@ -139,7 +139,7 @@ async function resolverRoles(conn, nombres) {
 // ============================================================
 
 // `?role=sin-rol`: usuarios sin ningún rol (la mayoría en producción). Lleva
-// guion a propósito: POST /users/roles solo admite [a-z_], así que ningún rol
+// guion a propósito: los nombres de rol solo llevan [a-z_], así que ninguno
 // real puede llamarse así. Mismo valor en frontend (UserList.jsx).
 const ROL_FILTRO_NINGUNO = 'sin-rol';
 
@@ -627,25 +627,4 @@ async function listRoles(req, res, next) {
   }
 }
 
-// ============================================================
-// POST /users/roles  - crear nuevo rol (solo admin)
-// ============================================================
-async function createRole(req, res, next) {
-  try {
-    const { nombre, descripcion } = req.body;
-
-    const [existing] = await query('SELECT id FROM roles WHERE nombre = ?', [nombre]);
-    if (existing.length) return error(res, 'Ya existe un rol con ese nombre', 409);
-
-    const [result] = await query(
-      'INSERT INTO roles (nombre, descripcion) VALUES (?, ?)',
-      [nombre, descripcion || null]
-    );
-
-    return created(res, { id: result.insertId, nombre, descripcion }, 'Rol creado');
-  } catch (err) {
-    next(err);
-  }
-}
-
-module.exports = { listUsers, getUser, createUser, updateUser, deleteUser, resetPassword, listRoles, createRole };
+module.exports = { listUsers, getUser, createUser, updateUser, deleteUser, resetPassword, listRoles };

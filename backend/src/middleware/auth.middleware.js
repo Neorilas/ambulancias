@@ -104,15 +104,6 @@ async function authenticate(req, res, next) {
 }
 
 /**
- * Middleware opcional: si hay token lo procesa, si no continúa sin usuario
- */
-async function optionalAuth(req, res, next) {
-  const authHeader = req.headers['authorization'];
-  if (!authHeader) return next();
-  return authenticate(req, res, next);
-}
-
-/**
  * Vuelve a abrir el contexto de la petición. Va justo DETRÁS de multer en las
  * rutas de subida. multer 1.x llamaba a `next()` desde los eventos del stream,
  * que pertenecen al contexto asíncrono de antes de `authenticate`: lo que
@@ -125,4 +116,4 @@ function reabrirContexto(req, res, next) {
   conContexto({ impersonadoPor: req.user?.impersonadoPor ?? null }, next);
 }
 
-module.exports = { authenticate, optionalAuth, reabrirContexto };
+module.exports = { authenticate, reabrirContexto };

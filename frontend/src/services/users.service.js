@@ -4,9 +4,6 @@ export const usersService = {
   list(params = {}) {
     return api.get('/users', { params }).then(r => r.data);
   },
-  get(id) {
-    return api.get(`/users/${id}`).then(r => r.data.data);
-  },
   create(data) {
     return api.post('/users', data).then(r => r.data.data);
   },
@@ -21,8 +18,5 @@ export const usersService = {
   },
   listRoles() {
     return api.get('/users/roles').then(r => r.data.data);
-  },
-  createRole(data) {
-    return api.post('/users/roles', data).then(r => r.data.data);
   },
 };

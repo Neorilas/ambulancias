@@ -19,52 +19,8 @@
 
 const { query }       = require('../config/database');
 const { forbidden }   = require('../utils/response.utils');
-const { hasPermission, tieneRolDeCampo } = require('./roles.middleware');
+const { hasPermission } = require('./roles.middleware');
 const { PERMISSIONS } = require('../config/constants');
-
-/**
- * ¿Tiene este usuario el vehículo en la mano ahora mismo?
- * Vale por una asignación viva (programada o activa). Solo cuentan los
- * RESPONSABLES: el personal de una asignación ve el servicio, pero no sube la
- * evidencia del vehículo.
- */
-async function tieneElVehiculoAsignado(userId, vehicleId) {
-  const [rows] = await query(
-    `SELECT 1 AS ok
-     FROM asignaciones_libres al
-     WHERE al.vehicle_id = ?
-       AND al.estado IN ('programada', 'activa') AND al.deleted_at IS NULL
-       AND (al.user_id = ? OR EXISTS (
-             SELECT 1 FROM asignacion_usuarios au
-             WHERE au.asignacion_id = al.id AND au.user_id = ? AND au.rol = 'responsable'))
-     LIMIT 1`,
-    [vehicleId, userId, userId]
-  );
-  return rows.length > 0;
-}
-
-/**
- * POST /vehicles/:id/images — subida suelta de fotos a un vehículo.
- * Pasa quien gestiona la flota, o el operacional que tenga ese vehículo
- * asignado. Cualquier otro se queda fuera.
- */
-async function requireVehicleUploadAccess(req, res, next) {
-  try {
-    const vehicleId = parseInt(req.params.id);
-
-    if (hasPermission(req.user, PERMISSIONS.MANAGE_VEHICLES)) return next();
-
-    // Aquí se *concede*, no se recorta: vale el rol operativo a secas. Un jefe
-    // de flota que además sea técnico ya ha pasado por el permiso de arriba.
-    if (tieneRolDeCampo(req.user) && await tieneElVehiculoAsignado(req.user.id, vehicleId)) {
-      return next();
-    }
-
-    return forbidden(res, 'No tienes este vehículo asignado');
-  } catch (err) {
-    next(err);
-  }
-}
 
 /**
  * POST /asignaciones/:id/evidencias — fotos de inicio/fin de una asignación.
@@ -95,7 +51,5 @@ async function requireAsignacionEvidenciaAccess(req, res, next) {
 }
 
 module.exports = {
-  tieneElVehiculoAsignado,
   requireAsignacionEvidenciaAccess,
-  requireVehicleUploadAccess,
 };

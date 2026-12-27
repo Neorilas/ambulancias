@@ -113,12 +113,6 @@ Devuelve la lista de todos los roles disponibles.
 
 ---
 
-### POST /users/roles  (admin)
-
-**Body:** `{ "nombre": "supervisor", "descripcion": "..." }`
-
----
-
 ## VEHICLES  🔒
 
 ### GET /vehicles
@@ -157,23 +151,6 @@ Incluye array `images` con todas las imágenes del vehículo.
 ### DELETE /vehicles/:id  (admin) — Soft delete
 
 Error 400 si el vehículo tiene trabajos activos.
-
----
-
-### POST /vehicles/:id/images  (autenticado)
-
-**Content-Type:** `multipart/form-data`
-
-**Fields:**
-- `image` (file) — JPEG/PNG/WebP, max 10MB
-- `tipo_imagen` — `frontal|lateral_derecho|trasera|lateral_izquierdo|liquidos`
-- `trabajo_id` (opcional)
-
----
-
-### GET /vehicles/:id/images
-
-**Query:** `trabajo_id` (filtrar por trabajo)
 
 ---
 

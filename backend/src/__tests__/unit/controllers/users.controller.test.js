@@ -7,7 +7,7 @@ jest.mock('../../../services/auditoria.service', () => ({
   logError: jest.fn(),
 }));
 
-const { listUsers, getUser, createUser, updateUser, deleteUser, resetPassword, listRoles, createRole } = require('../../../controllers/users.controller');
+const { listUsers, getUser, createUser, updateUser, deleteUser, resetPassword, listRoles } = require('../../../controllers/users.controller');
 const { logAudit } = require('../../../services/auditoria.service');
 const { comparePassword, validatePasswordStrength } = require('../../../utils/password.utils');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
@@ -841,25 +841,6 @@ describe('users.controller', () => {
       expect(sql).toContain("p_p.nombre = 'manage_trabajos'");
       expect(sql).toContain("p_p.nombre = 'chat_administracion'");
       expect(res._json.data[0]).toMatchObject({ recibe_avisos: 1, de_mando: 1, administracion_chat: 1 });
-    });
-  });
-
-  // ── createRole ─────────────────────────────────────────
-  describe('createRole', () => {
-    it('creates a new role', async () => {
-      query.mockResolvedValueOnce([[]]); // no duplicate
-      query.mockResolvedValueOnce([{ insertId: 10 }]); // insert
-
-      const res = mockRes();
-      await createRole(mockReq({ body: { nombre: 'conductor', descripcion: 'Conductor' } }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(201);
-    });
-
-    it('returns 409 for duplicate role', async () => {
-      query.mockResolvedValueOnce([[{ id: 1 }]]); // exists
-      const res = mockRes();
-      await createRole(mockReq({ body: { nombre: 'tecnico' } }), res, mockNext());
-      expect(res.status).toHaveBeenCalledWith(409);
     });
   });
 

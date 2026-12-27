@@ -22,7 +22,7 @@ jest.mock('fs', () => ({
   unlinkSync: jest.fn(),
 }));
 
-const { processAndSave, processAndSaveMultiple, deleteFile } = require('../../../middleware/upload.middleware');
+const { processAndSave, deleteFile } = require('../../../middleware/upload.middleware');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 
 describe('upload.middleware', () => {
@@ -74,55 +74,6 @@ describe('upload.middleware', () => {
 
       const mw = processAndSave('vehicles/1');
       const req = mockReq({ file: { buffer: Buffer.from('fake-image'), mimetype: 'image/jpeg' } });
-      const next = mockNext();
-      await mw(req, mockRes(), next);
-      expect(next).toHaveBeenCalledWith(expect.any(Error));
-    });
-  });
-
-  describe('processAndSaveMultiple', () => {
-    it('processes multiple files and sets req.processedFiles', async () => {
-      fs.existsSync.mockReturnValue(false);
-      const mw = processAndSaveMultiple('vehicles/1');
-      const req = mockReq({
-        files: [
-          { buffer: Buffer.from('img1'), mimetype: 'image/jpeg', fieldname: 'photo1' },
-          { buffer: Buffer.from('img2'), mimetype: 'image/jpeg', fieldname: 'photo2' },
-        ],
-      });
-      const next = mockNext();
-      await mw(req, mockRes(), next);
-      expect(next).toHaveBeenCalled();
-      expect(req.processedFiles).toHaveLength(2);
-      expect(req.processedFiles[0].url).toContain('vehicles/1');
-    });
-
-    it('calls next immediately when no files', async () => {
-      const mw = processAndSaveMultiple('vehicles/1');
-      const req = mockReq({ files: [] });
-      const next = mockNext();
-      await mw(req, mockRes(), next);
-      expect(next).toHaveBeenCalled();
-      expect(req.processedFiles).toBeUndefined();
-    });
-
-    it('calls next(error) when sharp throws', async () => {
-      const sharp = require('sharp');
-      sharp.mockImplementationOnce(() => ({
-        metadata: jest.fn().mockResolvedValue({ width: 1280, height: 960 }),
-      }));
-      sharp.mockImplementationOnce(() => ({
-        rotate: jest.fn().mockReturnThis(),
-        resize: jest.fn().mockReturnThis(),
-        jpeg: jest.fn().mockReturnThis(),
-        toFile: jest.fn().mockRejectedValue(new Error('Sharp failed multi')),
-      }));
-      fs.existsSync.mockReturnValue(true);
-
-      const mw = processAndSaveMultiple('vehicles/1');
-      const req = mockReq({
-        files: [{ buffer: Buffer.from('img1'), mimetype: 'image/jpeg', fieldname: 'photo1' }],
-      });
       const next = mockNext();
       await mw(req, mockRes(), next);
       expect(next).toHaveBeenCalledWith(expect.any(Error));

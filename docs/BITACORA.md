@@ -20,6 +20,21 @@ recuentos de usuarios, credenciales).
 
 ---
 
+## §2.2 Rutas → controlador
+
+### 2026-12-27 — Endpoints retirados por no usarse
+
+Fuera `GET` y `POST /vehicles/:id/images`, `GET /vehicles/tarjeta-transporte/proximas`
+y `POST /users/roles`, con sus controladores y `requireVehicleUploadAccess` /
+`tieneElVehiculoAsignado` (`ownership.middleware`), que solo servían a la subida suelta.
+Ninguna pantalla los llamaba y el log HTTP del backend no tenía ni una petición en los tres
+días que cubría (desde el último despliegue). La subida suelta era además una segunda puerta
+de escritura a la evidencia fotográfica que había que vigilar aparte.
+
+Se quedan: la tabla `vehicle_images` (es la de las fotos de las asignaciones), las fotos
+en `GET /vehicles/:id` e `isOperacional` del backend, que parece sin uso pero lo compara
+`scripts/espejos.test.mjs` con la copia del frontend.
+
 ## §2.6 Mapa de flota (Cartrack)
 
 <a id="fase-0-sonda-de-cartrack"></a>

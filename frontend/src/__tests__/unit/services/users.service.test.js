@@ -17,12 +17,6 @@ describe('users.service', () => {
     expect(api.get).toHaveBeenCalledWith('/users', { params: {} });
   });
 
-  it('get', async () => {
-    api.get.mockResolvedValueOnce(mockData({ id: 1 }));
-    const r = await usersService.get(1);
-    expect(r).toEqual({ id: 1 });
-  });
-
   it('create', async () => {
     api.post.mockResolvedValueOnce(mockData({ id: 1 }));
     await usersService.create({ username: 'new' });
@@ -45,11 +39,5 @@ describe('users.service', () => {
     api.get.mockResolvedValueOnce(mockData([]));
     await usersService.listRoles();
     expect(api.get).toHaveBeenCalledWith('/users/roles');
-  });
-
-  it('createRole', async () => {
-    api.post.mockResolvedValueOnce(mockData({ id: 10 }));
-    await usersService.createRole({ nombre: 'nuevo' });
-    expect(api.post).toHaveBeenCalledWith('/users/roles', { nombre: 'nuevo' });
   });
 });

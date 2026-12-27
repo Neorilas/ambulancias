@@ -3,7 +3,7 @@
 const { query } = require('../../../config/database');
 const { generateAccessToken, generateImpersonationToken, decodeToken } = require('../../../utils/jwt.utils');
 const { contextoActual, conContexto } = require('../../../utils/contextoPeticion.utils');
-const { authenticate, optionalAuth, reabrirContexto } = require('../../../middleware/auth.middleware');
+const { authenticate, reabrirContexto } = require('../../../middleware/auth.middleware');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 
 describe('auth.middleware', () => {
@@ -168,28 +168,6 @@ describe('auth.middleware', () => {
           done();
         });
       });
-    });
-  });
-
-  describe('optionalAuth', () => {
-    it('calls next without req.user when no header', async () => {
-      const req = mockReq();
-      const next = mockNext();
-      await optionalAuth(req, mockRes(), next);
-      expect(next).toHaveBeenCalled();
-      expect(req.user).toBeNull();
-    });
-
-    it('sets req.user when valid header present', async () => {
-      const token = makeToken();
-      query
-        .mockResolvedValueOnce([[{ id: 1, username: 'test', nombre: 'T', apellidos: 'U', activo: 1, deleted_at: null, roles: 'tecnico' }]])
-        .mockResolvedValueOnce([[]]);
-      const req = mockReq({ headers: { authorization: `Bearer ${token}` } });
-      const next = mockNext();
-      await optionalAuth(req, mockRes(), next);
-      expect(next).toHaveBeenCalled();
-      expect(req.user.id).toBe(1);
     });
   });
 });

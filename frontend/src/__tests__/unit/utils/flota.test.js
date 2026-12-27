@@ -4,7 +4,6 @@ import {
   horaDeRecorrido,
   FILTROS,
   contarPorFiltro,
-  conPosicion,
   estadoMeta,
   filtrarFlota,
   textoFuente,
@@ -157,18 +156,6 @@ describe('textos de datos', () => {
   it('kilómetros con separador de miles', () => {
     expect(textoKilometros(235400)).toBe('235.400 km');
     expect(textoKilometros(null)).toBe('—');
-  });
-});
-
-describe('conPosicion', () => {
-  it('solo los que se pueden pintar: sin coordenadas no hay marcador', () => {
-    const lista = [
-      entrada({ clave: 'v-1' }),
-      entrada({ clave: 'v-2', gps: null }),
-      entrada({ clave: 'v-3', gps: { lat: null, lng: null } }),
-    ];
-    expect(conPosicion(lista).map(f => f.clave)).toEqual(['v-1']);
-    expect(conPosicion()).toEqual([]);
   });
 });
 

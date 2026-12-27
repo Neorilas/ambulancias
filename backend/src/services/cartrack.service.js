@@ -609,14 +609,6 @@ async function obtenerRecorrido({ cartrackId, registration, desde, hasta }) {
   return { puntos, error, configurado: true };
 }
 
-/** Vacía la caché. Solo para los tests: en producción nadie la invalida a mano. */
-function _vaciarCache() {
-  cache = null;
-  enVuelo = null;
-  cacheRecorridos.clear();
-  recorridosEnVuelo.clear();
-}
-
 module.exports = {
   estaConfigurado,
   obtenerEstados,
@@ -630,7 +622,6 @@ module.exports = {
   nombreConductor,
   extraerLista,
   leer,
-  _vaciarCache,
   CACHE_MS,
   TIMEOUT_MS,
 };

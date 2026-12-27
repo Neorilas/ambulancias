@@ -11,10 +11,10 @@ export const ROLES = {
 };
 
 // Cómo se escribe cada rol en pantalla. En BD el nombre va en minúsculas y sin
-// espacios (lo exige el validador de POST /users/roles), así que sin esto un
-// `tes_conductor` sale tal cual, con el guion bajo a la vista. Un rol creado a
-// mano desde la app no estará aquí: se pinta con su nombre de BD, que es lo
-// razonable, y por eso esto es un mapa con respaldo y no un objeto cerrado.
+// espacios, así que sin esto un `tes_conductor` sale tal cual, con el guion
+// bajo a la vista. Un rol creado a mano (SQL o migración) no estará aquí: se
+// pinta con su nombre de BD, que es lo razonable, y por eso esto es un mapa con
+// respaldo y no un objeto cerrado.
 export const ROL_LABELS = {
   superadmin:    'Superadmin',
   administrador: 'Administrador',
@@ -174,20 +174,12 @@ export const MAX_TRAMOS = 62;
 export const MANTENIMIENTO_INTERVALO_KM = 15000;
 export const MANTENIMIENTO_AVISO_KM     = 2000;
 
-// Fotos opcionales fuera del flujo principal
-export const IMAGEN_TIPOS_OPCIONALES = [DANOS];
-
 // Lookup por key para labels, tooltips, etc. (incluye legacy)
 export const IMAGEN_TIPO_BY_KEY = Object.fromEntries(
   [FRONTAL, LATERAL_IZQUIERDO, TRASERA, LATERAL_DERECHO,
    NIVEL_ACEITE, NIVEL_LIQUIDOS, CUENTAKILOMETROS, DANOS,
    NIVELES_LIQUIDOS_LEGACY]
     .map(t => [t.key, t])
-);
-
-// Labels planos (para badges, filtros, listas)
-export const IMAGEN_TIPO_LABELS = Object.fromEntries(
-  Object.entries(IMAGEN_TIPO_BY_KEY).map(([k, v]) => [k, v.label])
 );
 
 export const ESTADO_COLORS = {

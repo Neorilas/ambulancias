@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { compressImage, blobToBase64, blobToFile } from '../../../utils/imageCompress';
+import { compressImage, blobToFile } from '../../../utils/imageCompress';
 
 describe('imageCompress', () => {
   describe('blobToFile', () => {
@@ -20,14 +20,6 @@ describe('imageCompress', () => {
       const blob = new Blob(['test']);
       const file = blobToFile(blob, 'test.jpg');
       expect(file.type).toBe('image/jpeg');
-    });
-  });
-
-  describe('blobToBase64', () => {
-    it('converts blob to base64 string', async () => {
-      const blob = new Blob(['hello'], { type: 'text/plain' });
-      const result = await blobToBase64(blob);
-      expect(result).toContain('data:');
     });
   });
 

@@ -50,18 +50,6 @@ export async function compressImage(imageFile, { maxWidth = 1280, quality = 0.80
 }
 
 /**
- * Convierte un Blob/File a base64 (para previsualización)
- */
-export function blobToBase64(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload  = () => resolve(reader.result);
-    reader.onerror = reject;
-    reader.readAsDataURL(blob);
-  });
-}
-
-/**
  * Crea un File desde un Blob con nombre y tipo
  */
 export function blobToFile(blob, filename = 'photo.jpg') {

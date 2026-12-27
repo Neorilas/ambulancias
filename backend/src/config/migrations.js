@@ -911,8 +911,8 @@ const TODAS_LAS_MIGRACIONES = [
     name: 'v22_rol_tes_conductor',
     description: 'Rol tes_conductor (personal de campo que conduce la ambulancia)',
     async run() {
-      // Un rol se puede crear desde la app (POST /users/roles), pero ese
-      // camino solo escribe la fila: el código no lo reconoce como personal de
+      // Un rol se podía crear con POST /users/roles (retirado en 2026-12), pero
+      // ese camino solo escribía la fila: el código no lo reconoce como personal de
       // campo, y quien lo llevara se quedaría sin poder subir la evidencia de
       // su asignación (403 en ownership.middleware). Este rol SÍ es de campo,
       // así que entra por migración —para que exista con el mismo nombre en

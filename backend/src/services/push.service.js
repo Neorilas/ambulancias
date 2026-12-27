@@ -436,15 +436,6 @@ async function tieneSuscripcion({ userId, endpoint }) {
   return rows.length > 0;
 }
 
-/** Nº de dispositivos suscritos por usuario, para ver quién tiene los avisos puestos. */
-async function contarDispositivosPorUsuario() {
-  const [rows] = await query(
-    `SELECT user_id, COUNT(*) AS dispositivos
-       FROM push_subscriptions GROUP BY user_id`
-  );
-  return rows;
-}
-
 /**
  * Avisa a los usuarios activos con alguno de esos roles. Para lo que solo
  * incumbe a un público acotado por rol y no por permiso (el backup al
@@ -508,7 +499,6 @@ module.exports = {
   guardarSuscripcion,
   borrarSuscripcion,
   tieneSuscripcion,
-  contarDispositivosPorUsuario,
   // Expuestos para los tests
   endpointValido,
   suscripcionesDeAdmins,

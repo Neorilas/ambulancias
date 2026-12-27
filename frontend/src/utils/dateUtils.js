@@ -1,4 +1,4 @@
-import { format, parseISO, isValid, differenceInMinutes, isPast } from 'date-fns';
+import { format, parseISO, isValid, differenceInMinutes } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { INICIO_ANTICIPADO_MAX_MINUTOS } from './constants.js';
 
@@ -234,23 +234,6 @@ export const AVISO_INICIO_PASADO_PERSONAL =
 export function esProntoParaIniciar(fechaInicio, ahora = new Date()) {
   const desde = inicioServicioPermitidoDesde(fechaInicio);
   return !!desde && ahora < desde;
-}
-
-/**
- * ¿El trabajo está en fecha (debería haber empezado)?
- */
-export function isWorkActive(trabajo) {
-  const now    = new Date();
-  const inicio = parseISO(trabajo.fecha_inicio);
-  const fin    = parseISO(trabajo.fecha_fin);
-  return now >= inicio && now <= fin;
-}
-
-/**
- * ¿La fecha_fin ya pasó?
- */
-export function isOverdue(trabajo) {
-  return isPast(parseISO(trabajo.fecha_fin));
 }
 
 /**

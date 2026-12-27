@@ -18,7 +18,7 @@ const sharp = require('sharp');
 const { UPLOAD } = require('../../../config/constants');
 const express = require('express');
 const request = require('supertest');
-const { processAndSave, processAndSaveMultiple, subirImagen } = require('../../../middleware/upload.middleware');
+const { processAndSave, subirImagen } = require('../../../middleware/upload.middleware');
 const { errorHandler } = require('../../../middleware/error.middleware');
 const { mockReq, mockRes, mockNext } = require('../../helpers/mockReqRes');
 
@@ -68,17 +68,6 @@ describe('topes de las fotos', () => {
     const { err } = await subir(Buffer.from('<script>alert(1)</script>'), 'html');
     expect(err).toMatchObject({ status: 400, fotoRechazada: true });
     expect(err.message).toMatch(/no es una imagen/);
-  });
-
-  it('en la subida múltiple, si una se rechaza no quedan guardadas las anteriores', async () => {
-    const req = mockReq({ files: [
-      { buffer: await imagen(800, 600), fieldname: 'a' },
-      { buffer: await imagen(UPLOAD.FOTO_MAX_LADO + 1, 10, 'png'), fieldname: 'b' },
-    ] });
-    const next = mockNext();
-    await processAndSaveMultiple('multi')(req, mockRes(), next);
-    expect(next.mock.calls[0][0]).toMatchObject({ status: 400 });
-    expect(ficherosEn('multi')).toHaveLength(0);
   });
 
   it('no decodifica más de FOTOS_EN_PARALELO a la vez y las demás acaban entrando', async () => {
