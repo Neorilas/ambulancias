@@ -13,7 +13,8 @@
     "local:db": "docker compose -f ../docker-compose.local.yml up -d",
     "local:db:stop": "docker compose -f ../docker-compose.local.yml stop",
     "local:reset": "docker compose -f ../docker-compose.local.yml down -v && docker compose -f ../docker-compose.local.yml up -d",
-    "seed:local": "node scripts/seed-local.js"
+    "seed:local": "node scripts/seed-local.js",
+    "prueba:varios-dias": "node scripts/prueba-varios-dias.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

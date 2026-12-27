@@ -242,7 +242,7 @@ de los listados, tres parámetros). El estado derivado vive en
 | `services/buzonFacturas.service.js` | Lee el buzón de facturas@ por IMAP y guarda los PDF de los remitentes permitidos (§2.8). **Apagado desde 2026-10-04** (Google no adjunta el PDF): solo con `FACTURAS_BUZON_ACTIVO=1` y `FACTURAS_IMAP_USUARIO/CONTRASENA`. **Nunca lanza** |
 | `services/cartrack.service.js` | Posiciones del GPS de la flota (API de Cartrack). Caché compartida, **nunca lanza** (§2.6) |
 | `utils/flota.utils.js` | El cruce GPS ↔ nuestros vehículos y el estado de cada uno (§2.6) |
-| `scripts/` | `create-admin`, `create-user`, `reset-password`, `setup-db`, `seed-local`, `sonda-cartrack` (§2.6) |
+| `scripts/` | `create-admin`, `create-user`, `reset-password`, `setup-db`, `seed-local`, `sonda-cartrack` (§2.6), `prueba-varios-dias` (`npm run prueba:varios-dias`, §6.1 «Jornadas por día»: recorre cuatro días contra el backend real con el reloj adelantado por `lib/reloj-de-prueba.js`) |
 
 #### Bloqueo del login (2026-12-13)
 
@@ -3819,6 +3819,19 @@ tramo puede pasar de medianoche (máx. 24 h). Reglas de `jornadas.service`:
   2026-10-19), y con solo «hay días sin tramo» salía apagada desde el
   principio en un trabajo que acaba de madrugada (CHINCHILLA, a las 02:30).
   Sin hueco, el botón se desactiva («Con esas horas no cabe ningún día»).
+- **Prueba de principio a fin (2026-12-27):** `cd backend && npm run
+  prueba:varios-dias` (medio minuto, paso fijo de `/verifica`). Crea su propia
+  base (`ambulancia_local_prueba_<pid>`, con todas las migraciones) en el MySQL
+  local, lanza `server.js` con `lib/reloj-de-prueba.js` precargado y lo borra
+  todo al acabar. Mover el reloj funciona solo porque ningún SQL usa `NOW()`:
+  uno nuevo que lo use vería la hora de verdad, no la de la prueba. El
+  reloj se salta de día por IPC, y la tarea de cada minuto se dispara a mano
+  (`setInterval` de 60 s justos: si `autoActivar` cambia de cadencia, cambiar
+  también ahí).
+- **Cerrar antes de la vuelta a base pide motivo aunque la última jornada haya
+  acabado a su hora:** `finEventoPrevisto` no mira las jornadas y compara con
+  `fecha_fin`. En un trabajo de un día eso se arregló con las horas del evento
+  (v42); en uno de varios sigue igual (visto el 2026-12-27, sin decidir).
 - **Fichar** (`iniciarJornada`/`finalizarJornada`, `POST
   /asignaciones/:id/jornadas/:jornadaId/inicio|fin`): responsable o gestión
   (`cargarJornada`, como la llegada; el equipo no). Calcados de la llegada:
