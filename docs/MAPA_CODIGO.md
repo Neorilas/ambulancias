@@ -5369,10 +5369,12 @@ verificar el certificado. El script valida la cadena y el nombre contra
 `FTP_TLS_NOMBRE` (en el propio workflow). **Si un día el deploy del frontend
 falla con «altnames»**, Hostalia ha cambiado de certificado: mirar el nuevo con
 `openssl s_client -starttls ftp -connect <ip>:21` y actualizar
-`FTP_TLS_NOMBRE` aquí y en `emergency-delete-mu-plugin.yml`. Sube `index.html`
+`FTP_TLS_NOMBRE` aquí. Sube `index.html`
 y `sw.js` los últimos y no resube lo de `assets/` y `modelos/` que ya esté con
-el mismo tamaño (**un modelo nuevo, siempre en carpeta nueva**: en `modelos/` no hay hash). Su única dependencia, `basic-ftp`, va fijada con lockfile en esa carpeta y se instala con `npm ci --ignore-scripts`. `emergency-delete-mu-plugin.yml` (WordPress) ya solo corre a
-mano: antes se disparaba con cualquier push a master que lo tocara.
+el mismo tamaño (**un modelo nuevo, siempre en carpeta nueva**: en `modelos/` no hay hash). Su única dependencia, `basic-ftp`, va fijada con lockfile en esa carpeta y se instala con `npm ci --ignore-scripts`. El workflow que subía `lcp-fix.php` al
+WordPress (`emergency-delete-mu-plugin.yml`) se borró el 2026-12-27; queda la
+copia del plugin en `.github/files/lcp-fix.php`, que ya no publica nadie: si
+hay que reponerlo en `wp-content/mu-plugins`, se sube a mano.
 
 La CSP del `.htaccess` es obligatoria: un origen externo nuevo se añade ahí antes de subir, los bloqueos salen en el log como «CSP: … ha bloqueado», y las cabeceras se comprueban en un Chrome real, no con curl. → [Bitácora](BITACORA.md#csp-de-report-only-a-obligatoria)
 
