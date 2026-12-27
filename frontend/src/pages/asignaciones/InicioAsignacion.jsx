@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState } from 'react';
 import { asignacionesService } from '../../services/asignaciones.service.js';
 import { useNotification } from '../../context/NotificationContext.jsx';
 import CameraCapture from '../../components/camera/CameraCapture.jsx';
@@ -14,6 +14,9 @@ import { getImageUrl } from '../../utils/imageUtils.js';
 import RevisionMaterial, { ResumenRevisionMaterial } from '../../components/asignaciones/RevisionMaterial.jsx';
 import { revisionVacia, revisionLista, cuerpoRevision } from '../../utils/revisionMaterial.js';
 import OmitirFotos from '../../components/asignaciones/OmitirFotos.jsx';
+import CasillasFoto from '../../components/asignaciones/CasillasFoto.jsx';
+import FotosIncidencia from '../../components/asignaciones/FotosIncidencia.jsx';
+import useVistasPrevias from '../../hooks/useVistasPrevias.js';
 
 /**
  * Wizard de INICIO de la asignación — revisión del vehículo antes de arrancar.
@@ -157,17 +160,9 @@ export default function InicioAsignacion({ asignacion, puedeOmitirFotos = false,
     return i;
   };
 
-  // Previews de fotos de inicio
-  const previews = useMemo(() => {
-    const map = {};
-    for (const [k, f] of Object.entries(fotos)) if (f) map[k] = URL.createObjectURL(f);
-    return map;
-  }, [fotos]);
-  useEffect(() => () => Object.values(previews).forEach(URL.revokeObjectURL), [previews]);
-
-  // Previews de fotos de incidencia
-  const incPreviews = useMemo(() => incFotos.map(f => URL.createObjectURL(f)), [incFotos]);
-  useEffect(() => () => incPreviews.forEach(URL.revokeObjectURL), [incPreviews]);
+  // Vistas previas de las fotos que aún no se han subido
+  const previews = useVistasPrevias(fotos);
+  const incPreviews = useVistasPrevias(incFotos);
 
   // ── Cámara ──────────────────────────────────────────────────
   const openCamera = (tipos, index, target) => {
@@ -521,41 +516,12 @@ export default function InicioAsignacion({ asignacion, puedeOmitirFotos = false,
           <span className="text-xs text-neutral-500">{done}/{tipos.length} fotos</span>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          {tipos.map((tipo, index) => {
-            const file = fotoHecha(tipo.key);
-            const preview = previews[tipo.key] || enServidor[tipo.key];
-            return (
-              <div key={tipo.key} className="space-y-1">
-                <p className="text-xs font-medium text-neutral-600">{tipo.label}</p>
-                <div
-                  className={`relative aspect-[4/3] rounded-xl overflow-hidden border-2 cursor-pointer transition-colors
-                    ${file ? 'border-ok-500 bg-ok-50' : 'border-dashed border-neutral-300 bg-neutral-50 hover:border-primary-400'}`}
-                  onClick={() => openCamera(tipos, index, 'inicio')}
-                >
-                  {preview ? (
-                    <img src={preview} alt={tipo.label} className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center h-full gap-2 text-neutral-300 p-2">
-                      <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-                      </svg>
-                      <span className="text-xs text-neutral-400 text-center">{tipo.instruccion}</span>
-                    </div>
-                  )}
-                  {file && (
-                    <div className="absolute top-1 right-1 w-6 h-6 bg-ok-500 rounded-full flex items-center justify-center shadow">
-                      <svg className="w-4 h-4 text-white" fill="currentColor" viewBox="0 0 20 20">
-                        <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
-                      </svg>
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+        <CasillasFoto
+          tipos={tipos}
+          estaHecha={fotoHecha}
+          previewDe={clave => previews[clave] || enServidor[clave]}
+          onAbrir={index => openCamera(tipos, index, 'inicio')}
+        />
 
         {seccion.guardar && (hayNuevas || !completa) && (
           <p className="text-xs text-neutral-500">
@@ -609,32 +575,12 @@ export default function InicioAsignacion({ asignacion, puedeOmitirFotos = false,
 
       {hayInc && (
         <div className="space-y-4">
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="label mb-0">Fotos de la incidencia</label>
-              <button
-                onClick={() => openCamera([{ key: 'danos', label: 'Daños / Incidencias', instruccion: 'Fotografía el daño o lo relevante', landscape: false, multiple: true }], 0, 'incidencia')}
-                className="btn-secondary text-xs"
-              >
-                Añadir foto
-              </button>
-            </div>
-            {incFotos.length === 0 ? (
-              <p className="text-xs text-neutral-400">Aún no has añadido fotos (opcional).</p>
-            ) : (
-              <div className="grid grid-cols-3 gap-2">
-                {incPreviews.map((src, i) => (
-                  <div key={i} className="relative aspect-square rounded-lg overflow-hidden border border-neutral-200">
-                    <img src={src} alt={`Incidencia ${i + 1}`} className="w-full h-full object-cover" />
-                    <button
-                      onClick={() => setIncFotos(prev => prev.filter((_, j) => j !== i))}
-                      className="absolute top-0.5 right-0.5 w-5 h-5 bg-black/60 text-white rounded-full text-xs flex items-center justify-center"
-                    >✕</button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <FotosIncidencia
+            previews={incPreviews}
+            instruccion="Fotografía el daño o lo relevante"
+            onAbrirCamara={tipos => openCamera(tipos, 0, 'incidencia')}
+            onQuitar={i => setIncFotos(prev => prev.filter((_, j) => j !== i))}
+          />
 
           <div>
             <label className="label">Observaciones</label>

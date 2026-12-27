@@ -2693,6 +2693,7 @@ reloj del móvil adelantado, como mucho se refresca una vez de más por foto.
 | `context/FeaturesContext.jsx` | `useFeatures`: flags activos; `errorCarga` si falló `GET /features/active` (la lista se queda vacía y la portada enseña el error en vez de redirigir, §3.2) |
 | `context/NotificationContext.jsx` | `useNotification`: toasts |
 | `hooks/useDebounce.js`, `usePWAInstall.js` | |
+| `hooks/useVistasPrevias.js` | Vistas previas `blob:` de las fotos aún sin subir de los asistentes (lista o `{ clave: File }`; devuelve la misma forma) y su liberación. **Trampa:** se llama desde el asistente, que se monta sin fotos, y no desde un componente que se monte ya con ellas: en local, `StrictMode` desmonta y monta, la limpieza libera las URL y el `useMemo` no las rehace → imágenes rotas |
 | `hooks/useNavegacion.js` | Que «atrás» vuelva a donde se estaba, como se estaba: `useEstadoEnUrl` (estado de pantalla en la URL, con `replace`), `useVolver(alternativa)` (el «‹ Volver»), `usePanelEnUrl` (panel encima que el atrás del móvil cierra), `useBuscadorEnUrl` (buscador con el texto en local y la URL reposada), `hayAtrasEnLaApp`, `paginaDeUrl`. Reglas y trampas en §8 «La navegación hacia atrás» |
 | `utils/flota.js` | Cómo se pinta cada estado del mapa, los filtros y los textos de antigüedad del dato. **Espejo de** `backend/src/utils/flota.utils.js`: los estados los calcula el backend y aquí solo se traducen. Los colores son hex LITERALES porque los consume el SVG del marcador de Leaflet, fuera de React, y Tailwind purgaría una clase compuesta al vuelo |
 | `components/camera/` | `CameraCapture` (orden forzado de fotos) + `PhotoSilhouette` + `useCameraStream` (stream, orientación, flash/linterna, gran angular en exteriores) + la revisión de cada foto: `analizarFoto` (Blob → píxeles) y `detectorVehiculo` (carga de TensorFlow y del modelo). Ver §3.5. **Solo en `npm run dev`**: botón «Saltar fotos (local)» (`fotosDePrueba.js`), ver §3.6 |
@@ -3034,6 +3035,23 @@ mismo `onComplete` que la cámara.
   (`atrasPendiente`, a nivel de módulo) y un montaje en el mismo tick lo
   cancela y reaprovecha la entrada. Mirar `e.state` en `popstate` NO sirve:
   se aterriza en la entrada del router, no en la de la cámara.
+
+#### Piezas comunes de las fotos (2026-12-27)
+
+Lo que inicio, cierre y ficha repetían está en `components/asignaciones/`;
+un cambio visual se hace una vez:
+
+| Pieza | Quién la usa | Lo que cambia entre usos |
+|---|---|---|
+| `CasillasFoto` (cuadrícula) y `CasillaFoto` (una) | `InicioAsignacion`, `FinalizacionAsignacion` | En el inicio, «hecha» y la vista previa cuentan también lo ya subido (`fotoHecha`, `enServidor`). El cuentakilómetros del cierre va con `conMarca={false}`: borde verde sin ✓, como estaba |
+| `FotosIncidencia` | Los dos asistentes | La instrucción de la cámara. Los botones «No hay… / Reportar» y el texto de cada paso **siguen separados a propósito**: cambian textos, bloqueo (`incidenciaHecha`) y campo |
+| `CuadriculaEvidencias` | `AsignacionDetalle`, inicio y fin | `marcarTardias` (etiqueta «+N min») solo en el inicio, y solo con `fotos_inicio_tarde` |
+
+Las «Fotos aportadas en la incidencia» de la ficha no usan
+`CuadriculaEvidencias`: son N fotos sin tipo ni huecos. Son piezas de pintar:
+estado, subida y orden de los pasos siguen en cada asistente. Tests:
+`component/components/FotosAsignacion.test.jsx`,
+`unit/hooks/useVistasPrevias.test.js`.
 
 ### 3.7 Fotos de inicio en dos tandas (2026-11-27, v8.2.0)
 
