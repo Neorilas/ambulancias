@@ -1,6 +1,6 @@
 {
   "name": "ambulancia-frontend",
-  "version": "17.14.3",
+  "version": "17.14.4",
   "description": "PWA - Sistema de Gestión de Ambulancias",
   "type": "module",
   "scripts": {
