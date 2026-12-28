@@ -2080,7 +2080,9 @@ vacío y la carta se perdía. Ahí se convierte en `textoDeHtml` con `html-to-te
   «Nombre: …» y todo en mayúsculas, que pasa a Título; null si no hay candidato
   claro) y `telefonoDe` (la de `postulantes.utils.js`). **Para ajustar una regla:
   tocar su lista o función y añadir en el test el CV que falló.** La lista de
-  palabras va en una cadena a propósito: `sinRolesEnCodigo.test.js` veta
+  palabras incluye sectores que titulan un CV («Protección Civil», «Primeros
+  Auxilios»; corrección del 2026-12-20), pero **no «civil», «salud», «socorro» ni
+  «vital»**, que también son nombres o apellidos. Va en una cadena a propósito: `sinRolesEnCodigo.test.js` veta
   «tecnico», «conductor»… entre comillas.
 - **Perfil y carnet de conducir (v72, v17.2.0).** Mismas reglas puras en
   `extraccionCv.utils.js`, sin IA: `perfilDe` puntúa pistas por perfil
@@ -2101,7 +2103,12 @@ vacío y la carta se perdía. Ahí se convierte en `textoDeHtml` con `html-to-te
   curso/progreso/trámite/proceso», «sacándomelo», «obteniendo», «pendiente»…
   justo detrás del tipo): se quita solo el tipo de delante («B y C (en curso)»
   = B), y «carnet: en trámite» sin tipos no es tenerlo (NULL); «BTP en curso»
-  tampoco suma BTP (revisión de correcciones, 2026-12-21). **Trampa: los espacios de las regex van ACOTADOS**
+  tampoco suma BTP (revisión de correcciones, 2026-12-21). **Tiene carnet pero no
+  dice cuál = B** (es el carnet base; corrección de un administrador, v17.14.4):
+  antes quedaba sin tipos y el filtro «B» no lo encontraba. Los de moto
+  (`TIPO_MOTO`: A, A1, A2, AM) no se guardan pero se leen: «carnet A2» se queda
+  sin tipos, no pasa a B, y «A y B» da B. Un «sí» escrito a mano en la
+  corrección sigue sin tipos. Los ya importados no cambian hasta reextraer. **Trampa: los espacios de las regex van ACOTADOS**
   (`\s{1,3}`, `[\s:]{0,6}`): con `\s*:?\s*` un CV con 20 000 espacios tras
   «carnet» costaba ~1 s de event loop (O(n²)); un test con textos hostiles lo
   vigila. En el asunto, «técnico» suelto NO da TES («técnico de mantenimiento»):

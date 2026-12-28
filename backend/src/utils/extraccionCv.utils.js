@@ -56,7 +56,10 @@ const PALABRAS_NO_NOMBRE = new Set((
   'sanitario sanitaria transporte enfermero enfermera enfermeria auxiliar conductor ' +
   'conductora medico medica ambulancia ambulancias socorrista candidato solicitud empleo ' +
   'trabajo presentacion carta direccion telefono email correo movil nacimiento ' +
-  'nacionalidad espana madrid'
+  'nacionalidad espana madrid ' +
+  // sectores y servicios que titulan un CV; sin «civil», «salud», «socorro» ni «vital»: también son nombres o apellidos
+  'proteccion voluntario voluntaria voluntariado bombero bomberos bombera auxilios rescate ' +
+  'salvamento socorrismo seguridad urgencias sanidad celador celadora teleoperador teleoperadora'
 ).split(' '));
 
 /** Encabezados que, sueltos en una línea, no son un nombre (comparados sin tildes). */
@@ -218,6 +221,8 @@ function perfilDeCorreo(asunto, cuerpo) {
 /** Tipos que se reconocen, en el orden en que se guardan y se enseñan (los comparte el filtro de la lista). */
 const TIPOS_CARNET = POSTULANTE_TIPOS_CARNET;
 const ES_TIPO = new Set(TIPOS_CARNET.map(t => t.toLowerCase()));
+/** Los de moto no se guardan, pero hay que verlos: «carnet A2» no es un B y «A y B» sí lo es. */
+const TIPO_MOTO = /^(?:am|a[12]?)$/;
 /** Dónde empieza a hablarse del carnet. */
 // Espacios ACOTADOS ({1,3}, [\s:]{0,6}): con `\s*:?\s*` una racha de 20 000
 // espacios tras «carnet» costaba O(n²), ~1 s de event loop por CV (revisión).
@@ -249,8 +254,10 @@ function tiposTras(resto) {
   let afirma = false;
   let niega = false;
   let enCurso = false;
+  let moto = false;
   for (const [i, w] of palabras.entries()) {
     if (ES_TIPO.has(w)) { tipos.push(w.toUpperCase()); continue; }
+    if (TIPO_MOTO.test(w)) { moto = true; continue; }
     if (i === 0 && (w === 'si' || w === 'no')) { afirma = w === 'si'; niega = w === 'no'; continue; }
     // «en» es relleno («en vigor»), así que «en progreso» se mira antes
     if (EN_CURSO.test(palabras.slice(i, i + 2).join(' '))) {
@@ -261,12 +268,13 @@ function tiposTras(resto) {
     if (RELLENO_CARNET.has(w) || /^\d{1,4}$/.test(w)) continue;
     break;
   }
-  return { tipos, afirma, niega, enCurso };
+  return { tipos, afirma, niega, enCurso, moto };
 }
 
 /**
  * El carnet de conducir de un texto: `{ carnet: 1 | 0 | null, tipos: [] }`.
- * 1 = lo tiene (con los tipos que se nombren, o ninguno si no los dice),
+ * 1 = lo tiene, con los tipos que se nombren; si no dice ninguno es el B, el
+ * carnet de conducir base (o ninguno si lo que nombra es de moto: A, A1, A2, AM),
  * 0 = dice que no tiene, null = el texto no habla del carnet.
  */
 function carnetDe(texto) {
@@ -274,16 +282,19 @@ function carnetDe(texto) {
   const tipos = new Set();
   let tiene = false;
   let noTiene = false;
+  let moto = false;
   for (const m of t.matchAll(CARNET_DISPARADOR)) {
     const r = tiposTras(t.slice(m.index + m[0].length));
     r.tipos.forEach(x => tipos.add(x));
+    if (r.moto) moto = true;
     if (r.niega || SIN_CARNET_ANTES.test(t.slice(Math.max(0, m.index - 25), m.index))) noTiene = true;
     else if (r.tipos.length || !r.enCurso) tiene = true;  // «Carnet de conducir: en trámite» no es tenerlo
   }
   // BTP es inconfundible aunque no lo preceda «carnet» (salvo «BTP en curso»)
   if (/\bbtp\b(?![\s:()-]{0,4}(?:en (?:curso|progreso|tramite|proceso)|obteniendo|sacando|pendiente))/.test(t)) tipos.add('BTP');
   const lista = TIPOS_CARNET.filter(x => tipos.has(x));
-  if (lista.length || tiene) return { carnet: 1, tipos: lista };
+  if (lista.length) return { carnet: 1, tipos: lista };
+  if (tiene) return { carnet: 1, tipos: moto ? [] : ['B'] };
   return { carnet: noTiene ? 0 : null, tipos: [] };
 }
 

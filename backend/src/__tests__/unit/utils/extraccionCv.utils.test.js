@@ -37,6 +37,9 @@ describe('nombreDe', () => {
     ['Currículum Vitae\n\nNombre: Carmen Ruiz Prueba\nTeléfono: 600 11 22 33', 'Carmen Ruiz Prueba'],
     ['CV\nPedro Gómez\nTécnico en Emergencias Sanitarias', 'Pedro Gómez'],
     ['Técnico de Emergencias Sanitarias\nAna Beltrán', 'Ana Beltrán'],
+    ['Protección Civil\nAna Beltrán Prueba', 'Ana Beltrán Prueba'],
+    ['BOMBEROS VOLUNTARIOS\nPrimeros Auxilios\nPedro Gómez', 'Pedro Gómez'],
+    ['Salud Vital Prueba\nSeguridad Privada', 'Salud Vital Prueba'],
     ['Nombre y apellidos: Álvaro Núñez-Prueba', 'Álvaro Núñez-Prueba'],
   ])('%j -> %j', (texto, esperado) => expect(u.nombreDe(texto)).toBe(esperado));
 
@@ -156,7 +159,12 @@ describe('carnetDe', () => {
     ['CARNET DE CONDUCIR B + E, BTP. VEHICULO PROPIO', [1, ['B+E', 'BTP']]],
     ['Carné tipo B y C+E', [1, ['B', 'C+E']]],
     ['Carnet: B. C/ Mayor 3', [1, ['B']]],
-    ['Permiso de conducir: sí', [1, []]],
+    ['Permiso de conducir: sí', [1, ['B']]],
+    ['Carnet de conducir y vehículo propio', [1, ['B']]],
+    ['Carnet de conducir\nIdiomas: inglés C1', [1, ['B']]],
+    ['Carnet de conducir. BTP', [1, ['BTP']]],
+    ['Permiso de conducir A2', [1, []]],
+    ['Permiso de conducir: A y B', [1, ['B']]],
     ['Carnet de conducir B. Idiomas: inglés C1', [1, ['B']]],
     ['Carnet de conducir B y C1 desde 2015. Idiomas: inglés C1', [1, ['B', 'C1']]],
     ['Licencia de conducir D1+E', [1, ['D1+E']]],
