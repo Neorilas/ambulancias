@@ -82,10 +82,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
@@ -171,7 +171,7 @@ jobs:
           echo "$(wc -l < caddy.txt) cabeceras iguales"
 
       - name: Guardar el build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dist-${{ needs.destino.outputs.entorno }}
           path: frontend/dist/
@@ -217,7 +217,7 @@ jobs:
 
     steps:
       - name: Recuperar el build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dist-pre
           path: dist
@@ -255,7 +255,7 @@ jobs:
       # completo, y qué hacer si Hostalia cambia de certificado, en la cabecera
       # de frontend/scripts/publicador/publicar-ftp.mjs.
       - name: Traer el script de publicación
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           sparse-checkout: |
             frontend/scripts/publicador
@@ -263,7 +263,7 @@ jobs:
           path: repo
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
 
@@ -305,13 +305,13 @@ jobs:
 
     steps:
       - name: Recuperar el build
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dist-produccion
           path: dist
 
       - name: Traer la configuración de app.vapss.net
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           sparse-checkout: |
             deploy/app-web
@@ -331,7 +331,7 @@ jobs:
           tar czf web.tar.gz -C paquete dist-app app-web
 
       - name: Subir al Hetzner
-        uses: appleboy/scp-action@v0.1.7
+        uses: appleboy/scp-action@v1.0.0
         with:
           host:     ${{ secrets.HETZNER_HOST }}
           username: root
@@ -340,7 +340,7 @@ jobs:
           target:   /root/ambulancia-web
 
       - name: Publicar app.vapss.net
-        uses: appleboy/ssh-action@v1.0.3
+        uses: appleboy/ssh-action@v1.2.5
         env:
           SHA: ${{ github.sha }}
         with:

@@ -95,10 +95,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
@@ -151,13 +151,13 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Empaquetar release
         run: tar czf release.tar.gz backend database docker-compose.yml
 
       - name: Subir release al servidor
-        uses: appleboy/scp-action@v0.1.7
+        uses: appleboy/scp-action@v1.0.0
         with:
           host:   ${{ secrets.HETZNER_HOST }}
           username: root
@@ -166,7 +166,7 @@ jobs:
           target: ${{ needs.destino.outputs.deploy_dir }}
 
       - name: Desplegar
-        uses: appleboy/ssh-action@v1.0.3
+        uses: appleboy/ssh-action@v1.2.5
         env:
           DEPLOY_DIR: ${{ needs.destino.outputs.deploy_dir }}
           ENTORNO:    ${{ needs.destino.outputs.entorno }}
